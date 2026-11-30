@@ -43,7 +43,7 @@ jobs:
           fetch-depth: 0 # every commit and tag, to find the last release
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         if: ${{ github.ref_type == 'branch' }}
         with:
           python-version: "3.13"
@@ -108,7 +108,7 @@ jobs:
           ref: ${{ needs.version.outputs.tag }}
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.13"
           # Never restore a cache into a build that gets published.
