@@ -1,0 +1,30 @@
+// Beehave phase view: DroneMission (btcpp-v3)
+digraph "DroneMission" {
+  graph [rankdir=TB, fontname="Martian Mono", fontsize=12, fontcolor="#4b4740"];
+  node [shape=box, style="rounded,filled", fillcolor="#fdfbf9", color="#1b1813", penwidth=1.5, fontname="Archivo", fontsize=14, fontcolor="#1b1813"];
+  edge [penwidth=1.5, arrowsize=0.8, fontname="Martian Mono", fontsize=11, fontcolor="#4b4740"];
+  "start" [label="START", shape=circle, fillcolor="#1b1813", color="#1b1813", fontcolor="#f5f0e9"];
+  "p1" [label="Takeoff\nArming the motors\nTaking off", shape=box, fillcolor="#f5f0e9", penwidth=2.5];
+  "p2" [label="Transit\nFlying to survey_point", shape=box, fillcolor="#f5f0e9", penwidth=2.5];
+  "p3" [label="Search\nTaking a picture", shape=box, fillcolor="#f5f0e9", penwidth=2.5];
+  "p4" [label="Return\nFlying home\nLooking for a landing spot\nFlying to the landing spot", shape=box, fillcolor="#f5f0e9", penwidth=2.5];
+  "p5" [label="Land#1\nEmergency landing", shape=box, fillcolor="#f5f0e9", penwidth=2.5];
+  "p6" [label="Land#2\nLanding\nDisarming the motors", shape=box, fillcolor="#f5f0e9", penwidth=2.5];
+  "success" [label="SUCCESS", shape=doublecircle, fillcolor="#107550", color="#107550", fontcolor="#fdfbf9"];
+  "failure" [label="FAILURE", shape=doubleoctagon, fillcolor="#b93917", color="#b93917", fontcolor="#fdfbf9"];
+  "start" -> "p5" [label="battery critical", color="#1b1813"];
+  "start" -> "p1" [label="battery not critical", color="#1b1813"];
+  "p1" -> "p2" [label="success and battery OK for the survey", color="#107550"];
+  "p1" -> "p4" [label="success and battery too low for the survey", color="#107550"];
+  "p1" -> "failure" [label="failure", color="#b93917", style=dashed];
+  "p2" -> "p3" [label="success", color="#107550"];
+  "p2" -> "p4" [label="failure", color="#b93917", style=dashed];
+  "p3" -> "p4" [label="success", color="#107550"];
+  "p3" -> "p4" [label="failure", color="#b93917", style=dashed];
+  "p4" -> "p6" [label="success", color="#107550"];
+  "p4" -> "failure" [label="failure", color="#b93917", style=dashed];
+  "p5" -> "success" [label="success", color="#107550"];
+  "p5" -> "p1" [label="failure", color="#b93917", style=dashed];
+  "p6" -> "success" [label="success", color="#107550"];
+  "p6" -> "failure" [label="failure", color="#b93917", style=dashed];
+}

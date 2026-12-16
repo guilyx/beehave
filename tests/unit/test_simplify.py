@@ -21,7 +21,7 @@ from beehave.graph import (
 )
 from beehave.parsers import parse_string
 from beehave.parsers.btcpp_v4 import parse_string as parse_v4
-from beehave.simplify import DEFAULT_MAX_GUARD_ATOMS, simplify_guards
+from beehave.simplify import DEFAULT_MAX_GUARD_ATOMS, any_of, check_order, simplify_guards
 from beehave.walk import build_graph
 
 CONFIG = config_from_dict(
@@ -344,3 +344,29 @@ def test_an_edge_that_can_never_be_taken_is_dropped() -> None:
     g = _graph(Edge(START, SUCCESS, None, Guard.all_of(c, c.negate())))
 
     assert simplify_guards(g).edges == ()
+
+
+# ------------------------------------------ the step on a few guards alone ---
+
+
+def test_any_of_merges_guards_that_leave_one_vertex() -> None:
+    c, d, e = (Literal(Condition(f"{name}()", name)) for name in "CDE")
+    guards = [Guard.all_of(c, d, e), Guard.all_of(c, d.negate()), Guard(((c.negate(), e), (c, e)))]
+    order = check_order(guards)
+
+    assert [condition.label for condition in order] == ["C", "D", "E"]
+    assert str(any_of(guards[:2], order)) == "(C and not D) or (C and E)"
+    assert str(any_of(guards, order)) == "(C and not D) or E"
+    assert any_of([Guard.all_of(c), Guard.all_of(c.negate())], order) == Guard()
+    assert any_of([Guard(), Guard.all_of(c)], order) == Guard()
+
+
+def test_any_of_gives_one_form_for_one_truth_table() -> None:
+    # The same function written two ways comes out the same, under one order.
+    c, d = (Literal(Condition(f"{name}()", name)) for name in "CD")
+    one = [Guard.all_of(c, d), Guard.all_of(c, d.negate()), Guard.all_of(c.negate(), d)]
+    other = [Guard.all_of(d), Guard.all_of(d.negate(), c)]
+    order = check_order(one + other)
+
+    assert any_of(one, order) == any_of(other, order)
+    assert str(any_of(one, order)) == "C or D"

@@ -44,8 +44,10 @@ from beehave.ids import IdScheme, NodeRef, RuntimeNode, node_refs, runtime_ids
 from beehave.ontology import Ontology, OntologyCoverage, OntologyEntry, apply_ontology
 from beehave.parsers import parse_file, parse_string
 from beehave.parsers.pytrees import from_py_trees, load_py_trees
+from beehave.phases import Phase, PhaseEdge, PhaseView, phase_view, require_phase_view
 from beehave.presets import PRESETS, NodePreset
-from beehave.render import Labels, to_dot, to_json, to_mermaid, to_text
+from beehave.render import Labels, View, to_dot, to_html, to_json, to_mermaid, to_text
+from beehave.schema import json_schema
 from beehave.simplify import simplify_guards
 from beehave.stats import Stats, compute_stats
 from beehave.walk import build_graph
@@ -80,12 +82,16 @@ __all__ = [
     "Operator",
     "Outcome",
     "ParseError",
+    "Phase",
+    "PhaseEdge",
+    "PhaseView",
     "RuntimeNode",
     "Stats",
     "TreeSelectionError",
     "UnsupportedFormatError",
     "Vertex",
     "VertexKind",
+    "View",
     "__version__",
     "analyze",
     "analyze_py_trees",
@@ -97,15 +103,19 @@ __all__ = [
     "flatten",
     "from_py_trees",
     "graph_hash",
+    "json_schema",
     "live",
     "load_config",
     "load_py_trees",
     "node_refs",
     "parse_file",
     "parse_string",
+    "phase_view",
+    "require_phase_view",
     "runtime_ids",
     "simplify_guards",
     "to_dot",
+    "to_html",
     "to_json",
     "to_mermaid",
     "to_text",

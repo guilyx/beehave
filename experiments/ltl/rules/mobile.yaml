@@ -1,0 +1,15 @@
+# Safety rules for examples/mobile/navigate_to_goal.* (spike, experimental format).
+rules:
+  - id: plan-before-follow
+    pattern: precedence
+    require: { action: ComputePathToPose, outcome: success }
+    before: FollowPath
+  - id: no-driving-after-docking
+    pattern: absence_after
+    after: DockRobot
+    never: ["type:FollowPath", BackUp, Spin]
+  # Fails: when every recovery fails the tree gives up without replanning.
+  - id: path-failure-replans
+    pattern: response
+    trigger: { action: FollowPath, outcome: failure }
+    response: Replan

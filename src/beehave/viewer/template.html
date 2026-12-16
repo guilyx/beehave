@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en" data-labels="{{labels}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src '{{css_hash}}'; script-src '{{js_hash}}'">
+<meta name="generator" content="beehave">
+<title>{{title}}</title>
+<style>{{css}}</style>
+</head>
+<body>
+<header class="bar">
+  <h1 id="bh-title"></h1>
+  <div class="controls" role="toolbar" aria-label="View">
+    <button type="button" id="bh-labels" aria-pressed="true">Operator labels</button>
+    <button type="button" id="bh-expand">Open all</button>
+    <button type="button" id="bh-collapse">Close all</button>
+    <label><input type="checkbox" id="bh-follow" checked> Follow the running action</label>
+  </div>
+</header>
+<p id="bh-stale" class="stale" role="alert" hidden></p>
+<section id="bh-now" class="now" aria-live="polite"></section>
+<main><svg id="bh-svg" role="group" aria-label="Phase view"></svg></main>
+<footer>
+  <ul class="legend" aria-label="Legend">
+    <li><svg width="34" height="10" aria-hidden="true"><line class="edge success" x1="1" y1="5" x2="33" y2="5"/></svg> on success (right)</li>
+    <li><svg width="34" height="10" aria-hidden="true"><line class="edge failure" x1="1" y1="5" x2="33" y2="5"/></svg> on failure (left)</li>
+    <li><span class="swatch running"></span> running</li>
+  </ul>
+  <details id="bh-notes" hidden><summary></summary><ul></ul></details>
+  <p id="bh-meta" class="meta"></p>
+</footer>
+<script type="application/json" id="beehave-graph">{{data}}</script>
+<script>{{js}}</script>
+</body>
+</html>

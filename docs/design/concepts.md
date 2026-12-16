@@ -78,3 +78,15 @@ for each action and condition, the mission phase an action belongs to, what
 it acts on. Each project writes it in `beehave.yaml`, so labels read the same
 in every tree. The labels sit next to the node names; they never replace
 them.
+
+**Phase** (Phase 3). A stage of the mission in the operator's words: Takeoff,
+Transit, Return. The ontology gives each action its phase.
+
+**Phase visit.** A box of the phase view: actions of one phase that are
+linked by transitions inside that phase. A phase the mission reaches at two
+separate places has two visits (`Land#1`, `Land#2`), so the view shows no
+path through a shared box that the tree cannot take.
+
+**Status event.** What a live view needs from a running robot:
+`{"action": "a4", "status": "running"}`. The action is a vertex id of the
+graph. See [Operator view](operator-view.md#how-live-status-fits).

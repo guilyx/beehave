@@ -220,6 +220,7 @@ def test_json_document_shape() -> None:
                     "key": "C()",
                     "epoch": 0,
                     "holds": True,
+                    "text": "C",
                     "tree_node": {
                         "path": "Sequence/C",
                         "uid": 2,

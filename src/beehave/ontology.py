@@ -210,7 +210,9 @@ def apply_ontology(graph: ActionGraph, flat: FlatTree, ontology: Ontology) -> Ac
 
     Actions get :attr:`~beehave.graph.Vertex.operator`, and the conditions in
     guards get :attr:`~beehave.graph.Condition.operator_label`: every literal of
-    every alternative of a :class:`~beehave.graph.Guard`. Labels, types, ids,
+    every alternative of a :class:`~beehave.graph.Guard`. The graph also
+    remembers the order of the phases (:attr:`~beehave.graph.ActionGraph.phases`),
+    for :func:`beehave.phase_view`. Labels, types, ids,
     guard keys and epochs are untouched, and so is the shape of every guard,
     so :func:`beehave.graph_hash` and :func:`beehave.diff_graphs` give the same
     result as before.
@@ -250,7 +252,11 @@ def apply_ontology(graph: ActionGraph, flat: FlatTree, ontology: Ontology) -> Ac
     )
     diagnostics = (*labeller.diagnostics.values(), *labeller.unmatched(vertices))
     return replace(
-        graph, vertices=vertices, edges=edges, diagnostics=graph.diagnostics + diagnostics
+        graph,
+        vertices=vertices,
+        edges=edges,
+        diagnostics=graph.diagnostics + diagnostics,
+        phases=ontology.phases,
     )
 
 
