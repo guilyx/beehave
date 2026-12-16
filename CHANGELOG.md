@@ -10,6 +10,13 @@ listed here under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Fixed
+
+- An `<include ros_pkg=...>` whose package directory is relative (for example
+  `packages: {my_pkg: .}` in `beehave.yaml`) is found again from a tree in a
+  subfolder. The package path was resolved a second time from the including
+  file's folder, so the include was reported as missing.
+
 ## [0.4.0] - 2026-11-13
 
 ### Added
