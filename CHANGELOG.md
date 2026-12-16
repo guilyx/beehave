@@ -25,6 +25,17 @@ listed here under **Changed** or **Removed**.
 
 ### Fixed
 
+- Nested loops of one kind no longer print guards that read as a
+  contradiction or say one check for two. With a `RetryUntilSuccessful`
+  inside another (or a `Repeat` inside a `Repeat`), an edge can carry both
+  counts, and with equal counts it read
+  `3 attempts failed and fewer than 3 attempts failed`. Each count is now
+  written with its loop, by name or stable path:
+  `leg: 3 attempts failed and mission: fewer than 3 attempts failed`. This
+  is the text of the guard in every output (text, Mermaid, DOT, the JSON
+  `text` and `condition` of the term, the viewer, replay hints). A loop that
+  is not inside another of its kind reads as before; keys, the graph hash
+  and `beehave diff` do not change.
 - Version 2 documents were written by Beehave 0.5 to 0.10, not "0.5 to 0.9"
   as the 0.11.0 notes, the guides and `beehave.schema` said: 0.10.0 also
   writes `"version": 2`.

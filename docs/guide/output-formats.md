@@ -257,6 +257,24 @@ limit has no such term and no exit on that side; `KeepRunningUntilFailure`
 never succeeds. When a loop goes round without running an action, the tree
 waits: there is no edge until a guard holds.
 
+When a retry is inside another retry (or a repeat inside a repeat), an edge
+can carry both counts. Each is then written with its loop, so that
+`3 attempts failed and fewer than 3 attempts failed` cannot be read as one
+count contradicting itself: the loop's `name` when no other such loop of the
+tree has it, its [stable path](node-ids.md) otherwise.
+
+```text
+FlyLeg --[failure and leg: fewer than 3 attempts failed]--> FlyLeg
+FlyLeg --[failure and leg: 3 attempts failed and mission: fewer than 3 attempts failed]--> FlyLeg
+FlyLeg --[failure and leg: 3 attempts failed and mission: 3 attempts failed]--> FlyHome
+```
+
+The count of a loop that is not inside another of its kind reads as above,
+with nothing in front. The guard term's `key` is the same either way, so the
+graph hash and `beehave diff` do not change. Every output takes the text
+from the graph: Mermaid, DOT, the `text` of a JSON guard term, the viewer's
+arcs and sentences, and the hints of `beehave replay`.
+
 **A halted edge leaves an action that is still running.** A reactive node
 checks its earlier children again on every tick. When their answer changes,
 the running action is halted and the tree goes where that answer leads:

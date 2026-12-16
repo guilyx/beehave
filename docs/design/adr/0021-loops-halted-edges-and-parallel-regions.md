@@ -59,6 +59,17 @@ The count is a check like any other: a guard term `fewer than 3 attempts
 failed`, negated `3 attempts failed`, that belongs to the loop node. The note
 on the action stays.
 
+Two counted loops of one kind around the same action put two such terms on
+one edge. Their keys differ (the key holds the loop's path), but with equal
+counts their labels were equal, and a guard read `3 attempts failed and fewer
+than 3 attempts failed`, or showed one term for two. Such loops (a `Retry`
+with a count inside another, a `Repeat` inside another) are written with
+their loop in front, `leg: 3 attempts failed`: the node's name when it is
+the only such loop with that name, its stable path otherwise. Different
+counts are qualified as well, since `2 attempts failed and fewer than 3
+attempts failed` reads like one counter. A single loop's label, the keys and
+the hash are unchanged.
+
 A way round a loop that runs no action is not a transition: the tree waits
 there (or spins until a count runs out). The expansion drops a path that
 comes back to a loop entry it already went through; the other paths say where

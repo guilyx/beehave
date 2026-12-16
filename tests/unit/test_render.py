@@ -9,6 +9,7 @@ import pytest
 from syrupy.extensions.single_file import SingleFileSnapshotExtension, WriteMode
 
 from beehave.flatten import flatten
+from beehave.live import next_actions
 from beehave.parsers import parse_file, parse_string
 from beehave.render import to_dot, to_json, to_mermaid, to_text
 from beehave.simplify import simplify_guards
@@ -429,3 +430,37 @@ def test_json_of_a_graph_without_regions_has_an_empty_list() -> None:
     assert data["regions"] == []
     assert {node["region"] for node in data["nodes"]} == {None}
     assert {edge["branch"] for edge in data["edges"]} == {None}
+
+
+# ------------------------------------------- nested loops of one kind ---
+
+
+def test_every_renderer_says_which_of_two_nested_loops_a_count_belongs_to() -> None:
+    walked = _graph(
+        '<Fallback><RetryUntilSuccessful name="mission" num_attempts="3">'
+        '<RetryUntilSuccessful name="leg" num_attempts="3"><A/></RetryUntilSuccessful>'
+        "</RetryUntilSuccessful><B/></Fallback>"
+    )
+    merged = simplify_guards(walked)
+    both = "leg: 3 attempts failed and mission: fewer than 3 attempts failed"
+
+    assert f"A --[failure and {both}]--> A" in to_text(walked)
+    assert both in to_mermaid(walked)
+    assert both in to_dot(walked)
+    # The HTML viewer writes its arcs and sentences from these texts: the page
+    # embeds this document unchanged.
+    terms = [
+        [term["text"] for term in alternative]
+        for edge in json.loads(to_json(walked))["edges"]
+        for alternative in edge["guard"]
+    ]
+    assert both.split(" and ") in terms
+    assert both in [hint.guard for hint in next_actions(walked, "a1")]
+    # Merged, the two ways back are one edge, and no term is said twice or contradicts another.
+    assert (
+        "A --[failure and (leg: fewer than 3 attempts failed or "
+        "mission: fewer than 3 attempts failed)]--> A"
+    ) in to_text(merged)
+    assert "A --[failure and leg: 3 attempts failed and mission: 3 attempts failed]--> B" in (
+        to_text(merged)
+    )

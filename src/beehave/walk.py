@@ -298,6 +298,7 @@ def build_graph(flat: FlatTree, *, max_paths: int = DEFAULT_MAX_PATHS) -> Action
         The action graph.
     """
     walker = _Walker(node_refs(flat), memory=flat.format != "py_trees", format=flat.format)
+    walker.name_nested_counts(flat.root)
     entry = walker.compile(flat.root, (), SUCCESS, FAILURE, SKIPPED, _Ctx())
     return walker.finish(flat, entry, max_paths)
 
@@ -363,6 +364,39 @@ class _Walker:
     diagnostics: list[Diagnostic] = field(default_factory=list)
     compiled: dict[tuple[object, ...], _Target] = field(default_factory=dict)
     skippable: dict[int, bool] = field(default_factory=dict)
+    whose: dict[_Path, str] = field(default_factory=dict)
+    """For a counted loop inside another of its kind: what its count is called."""
+
+    def name_nested_counts(self, root: Node) -> None:
+        """Give the counts of nested loops of one kind a name to be told apart by.
+
+        ``3 attempts failed and fewer than 3 attempts failed`` is two checks of
+        two loops and reads like a contradiction. When a ``Retry`` with a count
+        is inside another one (or a ``Repeat`` inside a ``Repeat``), each count
+        is written with its loop: the node's name when no other such loop of the
+        tree has it, its stable path otherwise. A loop on its own, and a
+        ``Retry`` inside a ``Repeat``, read as they always did.
+        """
+        related: dict[_Path, None] = {}  # the loops to name, in document order
+        named: dict[_Path, str | None] = {}
+
+        def visit(node: Node, path: _Path, around: tuple[tuple[Semantics, _Path], ...]) -> None:
+            bound = self._bound(node) if node.semantics in _LOOP_COUNTS else None
+            if bound is not None and bound > 1:
+                named[path] = node.name if node.name and node.name != node.type else None
+                for semantics, outer in around:
+                    if semantics is node.semantics:
+                        related[outer] = related[path] = None
+                around = (*around, (node.semantics, path))
+            for index, child in enumerate(node.children):
+                visit(child, (*path, index), around)
+
+        visit(root, (), ())
+        names = [named[path] for path in related]
+        for path in related:
+            name = named[path]
+            alone = name is not None and names.count(name) == 1
+            self.whose[path] = name if name is not None and alone else self.refs[path].path
 
     # ------------------------------------------------------------ compile ---
 
@@ -682,7 +716,8 @@ class _Walker:
 
     def _count(self, node: Node, path: _Path, bound: int) -> Condition:
         """The check a bounded loop makes before it goes round again."""
-        goes_on, is_over = (text.format(n=bound) for text in _LOOP_COUNTS[node.semantics])
+        whose = f"{self.whose[path]}: " if path in self.whose else ""
+        goes_on, is_over = (whose + text.format(n=bound) for text in _LOOP_COUNTS[node.semantics])
         return Condition(
             f"{node.type}@{self.refs[path].path}#{bound}", goes_on, is_over, node=self.refs[path]
         )
