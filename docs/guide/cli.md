@@ -8,7 +8,7 @@ beehave stats --py-trees SPEC [--kwargs JSON] [--json] [-c CONFIG] [-q]
 beehave ids FILE... [-t TREE] [--scheme SCHEME] [--json] [-c CONFIG] [-q]
 beehave ids --py-trees SPEC [--kwargs JSON] [--scheme SCHEME] [--json] [-c CONFIG] [-q]
 beehave diff OLD NEW [-t TREE] [-f FORMAT] [-o OUTPUT] [--exit-code] [-c CONFIG] [--package NAME=DIR] [-q]
-beehave replay FILE... --trace TRACE [-t TREE] [-f FORMAT] [--labels LABELS] [--no-next] [--sync-period SECONDS] [--timestamps] [--exit-code] [-o OUTPUT] [-c CONFIG] [-q]
+beehave replay FILE... --trace TRACE [-t TREE] [-f FORMAT] [--labels LABELS] [--no-next] [--raw-guards] [--sync-period SECONDS] [--timestamps] [--exit-code] [-o OUTPUT] [-c CONFIG] [-q]
 beehave replay --py-trees SPEC --trace TRACE [...]
 beehave trees FILE... [-c CONFIG]
 beehave trees --py-trees SPEC [--kwargs JSON] [-c CONFIG]
@@ -108,6 +108,7 @@ START -> Arm ok -> TakeOff ok -> FlyToWaypoint ok -> CaptureImage ok -> FlyHome 
 | `-f`, `--format FORMAT` | `text` (default): the timeline, then each change with the actions that can follow. `events`: [status events](live-status.md#the-status-event), one JSON object per line. `frames`: the [wire frames](wire-format.md) in hexadecimal, with the byte total. `binary`: the same frames as raw bytes. |
 | `--labels LABELS` | `node` (default) or `operator`, as for `beehave graph`. |
 | `--no-next` | `text`: do not list what can run after each action. |
+| `--raw-guards` | Follow the run on the graph as the walk finds it: one next action per way through the tree. The events and the deviations are the same; the hash in HELLO is that graph's ([Which graph](live-status.md#which-graph)). |
 | `--sync-period SECONDS` | `frames`, `binary`: send HELLO and STATE again this often, in trace time. Default 10; 0 sends them only at the start. |
 | `--timestamps` | `frames`, `binary`: put the time of each change in its frame. |
 | `--exit-code` | Exit with 3 when a step is neither an edge of the graph nor a known approximation. |

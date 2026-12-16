@@ -65,14 +65,19 @@ listed here under **Changed** or **Removed**.
   stable path, BT.CPP runtime path or (as a fallback, with ambiguity
   reported) by name, and keeps the actions that run, the last one that
   finished, the terminal, and for each running action what can run next:
-  its outgoing edges with their guards, with operator labels when the
-  ontology has them. Each change is one status event,
+  its outgoing edges with their guards as formulas
+  (`on failure -> FlyHome if battery low or not GPS OK`), with operator
+  labels when the ontology has them. Each change is one status event,
   `{"action": "a4", "status": "running"}` or `{"terminal": "SUCCESS"}`.
   Beehave ships no transport: you feed the tracker and carry its output.
 - Conformance: a step of a run that is not an edge of the graph is reported
   as it happened and flagged as a deviation, classified `known-approximation`
   (a node the walk approximated accounts for it), `different-tree` or
-  `unexplained`. Beehave never guesses a position in the graph.
+  `unexplained`. Beehave never guesses a position in the graph. Guards are
+  checked against the condition results the run reported: a step is flagged
+  only when they rule out every alternative of its guard, a result is read at
+  the number of blackboard writes before it (`Condition.epoch`), and the
+  verdict is the same on the simplified graph and with `--raw-guards`.
 - The Beehave Action Status wire format, version 1 (`Encoder`, `Decoder`):
   a HELLO frame with 8 bytes of the graph hash, then 3 bytes per change for
   graphs of up to 31 actions, with a sequence number to detect lost frames
@@ -84,7 +89,8 @@ listed here under **Changed** or **Removed**.
   (`START -> Arm ok -> TakeOff FAILED -> FAILURE`) with the next actions,
   the status events (`-f events`) or the frames with their byte total
   (`-f frames`, `-f binary`); `--exit-code` exits with 3 on a step that is
-  not a known approximation.
+  not a known approximation; `--raw-guards` follows the run on the walk's
+  graph.
 - Example traces under `examples/aerial/traces/` and
   `examples/mobile/traces/`.
 - Python: `Diagnostic.path`, the stable path of the node a diagnostic of the

@@ -63,10 +63,46 @@ no clock, no thread, no socket, standard library only
 state. The root's result is the terminal; activity after it starts a new run.
 A condition, or a bookkeeping action that may fail, is read only when the
 tree is given and the node has no script: its result is kept until the next
-action finishes and tells which guarded edge a step followed. Every other
-node (controls, decorators, subtree nodes, bookkeeping actions that never
-fail) is ignored and counted. A name that several nodes share is reported and
-its transitions are not applied.
+action finishes and tells whether the guard of a step can have held. A
+blackboard write (a script, `SetBlackboard`, a bookkeeping action) is
+counted. Every other node (controls, decorators, subtree nodes) is ignored
+and counted. A name that several nodes share is reported and its transitions
+are not applied.
+
+**Guards are formulas, checked against what was seen.** A guard is a
+disjunction of conjunctions over checks, and a check is a condition at an
+epoch: the number of blackboard writes before it
+([ADR 0016](0016-simplified-guards.md)). The tracker keeps a partial
+assignment of those checks: each result a node reported, filed under the
+condition's key and the number of writes the tracker counted since the last
+action finished. A step is a `guard` deviation only when every alternative of
+every edge of that step has a term the assignment makes false. A check that
+was not seen rules nothing out.
+
+- *The tracker runs on the graph it is given, and the simplified one is the
+  default.* It is what the ground station draws and what the hash in HELLO
+  names. Simplifying keeps the vertices, so ids and action indexes are the
+  same on both graphs.
+- *The verdict does not depend on the guard mode.* "Some alternative has no
+  false term" is "the assignment can be extended to one that satisfies the
+  guard". The simplified guard has the truth table of the disjunction of the
+  walk's guards, so one can be satisfied exactly when the other can. This
+  needs the assignment to be keyed by check (key and epoch), not by the node
+  that made the check: a merged guard keeps one node per check, and it need
+  not be the one the run went through.
+- *The epoch of a result is counted, and not guessed.* The count is the
+  number of write nodes that reported a result since the last action
+  finished, which is how the walk counts on the way the run took. Where the
+  status of a node does not say whether it wrote (a write node with a pre- or
+  post-condition script), where a write may have been missed (a name several
+  nodes share) and where a write reports the same result twice with no reset
+  between, the count is unknown and no condition is read until the next
+  action finishes. The alternative, leaving every check after a write
+  unevaluated, was not needed: the counted epochs agree with the reference
+  interpreter on trees with writes between repeated conditions.
+- *Two results for one check keep the first.* The graph says checks of one
+  epoch agree; the first result is the one a way through the tree is built
+  from, so a run that reads yes then no is flagged where it leaves the graph.
 
 **Conformance: flag, never guess.** Each step (the last action that ended,
 then the next that starts, or the terminal) is checked against the edges. A
@@ -144,3 +180,13 @@ ZMQ client, ROS node or recorder.
   it for a stream that re-syncs anyway.
 - `Diagnostic` gains an optional `path`. It is not written to the JSON output
   yet: a consumer of the JSON alone cannot classify deviations.
+- A `guard` deviation can be missed, never invented: scripts are not
+  evaluated, a check whose epoch is unknown is not read, and a feed that
+  drops the reset between two runs of a write node, or loses a transition,
+  shifts the count without the tracker knowing. Adapters must feed resets.
+- The wording of `seen:` and of a `guard` deviation's message depends on the
+  guard mode, because it names terms of that graph's edges. The class, the
+  reason and the step do not.
+- The graph hash in HELLO and in a trace header is the hash of the graph in
+  one guard mode. `replay` accepts a trace header made in the other mode;
+  the wire does not, so both ends of a link build the graph the same way.

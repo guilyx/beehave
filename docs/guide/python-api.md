@@ -190,7 +190,7 @@ from beehave.live import Decoder, Encoder, Tracker, load_trace, next_actions, re
 tracker = Tracker(result.graph, result.tree)  # node status changes in
 events = tracker.feed(6, "RUNNING")  # [StatusEvent]: {"action": "a2", "status": "running"}
 tracker.running, tracker.last_finished, tracker.terminal, tracker.deviations
-tracker.next_actions()  # the outgoing edges of the running action, with guards
+tracker.next_actions()  # the outgoing edges of the running action, with guard formulas
 
 encoder, decoder = Encoder(result.graph), Decoder(result.graph)
 frame = encoder.sync() + encoder.encode(events[0])  # HELLO, STATE, then a 3-byte DELTA
@@ -204,7 +204,7 @@ run.timeline(), run.to_text(), run.to_jsonl(), run.frames()
 | --- | --- |
 | `Tracker` | The join from node status changes to action status. `feed`, `running`, `last_finished`, `terminal`, `ended`, `statuses`, `next_actions`, `deviations`, `approximate`, and `ignored`, `unknown`, `ambiguous` for what the feed contained. |
 | `StatusEvent` | One change; `to_dict()` gives the JSON object. |
-| `NextAction` | An outgoing edge of an action: `outcome`, `target`, `label`, `guard`, the operator's versions, `text()`. `next_actions(graph, vertex_id)` lists them. |
+| `NextAction` | An outgoing edge of an action: `outcome`, `target`, `label`, `guard` (the formula as text), the operator's versions, `text()`. `next_actions(graph, vertex_id)` lists them. |
 | `Deviation`, `DeviationClass`, `Reason` | A step that is not an edge of the graph, and why. |
 | `Scheme`, `Status` | How a transition names its node, and the statuses. |
 | `Encoder`, `Decoder` | Status events to frames and back. `Hello`, `Delta`, `State`, `Request`, `encode_frame` and `decode_frames` work on single frames. |

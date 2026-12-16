@@ -335,7 +335,9 @@ Runs track so far ([Live status](../guide/live-status.md),
   durations, highlighted Mermaid.
 - **RT6:** every step of a replay or of a live feed is checked against the
   graph, and a step that is not an edge is classified as known approximation,
-  different tree or unexplained; `--exit-code` fails on the last two. Tested
+  different tree or unexplained; `--exit-code` fails on the last two. Guards
+  are checked as formulas over what the run reported, with the same verdict
+  on the simplified graph and on the walk's. Tested
   against the reference interpreter and on scripted runs only. Left: real
   logs, and the exactness Phase 2 and F4a bring.
 - **RT7:** `beehave.live.Tracker` follows a feed of node status changes and

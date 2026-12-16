@@ -16,16 +16,19 @@ the link.
 Both ends hold the same action graph, and name things by position in it:
 
 - **The graph hash** is the `graph_hash` of the graph JSON, e.g.
-  `sha256:e3527ef932c22b8e…`. Its first 8 bytes (the first 16 hexadecimal
+  `sha256:0686e09d2804a971…`. Its first 8 bytes (the first 16 hexadecimal
   digits after `sha256:`) identify the graph on the wire.
 - **The action index** of an action is its position among the `nodes` of
   kind `action` in the graph JSON, counted from 1. It is the number in the
   vertex id: `a4` has index 4. **Index 0 is the tree itself.**
 - **The action count** is the number of actions in the graph.
 
-The graph hash depends on Beehave's walk rules and on the project config, so
-both ends must build the graph with the same Beehave version and the same
-`beehave.yaml` ([Hashes](output-formats.md#hashes)).
+The graph hash depends on Beehave's walk rules, on the project config and on
+whether guards were simplified, so both ends must build the graph with the
+same Beehave version, the same `beehave.yaml` and the same guard mode: the
+default, or `--raw-guards` on both ([Hashes](output-formats.md#hashes)). The
+action indexes and the action count are the same in both modes; only the
+hash can differ.
 
 ## Building blocks
 
@@ -210,7 +213,7 @@ as `beehave replay … -f frames --sync-period 60` prints it:
 ```console
 $ beehave replay examples/aerial/drone_mission.xml \
     --trace examples/aerial/traces/nominal.jsonl -f frames --sync-period 60 -q
-     0.0s  HELLO  b0 01 00 e3 52 7e f9 32 c2 2b 8e 0a
+     0.0s  HELLO  b0 01 00 06 86 e0 9d 28 04 a9 71 0a
      0.0s  STATE  b2 ff 00 00
      0.0s  DELTA  b1 00 09                             Arm running
      2.0s  DELTA  b1 01 0a                             Arm success
@@ -221,7 +224,7 @@ $ beehave replay examples/aerial/drone_mission.xml \
     50.0s  DELTA  b1 06 15                             CaptureImage running
     53.0s  DELTA  b1 07 16                             CaptureImage success
     53.0s  DELTA  b1 08 19                             FlyHome running
-    60.0s  HELLO  b0 01 00 e3 52 7e f9 32 c2 2b 8e 0a
+    60.0s  HELLO  b0 01 00 06 86 e0 9d 28 04 a9 71 0a
     60.0s  STATE  b2 08 16 05 0a 0e 12 16 19
     93.0s  DELTA  b1 09 1a                             FlyHome success
     93.0s  DELTA  b1 0a 25                             Land running
@@ -233,8 +236,8 @@ $ beehave replay examples/aerial/drone_mission.xml \
 19 frames, 82 bytes: 2 HELLO = 24, 2 STATE = 13, 15 DELTA = 45
 ```
 
-- `b0 01 00 e3 52 7e f9 32 c2 2b 8e 0a`: HELLO, version 1, session 0, the
-  hash `e3527ef932c22b8e…`, 10 actions.
+- `b0 01 00 06 86 e0 9d 28 04 a9 71 0a`: HELLO, version 1, session 0, the
+  hash `0686e09d2804a971…`, 10 actions.
 - `b2 ff 00 00`: STATE before anything happened: sequence 255, no last
   finished action, 0 entries.
 - `b1 00 09`: DELTA number 0; `0x09` is `2 << 2 | 1`: action `a2` (Arm) is
@@ -309,4 +312,4 @@ The numbers are pinned by tests (`tests/unit/test_live_replay.py`), and
 - A deviation is one byte: its class and reason. The step itself (from which
   action) is known to a receiver from the frames before it.
 - Guard values are not sent. A receiver shows the outgoing edges of the
-  running action from the graph it holds.
+  running action, with their guard formulas, from the graph it holds.

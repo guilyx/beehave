@@ -45,11 +45,13 @@ START -> ComputePathToPose ok -> FollowPath FAILED -> BackUp ok -> Replan ok -> 
 ```
 
 The first line is the run as actions. Under each action that starts are its
-**next actions**: the outgoing edges of the graph, with their guards. `seen:`
-lists the guard terms of the edge the run just followed, when the trace
-reported those conditions. `--no-next` hides the next actions, and
+**next actions**: the outgoing edges of the graph, each with its guard as a
+formula ([Guards](guards.md)). `seen:` lists the guard terms of the step the
+run just made, when the trace reported those conditions
+([Guards in a run](#guards-in-a-run)). `--no-next` hides the next actions,
 `--labels operator` uses the [operator labels](configuration.md#operator-labels)
-of the config.
+of the config, and `--raw-guards` follows the run on the graph as the walk
+finds it.
 
 The same run as status events, ready for a viewer, and as frames:
 
@@ -61,7 +63,7 @@ $ beehave replay examples/mobile/navigate_to_goal.xml \
 ...
 $ beehave replay examples/mobile/navigate_to_goal.xml \
     --trace examples/mobile/traces/recovery.jsonl -f frames --sync-period 0
-     0.0s  HELLO  b0 01 00 bd e7 fe 1e a0 13 36 1f 0b
+     0.0s  HELLO  b0 01 00 a4 42 6c 5f 8a c8 d4 fa 0b
      0.0s  STATE  b2 ff 00 00
      0.0s  DELTA  b1 00 11                             ComputePathToPose running
      1.0s  DELTA  b1 01 12                             ComputePathToPose success
@@ -134,8 +136,9 @@ The tracker does not pick one.
 | --- | --- |
 | an action of the graph | starts, finishes or halts the action: one event |
 | the root | SUCCESS or FAILURE is the terminal: one event. Activity after that starts a new run |
-| a condition, or a bookkeeping action that may fail | is remembered until the next action finishes, and tells which guarded edge the step followed. Only with the tree given, and only for a node without scripts |
-| anything else: a control, a decorator, a subtree node, a bookkeeping action that never fails | is ignored, and counted in `tracker.ignored` |
+| a condition, or a bookkeeping action that may fail | is remembered until the next action finishes, and tells whether the guard of the step can have held ([Guards in a run](#guards-in-a-run)). Only with the tree given, and only for a node without scripts |
+| a blackboard write: a `Script`, `SetBlackboard`, a bookkeeping action | is counted until the next action finishes: the same condition before and after a write is two checks. Only with the tree given |
+| anything else: a control, a decorator, a subtree node | is ignored, and counted in `tracker.ignored` |
 | not in the tree | is recorded in `tracker.unknown` (when the tree is given) |
 
 Details that matter when you write an adapter:
@@ -154,7 +157,27 @@ Details that matter when you write an adapter:
 
 `Tracker(graph)` works without the tree: actions are found in every scheme,
 the root in the two integer schemes and by stable path. Conditions are not
-read, and ids that are not actions are ignored rather than checked.
+read, so no guard is checked, and ids that are not actions are ignored rather
+than checked.
+
+### Which graph
+
+The tracker follows the graph it is given. `beehave.analyze()` gives the
+graph with [simplified guards](guards.md), which is also what
+`beehave graph -f json` writes and a ground station draws: use that one.
+`analyze(..., simplify=False)` and `beehave replay --raw-guards` give the
+graph as the walk finds it, with one edge per way through the tree.
+
+Both have the same actions with the same ids (`a4` is `a4` in both, and has
+index 4 on the wire), so the status events are the same, and so are the
+deviations and their classes. What differs:
+
+- the **next actions**: one per outcome and target with the guard as one
+  formula, or one per way through the tree;
+- the terms after `seen:` and in the message of a `guard` deviation, which
+  are those of the edges of that graph;
+- the **graph hash**, when simplifying merged at least one edge. HELLO
+  carries it, so the robot and the ground must build the graph the same way.
 
 ## The status event
 
@@ -206,10 +229,128 @@ START -> Arm ok -> TakeOff ok -> FlyToWaypoint FAILED ~> FlyToWaypoint ok -> Cap
 
 `~>` marks a known approximation in the timeline, `!>` anything else.
 
+### Guards in a run
+
+A guard is a formula: a list of alternatives, each a list of checks that must
+all hold ([Guards](guards.md)). The tracker does not know the value of every
+check. It knows what the run reported: the result of a condition node, or of
+a bookkeeping action that may fail. So it asks one question of a step: **can
+its guard have held, given what the run showed?**
+
+- A step is followed when at least one alternative has no check the run
+  showed to be otherwise. On the graph as the walk finds it, where a step can
+  be several edges, one alternative of one of them is enough.
+- A check the run did not show never counts against a step. Scripts
+  (`_skipIf`, `Precondition`), `WasEntryUpdated`, a `Switch` case and a
+  condition with a pre- or post-condition script are never shown: a node's
+  status does not say what such a check gave.
+- A step is a `guard` deviation only when the run rules out every
+  alternative.
+
+```xml
+<Fallback>
+  <SurveyArea/>
+  <Sequence>
+    <Fallback>
+      <IsBatteryLow/>
+      <Inverter>
+        <IsGpsOK/>
+      </Inverter>
+    </Fallback>
+    <FlyHome/>
+  </Sequence>
+  <Hover/>
+</Fallback>
+```
+
+There are two ways from a failed `SurveyArea` to `FlyHome`. The graph has one
+edge for them, and the replay shows its guard as it is. In this run the
+battery was fine and the GPS was lost:
+
+```console
+$ beehave replay survey.xml --trace gps_lost.jsonl
+START -> SurveyArea FAILED -> FlyHome ok -> SUCCESS
+
+     0.0s  SurveyArea running
+             on success -> SUCCESS
+             on failure -> FlyHome if IsBatteryLow or not IsGpsOK
+             on failure -> Hover if not IsBatteryLow and IsGpsOK
+    30.0s  SurveyArea FAILED
+    30.0s  FlyHome running
+             seen: not IsGpsOK
+             on success -> SUCCESS
+             on failure -> Hover
+    70.0s  FlyHome ok
+    70.0s  SUCCESS
+```
+
+`seen:` lists the terms of the alternatives the run does not rule out, when
+the run reported them: here `IsBatteryLow` was reported false, so the first
+alternative is out and the second explains the step. With
+`--labels operator` and an ontology the same lines read
+`on failure -> Flying home if battery low or not GPS OK` and
+`seen: not GPS OK`. With `--raw-guards` there is one next action per way
+through the tree, and `seen:` is the way the run took:
+
+```text
+             on failure -> FlyHome if IsBatteryLow
+             on failure -> Hover if not IsBatteryLow and IsGpsOK
+             on failure -> FlyHome if not IsBatteryLow and not IsGpsOK
+    ...
+             seen: not IsBatteryLow and not IsGpsOK
+```
+
+Had the trace said that the battery was fine *and* the GPS was fine, the step
+to `FlyHome` would be flagged, with the same class and reason on both graphs:
+
+```text
+             ! not an edge (unexplained): SurveyArea failure -> FlyHome: the run shows that IsBatteryLow and not IsGpsOK did not hold
+```
+
+**A merged edge neither adds a deviation nor hides one.** The simplified
+guard holds for exactly the same results of the checks as the edges it
+replaces, and "no check shown to be otherwise" is decided per check, so the
+verdict on a step is the same on both graphs. The property tests replay
+damaged traces on both and compare.
+
+**The same condition before and after a write.** A check is a condition *at
+an epoch*: the number of blackboard writes (a `Script`, `SetBlackboard`, a
+bookkeeping action) before it, counted from the action the step leaves
+([what counts as one check](guards.md#what-counts-as-one-check)). The tracker
+counts the same way. It files each result under the number of write nodes
+that reported a result since the last action finished, and a guard term is
+only decided by the result filed under its own epoch. `IsDoorOpen` read
+before a write says nothing about `IsDoorOpen` after it. The result of a
+bookkeeping action is a check made after its own write. When a step reads
+one condition at two epochs, `seen:` and the messages say which read they
+mean: `IsDoorOpen (after 1 write)`.
+
+Checks of one epoch agree, says the graph. If a run reports the same check
+twice with two results, the first one stands.
+
+**What is not evaluated.** The count is only as good as the feed. When the
+tracker cannot know how many writes there were, it stops reading conditions
+until the next action finishes: their checks are "not shown", which can hide
+a `guard` deviation but never invents one. That happens when:
+
+- a write node has a pre- or post-condition script (`_successIf`, `_skipIf`,
+  ...): its status does not say whether it ran;
+- a write is named by a name that several nodes share (the `name` scheme):
+  the transition is not applied, so the write may be missed;
+- a write node reports the result it already has, with no reset between: one
+  run or two.
+
+Two things the tracker cannot see at all, so an adapter must get them right:
+a feed that reports changes only and drops resets hides the second run of a
+write node (feed the reset, as for [py_trees](#robot-side)), and a transition
+lost on the way is a write or a result that was never counted. Scripts in
+`_onSuccess` and the other post-conditions are not counted as writes, because
+the walk does not count them either.
+
 | Reason | The step |
 | --- | --- |
 | `no-edge` | has no edge from that action, on that outcome, to that target |
-| `guard` | has edges, but a condition seen in the run contradicts each guard |
+| `guard` | has edges, but the conditions seen in the run rule out every alternative of their guards ([Guards in a run](#guards-in-a-run)) |
 | `concurrent` | started an action while another was still running |
 | `halted` | follows an action that was halted, so it has no outcome |
 | `still-running` | ended the tree while an action was running |
@@ -244,7 +385,7 @@ and `beehave replay` says how many actions are concerned.
 A trace is a JSON Lines file: a header, then one node status change per line.
 
 ```json
-{"beehave-trace": 1, "scheme": "btcpp-v4", "tree": "DroneMission", "graph_hash": "sha256:e352…"}
+{"beehave-trace": 1, "scheme": "btcpp-v4", "tree": "DroneMission", "graph_hash": "sha256:0686…"}
 {"t": 0.0, "node": 1, "status": "RUNNING"}
 {"t": 0.0, "node": 3, "status": "FAILURE"}
 {"t": 0.0, "node": 6, "status": "RUNNING"}
@@ -256,7 +397,7 @@ A trace is a JSON Lines file: a header, then one node status change per line.
 | `beehave-trace` | The format version: `1`. Required. |
 | `scheme` | How lines name their node (the table above). Default `btcpp-v4`. |
 | `tree` | The ID of the tree that ran. Optional, for people. |
-| `graph_hash`, `tree_hash` | The [hashes](output-formats.md#hashes) of the tree that ran. Optional. When one is given and is not this tree's, the replay says so and classifies deviations as `different-tree`. |
+| `graph_hash`, `tree_hash` | The [hashes](output-formats.md#hashes) of the tree that ran. Optional. When one is given and is not this tree's, the replay says so and classifies deviations as `different-tree`. A graph hash made with simplified guards or with `--raw-guards` is recognised either way, when the tree is at hand. |
 
 | Line key | Value |
 | --- | --- |
@@ -322,7 +463,7 @@ sequenceDiagram
 | On the link | BAS frames: 3 bytes per action change | every node's change, in your own encoding |
 | Drone example, nominal run | 15 changes, 45 bytes plus re-sync | 52 transitions |
 | A lost message | costs nothing lasting: the sequence number shows it and STATE repairs it | makes the tracker see a step that did not happen; needs a reliable link |
-| Guard values (`seen:`) | known on the robot, not sent | known on the ground |
+| Guard values (`seen:`), `guard` deviations | known on the robot; the deviation byte is sent, the values are not | known on the ground |
 | A new tree | deploy the graph (or its action table) with the tree | only the ground needs the graph |
 
 Use A on a constrained or lossy link, which is what the format is for. Use B
@@ -469,7 +610,9 @@ tested on py_trees 2.6 with the drone example.
 the graph JSON (`beehave graph TREE -f json`) and draws it once. The JSON
 carries `graph_hash`; its first 8 bytes are what HELLO announces. A station
 that holds several graphs picks the one a HELLO names, and refuses a sender
-whose graph it does not hold.
+whose graph it does not hold. The hash covers the guards, so build the graph
+the same way on both ends: with simplified guards, the default, unless both
+use `--raw-guards` (`"guards"` in the JSON says which).
 
 **Decode.**
 
@@ -512,12 +655,16 @@ running action from the graph:
 from beehave.live import next_actions
 
 for hint in next_actions(result.graph, event["action"]):
-    print(hint.text("operator"))  # on failure -> Flying home if battery too low for the survey
+    print(hint.text("operator"))  # on failure -> Flying home if battery low or not GPS OK
 ```
+
+`hint.guard` and `hint.operator_guard` are the guard as one formula, in the
+tree's words and in the operator's; `""` means no guard.
 
 **Conformance on the ground.** With deployment A in C++, the robot sends no
 deviations. The ground can run its own tracker on the decoded events, naming
-each action by its stable path:
+each action by its stable path. It sees actions only, no condition and no
+write, so it finds every deviation but those with reason `guard`:
 
 ```python
 ground = Tracker(result.graph, scheme="path")
@@ -543,3 +690,6 @@ ground.deviations
 - **Exactness under approximated nodes.** Preemption, retries and parallel
   children are reported as they happen and flagged, not predicted. That
   improves as the walk does (Phase 2).
+- **The value of every check.** Guards are checked against what the run
+  reported, which leaves out scripts and every check made when the number of
+  writes is not known ([Guards in a run](#guards-in-a-run)).
