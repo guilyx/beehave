@@ -1,0 +1,949 @@
+"""Gap report: what the lint rules find in a tree and its action graph."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+import beehave
+from beehave.config import Bookkeeping, Config
+from beehave.diagnostics import Severity
+from beehave.flatten import FlatTree, flatten
+from beehave.gaps import GapReport, find_gaps
+from beehave.graph import (
+    FAILURE,
+    START,
+    SUCCESS,
+    ActionGraph,
+    Condition,
+    Edge,
+    Literal,
+    Outcome,
+    Vertex,
+    VertexKind,
+)
+from beehave.model import Node, NodeKind, Semantics
+from beehave.parsers import parse_string
+from beehave.render._common import display_names, edge_label
+from beehave.rules import RULES
+from beehave.walk import build_graph
+
+CONFIG = Config(conditions=frozenset({"IsReady", "IsClear", "IsLow"}))
+
+
+def lint(body: str, *, config: Config = CONFIG, v4: bool = False, extra: str = "") -> GapReport:
+    marker = ' BTCPP_format="4"' if v4 else ""
+    xml = (
+        f'<root{marker} main_tree_to_execute="Main">'
+        f'<BehaviorTree ID="Main">{body}</BehaviorTree>{extra}</root>'
+    )
+    flat = flatten(parse_string(xml, config=config))
+    return find_gaps(build_graph(flat), flat, config=config)
+
+
+def lint_nodes(root: Node, *, config: Config = CONFIG) -> GapReport:
+    flat = FlatTree("Main", root, "py_trees")
+    return find_gaps(build_graph(flat), flat, config=config)
+
+
+def found(report: GapReport, rule: str) -> list[str]:
+    return [f.message for f in report.findings if f.rule.name == rule]
+
+
+def edges(report: GapReport, rule: str) -> list[str]:
+    names = display_names(report.graph)
+    return [
+        f"{names[e.source]} --[{edge_label(e)}]--> {names[e.target]}"
+        for f in report.findings
+        if f.rule.name == rule
+        for e in f.edges
+    ]
+
+
+def action(name: str, semantics: Semantics = Semantics.CUSTOM) -> Node:
+    return Node(NodeKind.ACTION, name, semantics)
+
+
+def control(semantics: Semantics, *children: Node) -> Node:
+    return Node(NodeKind.CONTROL, semantics.value, semantics, children=children)
+
+
+# --------------------------------------------------------------- the API ---
+
+
+def test_the_public_api_exports_the_gap_report() -> None:
+    assert beehave.find_gaps is find_gaps
+    assert beehave.RULES is RULES
+    assert {"Finding", "GapReport", "Rule"} <= set(beehave.__all__)
+
+
+# -------------------------------------------------------- masked-failure ---
+
+
+def test_force_success_over_an_action_hides_its_failure() -> None:
+    report = lint("<Sequence><ForceSuccess><Scan/></ForceSuccess><Land/></Sequence>")
+
+    (finding,) = (f for f in report.findings if f.rule.name == "masked-failure")
+    assert finding.message == (
+        "ForceSuccess hides the failure of Scan: the tree goes on as if it worked"
+    )
+    assert (finding.rule.id, finding.severity) == ("BH101", Severity.INFO)
+    assert finding.path == "Sequence/ForceSuccess"
+    assert finding.location is not None
+    assert finding.location.line == 1
+    assert edges(report, "masked-failure") == ["Scan --[failure]--> Land"]
+
+
+def test_force_success_names_every_action_it_covers() -> None:
+    report = lint(
+        '<Sequence><ForceSuccess name="optional"><Sequence><IsReady/><Scan/><Store/></Sequence>'
+        "</ForceSuccess><Land/></Sequence>"
+    )
+
+    assert found(report, "masked-failure") == [
+        (
+            'ForceSuccess "optional" hides the failure of Scan and Store: '
+            "the tree goes on as if it worked"
+        )
+    ]
+    assert edges(report, "masked-failure") == [
+        "Scan --[failure]--> Land",
+        "Store --[failure]--> Land",
+    ]
+
+
+def test_inverter_over_an_action_suggests_declaring_a_condition() -> None:
+    report = lint("<Sequence><Inverter><DoorClosed/></Inverter><Pass/></Sequence>")
+
+    assert found(report, "masked-failure") == [
+        (
+            "Inverter turns the failure of DoorClosed into a success; if DoorClosed only "
+            "checks something, list it under 'conditions' in beehave.yaml"
+        )
+    ]
+    assert edges(report, "masked-failure") == ["DoorClosed --[failure]--> Pass"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "<Sequence><ForceSuccess><IsReady/></ForceSuccess><Land/></Sequence>",
+        "<Sequence><Inverter><IsReady/></Inverter><Land/></Sequence>",
+        "<Sequence><Inverter><Sequence><Scan/><Store/></Sequence></Inverter><Land/></Sequence>",
+        "<Sequence><ForceFailure><Scan/></ForceFailure><Land/></Sequence>",
+    ],
+    ids=["force-success-over-a-check", "inverter-over-a-check", "inverter-over-a-branch", "other"],
+)
+def test_decorators_that_hide_no_action_failure_are_not_reported(body: str) -> None:
+    assert found(lint(body), "masked-failure") == []
+
+
+def test_a_failure_is_hidden_by_the_closest_decorator_only() -> None:
+    report = lint(
+        '<ForceSuccess name="outer"><Sequence><Scan/>'
+        '<ForceSuccess name="inner"><Store/></ForceSuccess></Sequence></ForceSuccess>'
+    )
+
+    assert found(report, "masked-failure") == [
+        'ForceSuccess "outer" hides the failure of Scan: the tree goes on as if it worked',
+        'ForceSuccess "inner" hides the failure of Store: the tree goes on as if it worked',
+    ]
+
+
+def test_a_decorator_that_maps_failure_to_success_hides_it_too() -> None:
+    mapped = Node(
+        NodeKind.DECORATOR,
+        "StatusToBlackboard",
+        Semantics.STATUS_MAP,
+        ports={"on_failure": "success"},
+        children=(action("Scan"),),
+    )
+    kept = Node(NodeKind.DECORATOR, "Keep", Semantics.STATUS_MAP, children=(action("Store"),))
+
+    report = lint_nodes(control(Semantics.SEQUENCE, mapped, kept, action("Land")))
+
+    assert found(report, "masked-failure") == [
+        "StatusToBlackboard hides the failure of Scan: the tree goes on as if it worked"
+    ]
+
+
+# ----------------------------------------------------------- dead-branch ---
+
+
+def test_a_fallback_child_after_one_that_never_fails_is_dead() -> None:
+    report = lint("<Fallback><ForceSuccess><Scan/></ForceSuccess><Recover/></Fallback>")
+
+    (finding,) = (f for f in report.findings if f.rule.name == "dead-branch")
+    assert finding.message == (
+        "Recover never runs: ForceSuccess, before it in Fallback, can never fail"
+    )
+    assert (finding.rule.id, finding.severity) == ("BH102", Severity.WARNING)
+    assert finding.path == "Fallback/Recover"
+    assert finding.edges == ()
+
+
+def test_a_sequence_child_after_one_that_never_succeeds_is_dead() -> None:
+    report = lint('<Sequence name="main"><Scan/><AlwaysFailure/><Store/><Land/></Sequence>')
+
+    assert found(report, "dead-branch") == [
+        (
+            'Store never runs (nor the 1 after it): AlwaysFailure, before it in Sequence "main", '
+            "can never succeed"
+        )
+    ]
+
+
+def test_dead_actions_are_reported_once_by_the_tree_rule() -> None:
+    report = lint("<Fallback><AlwaysSuccess/><Recover/></Fallback>")
+
+    assert len(found(report, "dead-branch")) == 1
+    assert found(report, "unreachable-action") == []
+
+
+def test_without_dead_branch_the_graph_rule_reports_the_action() -> None:
+    config = Config(lint={"BH102": None})
+
+    report = lint("<Fallback><AlwaysSuccess/><Recover/></Fallback>", config=config)
+
+    assert found(report, "dead-branch") == []
+    assert found(report, "unreachable-action") == [
+        "Recover never runs: no path from START reaches it"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("body", "blocker"),
+    [
+        ("<Fallback><Inverter><AlwaysFailure/></Inverter><B/></Fallback>", "Inverter"),
+        ("<Sequence><ForceFailure><A/></ForceFailure><B/></Sequence>", "ForceFailure"),
+        (
+            "<Sequence><KeepRunningUntilFailure><A/></KeepRunningUntilFailure><B/></Sequence>",
+            "KeepRunningUntilFailure",
+        ),
+        (
+            (
+                '<Sequence><RetryUntilSuccessful num_attempts="2"><AlwaysFailure/>'
+                "</RetryUntilSuccessful><B/></Sequence>"
+            ),
+            "RetryUntilSuccessful",
+        ),
+        ("<Fallback><Sequence><AlwaysSuccess/><AlwaysSuccess/></Sequence><B/></Fallback>", "Seq"),
+        ("<Sequence><Fallback><AlwaysFailure/><AlwaysFailure/></Fallback><B/></Sequence>", "Fall"),
+        ("<Fallback><Sequence><A/><AlwaysFailure/><C/></Sequence><B/></Fallback>", None),
+        ("<Sequence><Fallback><A/><AlwaysSuccess/><C/></Fallback><B/></Sequence>", None),
+        ('<Fallback><SetBlackboard output_key="k" value="1"/><B/></Fallback>', "SetBlackboard"),
+        ("<ReactiveFallback><AlwaysSuccess/><B/></ReactiveFallback>", "AlwaysSuccess"),
+        ('<Sequence><Timeout msec="5"><AlwaysSuccess/></Timeout><B/></Sequence>', None),
+        ('<Fallback><Timeout msec="5"><AlwaysSuccess/></Timeout><B/></Fallback>', None),
+        ("<Fallback><A/><B/></Fallback>", None),
+        ("<Fallback><A/><AlwaysSuccess/></Fallback>", None),
+        ("<Fallback><IsReady/><B/></Fallback>", None),
+        ('<Parallel success_count="1" failure_count="1"><AlwaysFailure/><B/></Parallel>', None),
+        ("<Sequence><Custom><AlwaysFailure/></Custom><B/></Sequence>", None),
+        ("<Sequence><Parallel><AlwaysFailure/><A/></Parallel><B/></Sequence>", None),
+    ],
+)
+def test_what_can_never_succeed_or_fail(body: str, blocker: str | None) -> None:
+    messages = [m for m in found(lint(body), "dead-branch") if m.startswith("B never runs")]
+
+    assert len(messages) == (1 if blocker else 0)
+    assert all(f": {blocker}" in message for message in messages)
+
+
+def test_a_dead_branch_inside_a_dead_branch_is_not_reported_again() -> None:
+    report = lint(
+        "<Fallback><AlwaysSuccess/><Fallback><AlwaysSuccess/><Recover/></Fallback></Fallback>"
+    )
+
+    assert found(report, "dead-branch") == [
+        "Fallback never runs: AlwaysSuccess, before it in Fallback, can never fail"
+    ]
+
+
+def test_a_subtree_that_always_succeeds_makes_what_follows_dead() -> None:
+    report = lint(
+        '<Fallback><SubTree ID="BringUp"/><ReportError/></Fallback>',
+        extra='<BehaviorTree ID="BringUp"><AlwaysSuccess/></BehaviorTree>',
+    )
+
+    assert found(report, "dead-branch") == [
+        "ReportError never runs: BringUp, before it in Fallback, can never fail"
+    ]
+
+
+@pytest.mark.parametrize(
+    "first",
+    [
+        '<AlwaysSuccess _skipIf="idle"/>',
+        '<ForceSuccess><Scan _skipIf="idle"/></ForceSuccess>',
+        '<ForceSuccess><Precondition if="ok" else="SKIPPED"><Scan/></Precondition></ForceSuccess>',
+        '<AlwaysSuccess _failureIf="idle"/>',
+    ],
+)
+def test_a_child_that_may_be_skipped_or_has_a_precondition_blocks_nothing(first: str) -> None:
+    report = lint(f"<Fallback>{first}<Recover/></Fallback>", v4=True)
+
+    assert found(report, "dead-branch") == []
+
+
+def test_a_bookkeeping_action_blocks_only_when_it_never_fails() -> None:
+    body = "<Fallback><LogMessage/><Recover/></Fallback>"
+    quiet = Config(bookkeeping={"LogMessage": Bookkeeping(never_fails=True)})
+    noisy = Config(bookkeeping={"LogMessage": Bookkeeping()})
+
+    assert len(found(lint(body, config=quiet), "dead-branch")) == 1
+    assert found(lint(body, config=noisy), "dead-branch") == []
+
+
+def test_nothing_runs_after_an_action_that_never_finishes() -> None:
+    idle = action("Idle", Semantics.ALWAYS_RUNNING)
+    wait = action("Timer", Semantics.WAIT)
+
+    report = lint_nodes(
+        control(
+            Semantics.SEQUENCE,
+            control(Semantics.FALLBACK, wait, action("Recover")),
+            idle,
+            action("Work"),
+        )
+    )
+
+    assert found(report, "dead-branch") == [
+        "Recover never runs: Timer, before it in fallback, can never fail",
+        "Work never runs: Idle, before it in sequence, can never succeed",
+    ]
+
+
+def test_a_branch_that_never_finishes_blocks_both_ways() -> None:
+    idle = action("Idle", Semantics.ALWAYS_RUNNING)
+
+    report = lint_nodes(
+        control(Semantics.FALLBACK, control(Semantics.SEQUENCE, idle), action("Recover"))
+    )
+
+    assert found(report, "dead-branch") == [
+        "Recover never runs: sequence, before it in fallback, can never fail"
+    ]
+
+
+# -------------------------------------------------------- repeated-check ---
+
+
+def test_a_check_repeated_in_a_sequence_always_holds() -> None:
+    report = lint("<Sequence><IsReady/><IsReady/><Go/></Sequence>")
+
+    (finding,) = (f for f in report.findings if f.rule.name == "repeated-check")
+    assert finding.message == (
+        "IsReady always holds here: it was just checked, and nothing in between can change it"
+    )
+    assert (finding.rule.id, finding.severity) == ("BH103", Severity.INFO)
+    assert finding.path == "Sequence/IsReady#2"
+
+
+def test_a_check_that_contradicts_the_one_before_can_never_hold() -> None:
+    report = lint("<Fallback><IsReady/><Sequence><IsReady/><Go/></Sequence><Wait/></Fallback>")
+
+    assert found(report, "repeated-check") == [
+        "IsReady can never hold here: it was just checked, and nothing in between can change it"
+    ]
+    assert found(report, "unreachable-action") == ["Go never runs: no path from START reaches it"]
+
+
+def test_an_inverted_check_after_the_same_check_is_decided_too() -> None:
+    report = lint("<Sequence><IsReady/><Inverter><IsReady/></Inverter><Go/></Sequence>")
+
+    assert len(found(report, "repeated-check")) == 1
+    assert found(report, "unreachable-action") == ["Go never runs: no path from START reaches it"]
+
+
+def test_what_is_known_goes_through_nested_checks_and_subtrees() -> None:
+    report = lint(
+        "<Sequence><IsReady/><Fallback><IsClear/><IsLow/></Fallback>"
+        '<AlwaysSuccess/><SubTree ID="Sub"/></Sequence>',
+        extra='<BehaviorTree ID="Sub"><Sequence><IsReady/><Go/></Sequence></BehaviorTree>',
+    )
+
+    assert [f.path for f in report.findings if f.rule.name == "repeated-check"] == [
+        "Sequence/Sub/Sequence/IsReady"
+    ]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "<Sequence><IsReady/><Go/><IsReady/><Stop/></Sequence>",
+        '<Sequence><IsReady/><SetBlackboard output_key="k" value="1"/><IsReady/><Go/></Sequence>',
+        "<Sequence><IsReady/><ForceSuccess><IsClear/></ForceSuccess><IsClear/><Go/></Sequence>",
+        "<Sequence><Fallback><IsReady/><IsClear/></Fallback><IsReady/><Go/></Sequence>",
+        '<Sequence><IsReady/><IsReady name="again"/><Go/></Sequence>',
+        "<ReactiveSequence><IsReady/><IsReady/><Go/></ReactiveSequence>",
+        "<Sequence><IsReady/><Inverter><IsClear/></Inverter><IsClear/><Go/></Sequence>",
+    ],
+    ids=["action", "write", "forced", "either", "other-instance", "reactive", "inverted-other"],
+)
+def test_a_check_is_not_reported_when_something_could_change_it(body: str) -> None:
+    report = lint(body)
+
+    expected = 1 if "Inverter" in body else 0  # IsClear failed, then is checked again
+    assert len(found(report, "repeated-check")) == expected
+
+
+def test_a_node_with_a_script_ends_what_is_known() -> None:
+    report = lint(
+        '<Sequence><IsReady/><Sequence _onSuccess="x := 1"><IsReady/><IsReady _skipIf="x"/>'
+        "</Sequence><Go/></Sequence>",
+        v4=True,
+    )
+
+    assert found(report, "repeated-check") == []
+
+
+# ----------------------------------------------------- unhandled-failure ---
+
+
+def test_actions_whose_failure_ends_the_tree_are_one_finding() -> None:
+    report = lint("<Sequence><Arm/><Fallback><Fly/><Land/></Fallback></Sequence>")
+
+    (finding,) = (f for f in report.findings if f.rule.name == "unhandled-failure")
+    assert finding.message == (
+        "2 of 3 actions end the tree when they fail, with nothing else tried: Arm and Land"
+    )
+    assert (finding.rule.id, finding.severity, finding.path) == ("BH201", Severity.INFO, None)
+    assert edges(report, "unhandled-failure") == [
+        "Arm --[failure]--> FAILURE",
+        "Land --[failure]--> FAILURE",
+    ]
+
+
+def test_a_long_list_of_actions_is_cut_short() -> None:
+    report = lint("<Sequence><A/><B/><C/><D/><E/><F/><G/><H/></Sequence>")
+
+    assert found(report, "unhandled-failure") == [
+        (
+            "8 of 8 actions end the tree when they fail, with nothing else tried: "
+            "A, B, C, D, E, F and 2 more"
+        )
+    ]
+
+
+def test_a_tree_that_handles_every_failure_has_no_such_finding() -> None:
+    report = lint("<Fallback><Fly/><AlwaysSuccess/></Fallback>")
+
+    assert report.findings == ()
+
+
+def test_actions_under_a_node_of_unknown_behaviour_are_not_judged() -> None:
+    # A custom control is walked like a Sequence, but it may well handle failures.
+    report = lint("<Sequence><Arm/><RecoveryNode><Fly/><Land/></RecoveryNode></Sequence>")
+
+    assert found(report, "unhandled-failure") == [
+        (
+            "1 of 1 actions end the tree when they fail, with nothing else tried: Arm; "
+            "2 more under nodes of unknown behaviour were not judged"
+        )
+    ]
+    assert edges(report, "unhandled-failure") == ["Arm --[failure]--> FAILURE"]
+    assert report.notes == ()
+
+
+def test_a_report_says_what_it_could_not_judge() -> None:
+    report = lint("<RecoveryNode><Fly/><Land/></RecoveryNode>")
+
+    note = "unhandled-failure: 2 of 2 actions under nodes of unknown behaviour were not judged"
+    assert report.findings == ()
+    assert report.notes == (note,)
+    assert report.to_text() == f"note: {note}\nno findings\n"
+    assert report.to_markdown() == f"### Gap report: `Main`\n\nNo findings.\n\nNote: {note}.\n"
+    assert report.to_dict()["notes"] == [note]
+
+
+def test_an_unhandled_safety_failure_is_a_warning() -> None:
+    config = Config(safety=frozenset({"EmergencyStop", "land_now"}))
+
+    report = lint(
+        '<Sequence><Arm/><EmergencyStop/><Land name="land_now"/></Sequence>', config=config
+    )
+
+    findings = [f for f in report.findings if f.rule.name == "unhandled-safety-failure"]
+    assert [(f.rule.id, f.severity, f.path) for f in findings] == [
+        ("BH206", Severity.WARNING, "Sequence/EmergencyStop"),
+        ("BH206", Severity.WARNING, "Sequence/land_now"),
+    ]
+    assert findings[0].message == (
+        "safety action EmergencyStop has no second line of defence: "
+        "when it fails, the tree ends with FAILURE"
+    )
+    assert edges(report, "unhandled-safety-failure") == [
+        "EmergencyStop --[failure]--> FAILURE",
+        "land_now --[failure]--> FAILURE",
+    ]
+
+
+# ------------------------------------------------------------ reachability ---
+
+
+def test_an_action_behind_contradicting_checks_is_unreachable() -> None:
+    report = lint("<Sequence><IsReady/><Inverter><IsReady/></Inverter><Go/></Sequence>")
+
+    (finding,) = (f for f in report.findings if f.rule.name == "unreachable-action")
+    assert (finding.rule.id, finding.severity) == ("BH202", Severity.WARNING)
+    assert finding.path == "Sequence/Go"
+    assert not finding.approximate
+
+
+def test_a_tree_that_always_fails_never_reaches_success() -> None:
+    report = lint("<Sequence><Scan/><AlwaysFailure/></Sequence>")
+
+    (finding,) = (f for f in report.findings if f.rule.name == "unreachable-end")
+    assert finding.message == (
+        "the tree can never end with SUCCESS: every path from START ends with FAILURE"
+    )
+    assert (finding.rule.id, finding.severity, finding.path) == ("BH203", Severity.WARNING, None)
+
+
+def test_a_tree_written_to_run_forever_is_not_reported() -> None:
+    report = lint_nodes(
+        control(Semantics.SEQUENCE, action("Scan"), action("Idle", Semantics.ALWAYS_RUNNING))
+    )
+
+    assert found(report, "unreachable-end") == []
+
+
+# ---------------------------------------------------------- fall-through ---
+
+FAILSAFE = (
+    "<Fallback><Sequence><IsLow/><LandNow/></Sequence><Sequence><Arm/><Fly/></Sequence></Fallback>"
+)
+
+
+def test_a_failure_that_starts_the_other_branch_is_a_fall_through() -> None:
+    report = lint(FAILSAFE)
+
+    (finding,) = (f for f in report.findings if f.rule.name == "fall-through")
+    assert finding.message == (
+        "when LandNow fails, Arm runs next, although it otherwise starts only when not IsLow"
+    )
+    assert (finding.rule.id, finding.severity) == ("BH204", Severity.WARNING)
+    assert finding.path == "Fallback/Sequence/LandNow"
+    assert edges(report, "fall-through") == [
+        "LandNow --[failure]--> Arm",
+        "START --[not IsLow]--> Arm",
+    ]
+
+
+def test_failures_that_fall_into_the_same_branch_are_one_finding() -> None:
+    report = lint(
+        "<Fallback><Sequence><IsLow/><Plan/><Dock/></Sequence><Sequence><Arm/><Fly/></Sequence>"
+        "</Fallback>"
+    )
+
+    assert found(report, "fall-through") == [
+        "when Plan or Dock fails, Arm runs next, although it otherwise starts only when not IsLow"
+    ]
+    assert edges(report, "fall-through") == [
+        "Plan --[failure]--> Arm",
+        "Dock --[failure]--> Arm",
+        "START --[not IsLow]--> Arm",
+    ]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # The other branch checks again: the failure bypasses nothing.
+        (
+            "<Fallback><Sequence><IsLow/><LandNow/></Sequence>"
+            "<Sequence><Inverter><IsLow/></Inverter><Arm/></Sequence></Fallback>"
+        ),
+        # The other branch only recovers: it can never reach SUCCESS.
+        (
+            "<Fallback><Sequence><Detect/><IsClear/><Pick/></Sequence>"
+            "<Sequence><Release/><AlwaysFailure/></Sequence></Fallback>"
+        ),
+        # A plain alternative, and a failure that skips ahead.
+        "<Fallback><Fly/><Drive/></Fallback>",
+        (
+            "<Sequence><Arm/><ForceSuccess><Sequence><IsReady/><Scan/></Sequence></ForceSuccess>"
+            "<Land/></Sequence>"
+        ),
+    ],
+    ids=["checked-again", "recovery-only", "alternative", "skip-ahead"],
+)
+def test_failures_that_are_handled_or_meant_are_not_fall_throughs(body: str) -> None:
+    assert found(lint(body), "fall-through") == []
+
+
+def test_a_failure_a_decorator_turns_into_a_success_is_not_a_fall_through() -> None:
+    # With n == 1 the Inverter lets the tree go on to Go; so does a failed Probe.
+    report = lint(
+        '<Sequence><Inverter><Probe _failureIf="n == 1"/></Inverter><Go/></Sequence>', v4=True
+    )
+
+    assert found(report, "fall-through") == []
+    assert len(found(report, "masked-failure")) == 1
+
+
+def hand_built(*edges_: Edge) -> GapReport:
+    names = sorted({v for e in edges_ for v in (e.source, e.target)} - {START, SUCCESS, FAILURE})
+    vertices = (
+        Vertex(START, VertexKind.START, "START"),
+        *(Vertex(name, VertexKind.ACTION, name, name) for name in names),
+        Vertex(SUCCESS, VertexKind.SUCCESS, "SUCCESS"),
+        Vertex(FAILURE, VertexKind.FAILURE, "FAILURE"),
+    )
+    flat = FlatTree("Main", action("Root"), "btcpp-v3")
+    return find_gaps(ActionGraph("Main", "btcpp-v3", vertices, edges_), flat)
+
+
+LOW = Literal(Condition("IsLow", "IsLow"))
+WINDY = Literal(Condition("IsWindy", "IsWindy"))
+
+
+def test_a_failure_that_contradicts_no_guard_is_not_a_fall_through() -> None:
+    report = hand_built(
+        Edge(START, "Plan", None, (LOW,)),
+        Edge(START, "Probe", None, (LOW.negate(),)),
+        Edge("Plan", "Fly", Outcome.SUCCESS, (WINDY,)),
+        Edge("Probe", SUCCESS, Outcome.SUCCESS),
+        Edge("Probe", "Fly", Outcome.FAILURE),  # nothing says IsWindy does not hold
+        Edge("Fly", SUCCESS, Outcome.SUCCESS),
+    )
+
+    assert found(report, "fall-through") == []
+
+
+def test_only_what_held_on_every_way_to_the_action_counts() -> None:
+    ways_in = (
+        Edge(START, "Dock", None, (LOW,)),
+        Edge(START, "Fly", None, (LOW.negate(), WINDY.negate())),
+        Edge("Dock", SUCCESS, Outcome.SUCCESS),
+        Edge("Dock", "Fly", Outcome.FAILURE),
+        Edge("Fly", SUCCESS, Outcome.SUCCESS),
+    )
+    other_way = (
+        Edge(START, "Tow", None, (LOW.negate(), WINDY)),
+        Edge("Tow", "Dock", Outcome.SUCCESS),
+    )
+
+    assert found(hand_built(*ways_in), "fall-through") == [
+        "when Dock fails, Fly runs next, although it otherwise starts only when not IsLow"
+    ]
+    # Dock is now also reached with IsLow not holding: nothing is known there.
+    assert found(hand_built(*ways_in, *other_way), "fall-through") == []
+
+
+def test_a_failure_that_goes_back_to_retry_is_not_a_fall_through() -> None:
+    # A loop the walk does not draw yet: Fly fails, and the tree goes back to Arm.
+    vertices = (
+        Vertex(START, VertexKind.START, "START"),
+        Vertex("a1", VertexKind.ACTION, "Arm", "Arm"),
+        Vertex("a2", VertexKind.ACTION, "Fly", "Fly"),
+        Vertex(SUCCESS, VertexKind.SUCCESS, "SUCCESS"),
+        Vertex(FAILURE, VertexKind.FAILURE, "FAILURE"),
+    )
+    graph = ActionGraph(
+        "Main",
+        "btcpp-v3",
+        vertices,
+        (
+            Edge(START, "a1", None),
+            Edge("a1", "a2", Outcome.SUCCESS),
+            Edge("a1", FAILURE, Outcome.FAILURE),
+            Edge("a2", SUCCESS, Outcome.SUCCESS),
+            Edge("a2", "a1", Outcome.FAILURE),
+        ),
+    )
+    flat = FlatTree("Main", control(Semantics.SEQUENCE, action("Arm"), action("Fly")), "btcpp-v3")
+    config = Config(safety=frozenset({"Fly"}))
+
+    assert found(find_gaps(graph, flat), "fall-through") == []
+    assert found(find_gaps(graph, flat, config=config), "safety-fall-through") == []
+
+
+def test_a_safety_action_that_falls_through_is_an_error() -> None:
+    report = lint(
+        FAILSAFE, config=Config(conditions=CONFIG.conditions, safety=frozenset({"LandNow"}))
+    )
+
+    (finding,) = (f for f in report.findings if f.rule.name == "safety-fall-through")
+    assert finding.message == (
+        "when safety action LandNow fails, Arm runs next: the tree carries on with the nominal path"
+    )
+    assert (finding.rule.id, finding.severity) == ("BH205", Severity.ERROR)
+    assert finding.path == "Fallback/Sequence/LandNow"
+    assert edges(report, "safety-fall-through") == [
+        "LandNow --[failure]--> Arm",
+        "START --[not IsLow]--> Arm",
+    ]
+    assert found(report, "fall-through") == []
+    assert report.findings[0] is finding
+
+
+def test_a_safety_failure_must_not_be_ignored() -> None:
+    config = Config(safety=frozenset({"Stop"}))
+
+    skipped = lint("<Sequence><ForceSuccess><Stop/></ForceSuccess><Go/></Sequence>", config=config)
+    forced = lint("<ForceSuccess><Stop/></ForceSuccess>", config=config)
+
+    assert found(skipped, "safety-fall-through") == [
+        "when safety action Stop fails, the tree goes on to Go as if it had worked"
+    ]
+    assert found(forced, "safety-fall-through") == [
+        "the tree ends with SUCCESS although safety action Stop failed"
+    ]
+    assert edges(forced, "safety-fall-through") == ["Stop --[failure]--> SUCCESS"]
+
+
+def test_a_safety_action_with_a_second_line_of_defence_is_fine() -> None:
+    config = Config(safety=frozenset({"LandNow"}))
+
+    report = lint("<Fallback><LandNow/><CutMotors/></Fallback>", config=config)
+
+    assert found(report, "safety-fall-through") == []
+    assert found(report, "unhandled-safety-failure") == []
+
+
+# --------------------------------------------------------- approximation ---
+
+
+def test_a_finding_under_an_approximated_node_says_so() -> None:
+    report = lint(
+        '<ReactiveFallback name="top"><ReactiveSequence name="failsafe"><IsLow/><LandNow/>'
+        "</ReactiveSequence><Arm/></ReactiveFallback>"
+    )
+
+    (finding,) = (f for f in report.findings if f.rule.name == "fall-through")
+    assert finding.approximate
+    assert finding.approximated_by == ("top", "top/failsafe")
+    assert "warning (under approximation): when LandNow fails" in report.to_text()
+    assert "    approximated: top, top/failsafe\n" in report.to_text()
+
+
+def test_a_finding_on_exact_nodes_is_asserted() -> None:
+    report = lint(FAILSAFE)
+
+    assert not any(f.approximate for f in report.findings)
+    assert "under approximation" not in report.to_text()
+
+
+def test_an_action_the_approximation_hides_is_reported_under_approximation() -> None:
+    report = lint(
+        '<Parallel success_count="1" failure_count="1"><AlwaysFailure/><Watch/></Parallel>'
+    )
+
+    (finding,) = (f for f in report.findings if f.rule.name == "unreachable-action")
+    assert finding.approximated_by == ("Parallel",)
+    (end,) = (f for f in report.findings if f.rule.name == "unreachable-end")
+    assert end.approximated_by == ("Parallel",)
+
+
+def test_a_truncated_graph_makes_every_finding_approximate() -> None:
+    xml = (
+        '<root main_tree_to_execute="Main"><BehaviorTree ID="Main"><Sequence><Arm/>'
+        "<Fallback><IsReady/><IsClear/><IsLow/></Fallback><Go/></Sequence></BehaviorTree></root>"
+    )
+    flat = flatten(parse_string(xml, config=CONFIG))
+
+    report = find_gaps(build_graph(flat, max_paths=1), flat)
+
+    assert report.findings
+    assert all(
+        f.approximated_by == ("(too many paths: some transitions are not shown)",)
+        for f in report.findings
+    )
+
+
+# ---------------------------------------------------------------- config ---
+
+
+def test_a_rule_can_be_turned_off() -> None:
+    config = Config(conditions=CONFIG.conditions, lint={"BH204": None, "BH201": None})
+
+    report = lint(FAILSAFE, config=config)
+
+    assert report.findings == ()
+    assert "BH204" not in report.severities
+
+
+def test_every_rule_can_be_turned_off() -> None:
+    config = Config(conditions=CONFIG.conditions, lint=dict.fromkeys(RULES))
+
+    report = lint(
+        "<Fallback><Sequence><IsLow/><IsLow/><ForceSuccess><LandNow/></ForceSuccess><Arm/>"
+        "</Sequence><AlwaysSuccess/><Fly/></Fallback>",
+        config=config,
+    )
+
+    assert report.findings == ()
+    assert report.severities == {}
+
+
+def test_a_rule_can_be_given_another_severity() -> None:
+    config = Config(conditions=CONFIG.conditions, lint={"BH204": Severity.ERROR})
+
+    report = lint(FAILSAFE, config=config)
+
+    assert [f.severity for f in report.findings if f.rule.name == "fall-through"] == [
+        Severity.ERROR
+    ]
+    assert report.count(Severity.ERROR) == 1
+    assert report.count(Severity.WARNING) == 1
+    assert report.count() == 2
+
+
+# ---------------------------------------------------------------- output ---
+
+
+def test_text_lists_each_finding_with_its_node_and_edges() -> None:
+    report = lint(FAILSAFE)
+
+    assert report.to_text() == (
+        "<string>:1: warning: when LandNow fails, Arm runs next, although it otherwise starts "
+        "only when not IsLow [fall-through BH204]\n"
+        "    node: Fallback/Sequence/LandNow\n"
+        "    edge: LandNow --[failure]--> Arm\n"
+        "    edge: START --[not IsLow]--> Arm\n"
+        "info: 2 of 3 actions end the tree when they fail, with nothing else tried: "
+        "Arm and Fly [unhandled-failure BH201]\n"
+        "    edge: Arm --[failure]--> FAILURE  (Fallback/Sequence#2/Arm, <string>:1)\n"
+        "    edge: Fly --[failure]--> FAILURE  (Fallback/Sequence#2/Fly, <string>:1)\n"
+        "2 findings: 1 warning, 1 info\n"
+    )
+
+
+def test_text_and_markdown_say_when_there_is_nothing() -> None:
+    report = lint("<Fallback><Fly/><AlwaysSuccess/></Fallback>")
+
+    assert report.to_text() == "no findings\n"
+    assert report.to_markdown() == "### Gap report: `Main`\n\nNo findings.\n"
+
+
+def test_markdown_links_each_rule_to_its_documentation() -> None:
+    report = lint(
+        "<ReactiveFallback><Sequence><IsLow/><LandNow/></Sequence><Arm/></ReactiveFallback>"
+    )
+
+    assert report.to_markdown() == (
+        "### Gap report: `Main`\n"
+        "\n"
+        "2 findings: 1 warning, 1 info.\n"
+        "\n"
+        "- **warning, under approximation** `BH204` "
+        "[fall-through](https://guilyx.github.io/beehave/guide/lint/#fall-through): "
+        "when LandNow fails, Arm runs next, although it otherwise starts only when not IsLow\n"
+        "    - node `ReactiveFallback/Sequence/LandNow` (<string>:1)\n"
+        "    - edge `LandNow --[failure]--> Arm`\n"
+        "    - edge `START --[not IsLow]--> Arm`\n"
+        "    - approximated: `ReactiveFallback`\n"
+        "\n"
+        "- **info, under approximation** `BH201` "
+        "[unhandled-failure](https://guilyx.github.io/beehave/guide/lint/#unhandled-failure): "
+        "1 of 2 actions end the tree when they fail, with nothing else tried: Arm\n"
+        "    - edge `Arm --[failure]--> FAILURE`  (ReactiveFallback/Arm, <string>:1)\n"
+        "    - approximated: `ReactiveFallback`\n"
+    )
+
+
+def test_json_carries_the_rules_and_the_findings() -> None:
+    config = Config(conditions=CONFIG.conditions, lint={"BH101": None, "BH201": Severity.WARNING})
+
+    data = json.loads(lint(FAILSAFE, config=config).to_json())
+
+    assert (data["schema"], data["version"], data["tree"]) == ("beehave.gap-report", 1, "Main")
+    assert data["source_format"] == "btcpp-v3"
+    assert data["graph_hash"].startswith("sha256:")
+    assert data["summary"] == {"error": 0, "warning": 2, "info": 0}
+    assert [rule["id"] for rule in data["rules"]] == list(RULES)
+    by_id = {rule["id"]: rule for rule in data["rules"]}
+    assert by_id["BH101"]["severity"] is None
+    assert (by_id["BH201"]["default_severity"], by_id["BH201"]["severity"]) == ("info", "warning")
+    assert by_id["BH204"] == {
+        "id": "BH204",
+        "name": "fall-through",
+        "scope": "graph",
+        "default_severity": "warning",
+        "severity": "warning",
+        "short": RULES["BH204"].short,
+        "long": RULES["BH204"].long,
+        "help": "https://guilyx.github.io/beehave/guide/lint/#fall-through",
+    }
+    assert data["findings"][1] == {
+        "rule": "BH204",
+        "name": "fall-through",
+        "severity": "warning",
+        "message": (
+            "when LandNow fails, Arm runs next, although it otherwise starts only when not IsLow"
+        ),
+        "approximate": False,
+        "approximated_by": [],
+        "path": "Fallback/Sequence/LandNow",
+        "location": {"file": None, "line": 1},
+        "edges": [
+            {
+                "from": {
+                    "id": "a1",
+                    "label": "LandNow",
+                    "path": "Fallback/Sequence/LandNow",
+                    "location": {"file": None, "line": 1},
+                },
+                "outcome": "failure",
+                "guard": [],
+                "to": {
+                    "id": "a2",
+                    "label": "Arm",
+                    "path": "Fallback/Sequence#2/Arm",
+                    "location": {"file": None, "line": 1},
+                },
+            },
+            {
+                "from": {"id": "start", "label": "START"},
+                "outcome": None,
+                "guard": [{"condition": "IsLow", "key": "IsLow()", "holds": False}],
+                "to": {
+                    "id": "a2",
+                    "label": "Arm",
+                    "path": "Fallback/Sequence#2/Arm",
+                    "location": {"file": None, "line": 1},
+                },
+            },
+        ],
+    }
+    assert data["findings"][0]["location"] is None
+
+
+def test_findings_without_a_tree_node_still_render() -> None:
+    # A graph built by hand: its actions carry no path and no location.
+    vertices = (
+        Vertex(START, VertexKind.START, "START"),
+        Vertex("a1", VertexKind.ACTION, "Stop", "Stop"),
+        Vertex("a2", VertexKind.ACTION, "Lost", "Lost"),
+        Vertex(SUCCESS, VertexKind.SUCCESS, "SUCCESS"),
+        Vertex(FAILURE, VertexKind.FAILURE, "FAILURE"),
+    )
+    edges_ = (
+        Edge(START, "a1", None),
+        Edge("a1", SUCCESS, Outcome.SUCCESS),
+        Edge("a1", FAILURE, Outcome.FAILURE),
+    )
+    graph = ActionGraph("Main", "btcpp-v3", vertices, edges_)
+    flat = FlatTree("Main", action("Stop"), "btcpp-v3")
+
+    report = find_gaps(graph, flat, config=Config(safety=frozenset({"Stop"})))
+
+    assert report.to_text() == (
+        "warning: Lost never runs: no path from START reaches it [unreachable-action BH202]\n"
+        "warning: safety action Stop has no second line of defence: when it fails, the tree "
+        "ends with FAILURE [unhandled-safety-failure BH206]\n"
+        "    edge: Stop --[failure]--> FAILURE\n"
+        "info: 1 of 1 actions end the tree when they fail, with nothing else tried: Stop "
+        "[unhandled-failure BH201]\n"
+        "    edge: Stop --[failure]--> FAILURE\n"
+        "3 findings: 2 warnings, 1 info\n"
+    )
+    assert report.to_dict()["findings"][1]["edges"][0]["from"] == {
+        "id": "a1",
+        "label": "Stop",
+        "path": None,
+        "location": None,
+    }

@@ -27,6 +27,7 @@ from beehave.errors import (
     UnsupportedFormatError,
 )
 from beehave.flatten import FlatTree, flatten
+from beehave.gaps import Finding, GapReport, find_gaps
 from beehave.graph import ActionGraph, Condition, Edge, Literal, Outcome, Vertex, VertexKind
 from beehave.hashing import canonical_xml, graph_hash, tree_hash
 from beehave.ids import IdScheme, NodeRef, RuntimeNode, node_refs, runtime_ids
@@ -54,8 +55,10 @@ __all__ = [
     "Config",
     "ConfigError",
     "Edge",
+    "Finding",
     "FlatTree",
     "FlattenError",
+    "GapReport",
     "GraphDiff",
     "IdScheme",
     "Literal",
@@ -77,6 +80,7 @@ __all__ = [
     "canonical_xml",
     "compute_stats",
     "diff_graphs",
+    "find_gaps",
     "flatten",
     "from_py_trees",
     "graph_hash",
