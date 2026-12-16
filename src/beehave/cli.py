@@ -8,6 +8,7 @@ Examples::
     beehave trees mission.xml                 # list the trees in the files
     beehave ids mission.xml                   # runtime ids and paths of every node
     beehave diff old/mission.xml mission.xml  # what changed in the action graph
+    beehave schema                            # the JSON Schema of `graph -f json`
     beehave graph --py-trees robot.trees:create_root   # a py_trees tree (runs that code)
     beehave graph behavior_trees/ -t NavigateToPose     # every tree in a folder
 """
@@ -32,6 +33,7 @@ from beehave.parsers import parse_file
 from beehave.parsers.pytrees import from_py_trees, load_py_trees
 from beehave.render import FORMATS, Labels
 from beehave.render.json import node_ref
+from beehave.schema import SCHEMAS, schema_text
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -136,6 +138,19 @@ def _parser() -> argparse.ArgumentParser:
     trees = commands.add_parser("trees", help="list the trees defined in the files")
     _inputs(trees)
     trees.set_defaults(run=_trees, parser=trees, check=_check_inputs)
+
+    schema = commands.add_parser(
+        "schema", help="print the JSON Schema of the document `graph -f json` writes"
+    )
+    schema.add_argument(
+        "name",
+        nargs="?",
+        choices=sorted(SCHEMAS),
+        default="action-graph",
+        help="the document (default: action-graph)",
+    )
+    schema.add_argument("-o", "--output", type=Path, help="write to a file instead of stdout")
+    schema.set_defaults(run=_schema, parser=schema, check=lambda args: None)
     return parser
 
 
@@ -239,10 +254,7 @@ def _graph(args: argparse.Namespace) -> int:
         output = f"graph {graph_hash(result.graph)}\ntree  {tree_hash(result.tree)}\n"
     else:
         output = FORMATS[args.format](result.graph, labels=args.labels)
-    if args.output:
-        args.output.write_text(output, encoding="utf-8")
-    else:
-        sys.stdout.write(output)
+    _write(output, args.output)
     return 0
 
 
@@ -313,11 +325,7 @@ def _diff(args: argparse.Namespace) -> int:
     _warn(old.graph.diagnostics + new.graph.diagnostics, quiet=args.quiet)
     result = diff_graphs(old.graph, new.graph)
     renderers = {"text": result.to_text, "markdown": result.to_markdown, "json": result.to_json}
-    output = renderers[args.format]()
-    if args.output:
-        args.output.write_text(output, encoding="utf-8")
-    else:
-        sys.stdout.write(output)
+    _write(renderers[args.format](), args.output)
     return 3 if args.exit_code and result.changed else 0
 
 
@@ -327,6 +335,18 @@ def _trees(args: argparse.Namespace) -> int:
         suffix = " (main)" if tree_id == document.main_tree else ""
         sys.stdout.write(f"{tree_id}{suffix}\n")
     return 0
+
+
+def _schema(args: argparse.Namespace) -> int:
+    _write(schema_text(args.name), args.output)
+    return 0
+
+
+def _write(output: str, path: Path | None) -> None:
+    if path:
+        path.write_text(output, encoding="utf-8")
+    else:
+        sys.stdout.write(output)
 
 
 def _warn(diagnostics: Sequence[Diagnostic], *, quiet: bool) -> None:

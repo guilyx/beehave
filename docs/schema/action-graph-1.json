@@ -1,0 +1,236 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://guilyx.github.io/beehave/schema/action-graph-1.json",
+  "title": "Beehave action graph, version 1",
+  "description": "What `beehave graph -f json` writes: the actions of a behavior tree, the transitions between them and the guards on those transitions. `version` is the major version. Within one major version fields are only added, so a reader must ignore the fields it does not know.",
+  "type": "object",
+  "required": [
+    "schema",
+    "version",
+    "tree",
+    "source_format",
+    "graph_hash",
+    "tree_hash",
+    "nodes",
+    "edges",
+    "diagnostics"
+  ],
+  "properties": {
+    "schema": {
+      "description": "The document type.",
+      "const": "beehave.action-graph"
+    },
+    "version": {
+      "description": "The major version of the document type.",
+      "const": 1
+    },
+    "tree": {
+      "description": "The ID of the tree the graph was built from.",
+      "type": "string"
+    },
+    "source_format": {
+      "description": "The format the tree was read from, e.g. `btcpp-v3`, `btcpp-v4` or `py_trees`. An open list.",
+      "type": "string"
+    },
+    "graph_hash": {
+      "description": "The content hash of the graph: vertices, edges and guards. Labels of the ontology and phases are not part of it.",
+      "$ref": "#/definitions/hash"
+    },
+    "tree_hash": {
+      "description": "The content hash of the tree with its subtrees inlined, if known.",
+      "oneOf": [{ "$ref": "#/definitions/hash" }, { "type": "null" }]
+    },
+    "nodes": {
+      "description": "The vertices: `start`, the actions in document order, then the ends.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/node" }
+    },
+    "edges": {
+      "description": "The transitions, grouped by source vertex, success before failure.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/edge" }
+    },
+    "diagnostics": {
+      "description": "What the analysis could not model exactly, or wants the reader to know.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/diagnostic" }
+    }
+  },
+  "definitions": {
+    "hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "node": {
+      "description": "A vertex. An action carries every field below; `start` and the ends carry `id`, `kind` and `label` only.",
+      "type": "object",
+      "required": ["id", "kind", "label"],
+      "properties": {
+        "id": {
+          "description": "`start`, `success`, `failure`, `skipped`, or `a1`, `a2`... for actions in document order. Unique in the document; edges and status events refer to it.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "A closed list.",
+          "enum": ["start", "action", "success", "failure", "skipped"]
+        },
+        "label": {
+          "description": "The name the tree uses.",
+          "type": "string"
+        },
+        "type": {
+          "description": "The node type, e.g. `FlyToWaypoint`.",
+          "type": "string"
+        },
+        "ports": {
+          "description": "The port values after subtree remapping.",
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "notes": {
+          "description": "Short annotations such as `retry ×3`.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "subtrees": {
+          "description": "The subtrees the action was inlined from, outermost first.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "location": { "$ref": "#/definitions/location" },
+        "tree_node": { "$ref": "#/definitions/tree_node" },
+        "operator": {
+          "description": "What the action means to an operator, from the project's ontology; `null` when the ontology has no entry for it.",
+          "oneOf": [{ "$ref": "#/definitions/operator" }, { "type": "null" }]
+        }
+      },
+      "if": {
+        "properties": { "kind": { "const": "action" } }
+      },
+      "then": {
+        "required": ["type", "ports", "notes", "subtrees", "location", "tree_node", "operator"]
+      }
+    },
+    "operator": {
+      "type": "object",
+      "required": ["label", "phase", "kind", "target"],
+      "properties": {
+        "label": {
+          "description": "The text to show an operator, e.g. `Planning a route`.",
+          "type": ["string", "null"]
+        },
+        "phase": {
+          "description": "The task phase the action belongs to, e.g. `Transit`.",
+          "type": ["string", "null"]
+        },
+        "kind": {
+          "description": "A free tag for the sort of action, e.g. `motion`.",
+          "type": ["string", "null"]
+        },
+        "target": {
+          "description": "A free tag for what the action acts on.",
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "edge": {
+      "description": "When `from` ends with `outcome` and every term of `guard` is met, the next action is `to`.",
+      "type": "object",
+      "required": ["from", "to", "outcome", "guard"],
+      "properties": {
+        "from": { "description": "A node id.", "type": "string" },
+        "to": { "description": "A node id.", "type": "string" },
+        "outcome": {
+          "description": "How `from` ended; `null` for transitions out of `start`. A closed list.",
+          "enum": ["success", "failure", null]
+        },
+        "guard": { "$ref": "#/definitions/guard" }
+      }
+    },
+    "guard": {
+      "description": "The guard language: a conjunction of terms. The empty guard always holds.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/guard_term" }
+    },
+    "guard_term": {
+      "description": "One check that must hold (`holds: true`) or must not hold.",
+      "type": "object",
+      "required": ["condition", "key", "holds", "tree_node", "operator_label"],
+      "properties": {
+        "condition": {
+          "description": "How the tree names the check.",
+          "type": "string"
+        },
+        "key": {
+          "description": "The identity of the check: two terms with the same key always agree within a tick.",
+          "type": "string"
+        },
+        "holds": { "type": "boolean" },
+        "tree_node": { "$ref": "#/definitions/tree_node" },
+        "operator_label": {
+          "description": "The term in the operator's words, already negated when `holds` is false; `null` when the ontology has no entry for the check.",
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "tree_node": {
+      "description": "Provenance: the node of the tree a vertex or a guard term comes from. `null` when it is not one node.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["path", "uid", "index", "runtime_path"],
+          "properties": {
+            "path": {
+              "description": "Beehave's stable path of the node.",
+              "type": "string"
+            },
+            "uid": {
+              "description": "The node's BehaviorTree.CPP v4 UID: its pre-order position, from 1.",
+              "type": "integer",
+              "minimum": 1
+            },
+            "index": {
+              "description": "The node's pre-order position, from 0.",
+              "type": "integer",
+              "minimum": 0
+            },
+            "runtime_path": {
+              "description": "BehaviorTree.CPP v4's `fullPath()` of the node; `null` for other formats.",
+              "type": ["string", "null"]
+            }
+          }
+        }
+      ]
+    },
+    "location": {
+      "description": "Where something was read from; `null` when unknown.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["file", "line"],
+          "properties": {
+            "file": { "type": ["string", "null"] },
+            "line": { "type": ["integer", "null"], "minimum": 1 }
+          }
+        }
+      ]
+    },
+    "diagnostic": {
+      "description": "An approximation flag or another finding. `code` `approximated` marks a node that was walked with a documented approximation.",
+      "type": "object",
+      "required": ["code", "severity", "message", "node_type", "location"],
+      "properties": {
+        "code": {
+          "description": "A stable identifier, e.g. `approximated`. An open list.",
+          "type": "string"
+        },
+        "severity": { "enum": ["info", "warning", "error"] },
+        "message": { "type": "string" },
+        "node_type": { "type": ["string", "null"] },
+        "location": { "$ref": "#/definitions/location" }
+      }
+    }
+  }
+}

@@ -31,6 +31,15 @@ listed here under **Changed** or **Removed**.
   `Labels` and `apply_ontology`; `Vertex.operator`, `Condition.operator_label`,
   `Literal.operator_label`, `Analysis.ontology` and `Stats.ontology`.
 
+- JSON Schema: the document `beehave graph -f json` writes is described by a
+  published schema (draft-07). `beehave schema` prints it,
+  `beehave.json_schema()` returns it, it ships in the package
+  (`beehave/schemas/action-graph-1.json`) and the docs site serves it at its
+  `$id`. `version` in the document is the major version: within one version
+  fields are only added, and readers must ignore the ones they do not know.
+  Every example and public tree is checked against the schema in the tests;
+  Beehave gains no dependency.
+
 The graph hash, graph equality and `beehave diff` ignore operator labels, so
 none of them changes when a config gains an ontology.
 

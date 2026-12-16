@@ -44,6 +44,7 @@ from beehave.parsers import parse_file, parse_string
 from beehave.parsers.pytrees import from_py_trees, load_py_trees
 from beehave.presets import PRESETS, NodePreset
 from beehave.render import Labels, to_dot, to_json, to_mermaid, to_text
+from beehave.schema import json_schema
 from beehave.stats import Stats, compute_stats
 from beehave.walk import build_graph
 
@@ -93,6 +94,7 @@ __all__ = [
     "flatten",
     "from_py_trees",
     "graph_hash",
+    "json_schema",
     "load_config",
     "load_py_trees",
     "node_refs",
