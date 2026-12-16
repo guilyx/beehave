@@ -63,13 +63,22 @@ test = [
   "hypothesis>=6.120",
   "syrupy>=4.8",
   "py_trees>=2.2",
+  # Cross-checks tests/schema_check.py against the reference validator. For the
+  # tests only: the package itself needs nothing but PyYAML.
+  "jsonschema>=4.0",
 ]
+# mypy checks the tests too, so it needs what they import.
 lint = [
   "ruff>=0.15",
   "mypy>=1.15",
   "types-PyYAML>=6.0",
   "prek>=0.5",
-  "py_trees>=2.2",
+  { include-group = "test" },
+]
+# The viewer in a headless browser (tests/integration/test_viewer_browser.py).
+# Not in `dev`: Chromium is a large download. CI has its own job for it.
+browser = [
+  "playwright>=1.49",
 ]
 docs = [
   "zensical>=0.0.70",

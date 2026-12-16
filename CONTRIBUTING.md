@@ -200,9 +200,12 @@ uv run mypy                    # strict type checking of src/ and tests/
 uv run pytest --cov            # tests, with the 95% coverage floor
 ```
 
-CI also runs the tests on Python 3.10 to 3.14 and on Windows, and
-checks that the built wheel installs and runs. All of this is summarised by
-one required check, `ci-ok`.
+CI also runs the tests on Python 3.10 to 3.14 and on Windows, and once more
+on Python 3.10 with the oldest py_trees we support. It runs the viewer tests
+in headless Chromium, builds the docs in strict mode (a link to a page or an
+anchor that does not exist fails), and checks that the built wheel installs,
+runs and carries its data files (the schemas and the viewer). All of this is
+summarised by one required check, `ci-ok`.
 
 ## The test-first workflow
 
@@ -335,13 +338,18 @@ fields: removing or redefining one is a new major version
 The HTML viewer (`src/beehave/viewer/`) is plain JavaScript with no build
 step. `tests/unit/test_viewer.py` checks what Python embeds and escapes.
 `tests/integration/test_viewer_browser.py` runs the script in a headless
-browser; it is skipped unless Playwright and Chromium are installed, and CI
-does not have them, so **run it yourself when you change `viewer.js`**:
+browser. CI runs it in its own job ("Viewer in a browser"). Locally it is
+skipped unless Playwright and Chromium are installed; they are in the
+`browser` dependency group, not in `dev`, because Chromium is a large
+download. When you change `viewer.js`:
 
 ```sh
-uv run --with playwright playwright install chromium
-uv run --with playwright pytest tests/integration/test_viewer_browser.py
+uv run --group browser playwright install chromium
+uv run --group browser pytest tests/integration/test_viewer_browser.py --fail-on-skip
 ```
+
+`--fail-on-skip` (from `tests/conftest.py`) turns a skipped test into a
+failure, so a missing browser cannot pass for a green run.
 
 ## Documentation and design decisions
 
@@ -350,8 +358,11 @@ from `mkdocs.yml`. The docs tools need Python 3.11 or newer:
 
 ```sh
 uv run --python 3.13 --group docs zensical serve            # live preview
-uv run --python 3.13 --group docs zensical build --clean    # what CI runs
+uv run --python 3.13 --group docs zensical build --clean --strict   # what CI runs
 ```
+
+`--strict` fails the build on a link to a page or an anchor that does not
+exist.
 
 - User-facing behaviour changes need a docs update in the same pull request.
 - Write short sentences and show real output. If you add an example, run it

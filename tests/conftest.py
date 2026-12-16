@@ -1,4 +1,4 @@
-"""Shared test helpers, and the Hypothesis profiles the suite runs under.
+"""Shared test helpers, the Hypothesis profiles the suite runs under, and ``--fail-on-skip``.
 
 Three profiles, picked with the ``HYPOTHESIS_PROFILE`` environment variable
 (or pytest's ``--hypothesis-profile``):
@@ -69,11 +69,31 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         seen.add(id(test))  # a parametrised test is collected once per parameter
         # Hypothesis keeps a test's settings here and reads them on each call.
         # There is no public way to change them after `@settings`; the profile
-        # tests in tests/unit/test_hypothesis_profiles.py fail if this moves.
+        # tests in tests/unit/test_conftest.py fail if this moves.
         own: settings = test._hypothesis_internal_use_settings
         test._hypothesis_internal_use_settings = settings(
             own, max_examples=scaled_examples(own.max_examples, scale)
         )
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    """``--fail-on-skip``: for the CI jobs whose tests skip when a tool is missing."""
+    parser.addoption(
+        "--fail-on-skip",
+        action="store_true",
+        help="fail the run if any test was skipped (a missing browser must not pass in CI)",
+    )
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    """Turn a green run with skipped tests into a failure under ``--fail-on-skip``."""
+    if not session.config.getoption("--fail-on-skip") or exitstatus != 0:
+        return
+    reporter: Any = session.config.pluginmanager.get_plugin("terminalreporter")
+    skipped = len(reporter.stats.get("skipped", ())) if reporter is not None else 0
+    if skipped:
+        reporter.write_line(f"--fail-on-skip: {skipped} skipped, see the reasons above", red=True)
+        session.exitstatus = 1
 
 
 def tree_xml(body: str, *, main: str | None = "Main", extra: str = "") -> str:

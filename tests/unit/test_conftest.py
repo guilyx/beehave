@@ -1,4 +1,4 @@
-"""The Hypothesis profiles of ``tests/conftest.py``: what CI runs is repeatable."""
+"""``tests/conftest.py``: the Hypothesis profiles and ``--fail-on-skip``."""
 
 from __future__ import annotations
 
@@ -39,26 +39,33 @@ def test_probe(value: int) -> None:
 """
 
 
-def _draws(tmp_path: Path, profile: str | None) -> list[str]:
-    """Run the probe under ``profile`` with this repository's conftest; return what it drew."""
+def _pytest(
+    tmp_path: Path, test: str, *args: str, profile: str | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run one test file in a scratch project that uses this repository's conftest."""
     tests = tmp_path / "tests"
     tests.mkdir(exist_ok=True)
     (tests / "__init__.py").write_text("")
     (tests / "conftest.py").write_text((ROOT / "tests" / "conftest.py").read_text("utf-8"))
-    (tests / "test_probe.py").write_text(_PROBE)
-    drawn = tests / "drawn.txt"
-    drawn.unlink(missing_ok=True)
+    (tests / "test_probe.py").write_text(test)
     env = {k: v for k, v in os.environ.items() if k != PROFILE_VARIABLE}
     if profile is not None:
         env[PROFILE_VARIABLE] = profile
-    result = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests"],
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests", *args],
         cwd=tmp_path,
         env=env,
         check=False,
         capture_output=True,
         text=True,
     )
+
+
+def _draws(tmp_path: Path, profile: str | None) -> list[str]:
+    """Run the probe under ``profile``; return what it drew."""
+    drawn = tmp_path / "tests" / "drawn.txt"
+    drawn.unlink(missing_ok=True)
+    result = _pytest(tmp_path, _PROBE, profile=profile)
     assert result.returncode == 0, result.stdout + result.stderr
     return drawn.read_text().splitlines()
 
@@ -103,3 +110,35 @@ def test_the_dev_profile_runs_a_tenth_of_the_examples(tmp_path: Path) -> None:
 def test_the_nightly_profile_runs_more_examples(tmp_path: Path) -> None:
     # Random draws: a repeated value may not be run twice, so no exact count.
     assert len(_draws(tmp_path, "nightly")) > 200
+
+
+# ------------------------------------------------------------ fail on skip ---
+
+_SKIPS = """
+import pytest
+
+
+def test_runs() -> None:
+    assert True
+
+
+def test_needs_a_tool() -> None:
+    pytest.importorskip("a_module_nobody_has")
+"""
+
+
+def test_a_skipped_test_passes_by_default(tmp_path: Path) -> None:
+    assert _pytest(tmp_path, _SKIPS).returncode == 0
+
+
+def test_a_skipped_test_fails_the_run_when_asked(tmp_path: Path) -> None:
+    result = _pytest(tmp_path, _SKIPS, "--fail-on-skip")
+
+    assert result.returncode == 1
+    assert "--fail-on-skip: 1 skipped" in result.stdout
+
+
+def test_a_run_without_skips_passes_when_asked(tmp_path: Path) -> None:
+    result = _pytest(tmp_path, "def test_runs() -> None:\n    assert True\n", "--fail-on-skip")
+
+    assert result.returncode == 0, result.stdout + result.stderr

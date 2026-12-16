@@ -47,7 +47,7 @@ jobs:
         run: uv run mypy
 
   test:
-    name: Test (${{ matrix.os }}, Python ${{ matrix.python }}${{ matrix.py_trees && format(', py_trees {0}', matrix.py_trees) || '' }})
+    name: Test (${{ matrix.os }}, Python ${{ matrix.python }}${{ matrix.py_trees != 'locked' && format(', py_trees {0}', matrix.py_trees) || '' }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     permissions:
@@ -57,17 +57,25 @@ jobs:
       matrix:
         os: [ubuntu-latest]
         python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        # "locked" is the py_trees of uv.lock. It is a matrix axis so that the
+        # entry for the oldest py_trees below is a job of its own: an `include`
+        # entry that only adds keys is merged into the job it matches instead.
+        py_trees: [locked]
         include:
           # Coverage is measured once; fail_under lives in pyproject.toml.
           - os: ubuntu-latest
             python: "3.13"
+            py_trees: locked
             coverage: true
-          # The oldest py_trees the adapter supports (the long-time ROS 2 Humble release).
+          # The oldest py_trees the adapter supports (the long-time ROS 2 Humble
+          # release), on the oldest Python. Python 3.10 also runs with the
+          # locked py_trees, in the job the matrix makes.
           - os: ubuntu-latest
             python: "3.10"
             py_trees: "2.2.3"
           - os: windows-latest
             python: "3.13"
+            py_trees: locked
     defaults:
       run:
         shell: bash
@@ -84,11 +92,11 @@ jobs:
         run: uv sync --locked --group dev
 
       - name: Run tests
-        if: ${{ !matrix.coverage && !matrix.py_trees }}
+        if: ${{ !matrix.coverage && matrix.py_trees == 'locked' }}
         run: uv run pytest
 
       - name: Run tests with an older py_trees
-        if: ${{ matrix.py_trees }}
+        if: ${{ matrix.py_trees != 'locked' }}
         env:
           PY_TREES: ${{ matrix.py_trees }}
         run: uv run --with "py_trees==$PY_TREES" pytest
@@ -137,6 +145,18 @@ jobs:
           fi
           "$RUNNER_TEMP/smoke/bin/beehave" graph "$GITHUB_WORKSPACE/examples/aerial/drone_mission.xml" -q
 
+      - name: Check that the wheel carries its data files
+        # The schemas and the viewer are package data: read both from the wheel.
+        working-directory: ${{ runner.temp }}
+        run: |
+          "$RUNNER_TEMP/smoke/bin/beehave" schema -o "$RUNNER_TEMP/schema.json"
+          "$RUNNER_TEMP/smoke/bin/beehave" schema --document-version 2 -o "$RUNNER_TEMP/schema-2.json"
+          "$RUNNER_TEMP/smoke/bin/beehave" graph "$GITHUB_WORKSPACE/examples/aerial/drone_mission.xml" -q \
+            -c "$GITHUB_WORKSPACE/examples/beehave.yaml" -f html -o "$RUNNER_TEMP/drone.html"
+          test -s "$RUNNER_TEMP/schema.json"
+          test -s "$RUNNER_TEMP/schema-2.json"
+          grep -q "beehaveViewer" "$RUNNER_TEMP/drone.html"
+
       - name: Run the installed CLI on a py_trees tree
         working-directory: ${{ runner.temp }}
         run: |
@@ -154,11 +174,56 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The only check of viewer.js: the page in headless Chromium.
+  browser:
+    name: Viewer in a browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: uv sync --locked --group dev --group browser
+
+      - name: Install Chromium
+        run: uv run --group browser playwright install --with-deps chromium
+
+      - name: Run the viewer tests
+        # The tests skip without a browser; here a skip is a failure.
+        run: uv run --group browser pytest tests/integration/test_viewer_browser.py --fail-on-skip
+
+  # Strict: a link to a page or an anchor that does not exist fails the build.
+  # docs.yml builds the same way but only runs when the docs change, so it
+  # cannot be a required check.
+  docs:
+    name: Build the docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+
+      - name: Build the site
+        run: uv run --locked --python 3.13 --group docs zensical build --clean --strict
+
   # The one check to require in branch protection: it fails if any job above did.
   ci-ok:
     name: ci-ok
     if: ${{ always() }}
-    needs: [lint, test, build]
+    needs: [lint, test, build, browser, docs]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -173,4 +238,4 @@ jobs:
         run: exit 1
 
       - name: All required jobs passed
-        run: echo "lint, test and build passed."
+        run: echo "lint, test, build, browser and docs passed."
