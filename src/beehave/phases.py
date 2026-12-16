@@ -18,6 +18,14 @@ in the view as themselves. See ADR 0018.
 
 The view is hierarchical: a visit lists its actions, and every edge lists the
 transitions of the graph it stands for, so a UI can open either.
+
+The guard of an edge between two boxes never says more than every transition
+it stands for requires. For each action the edge leaves from, the guards of
+its transitions into the target box are alternatives of one decision, so
+they are merged like :func:`beehave.simplify_guards` merges the edges
+between two vertices. When every such action gives the same formula, that
+formula is the guard and the edge is ``exact``. When they differ, the guard
+keeps only the terms all of them require, and the edge is not exact.
 """
 
 from __future__ import annotations
@@ -28,8 +36,11 @@ from typing import TYPE_CHECKING
 from beehave.diagnostics import Diagnostic, Severity
 from beehave.errors import BeehaveError
 from beehave.graph import Guard, Outcome, VertexKind
+from beehave.simplify import DEFAULT_MAX_GUARD_ATOMS, any_of, check_order
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from beehave.graph import ActionGraph
 
 _MAX_LISTED = 10
@@ -73,11 +84,19 @@ class PhaseEdge:
         target: The box it reaches: also a phase, an end, or such an action.
         outcome: How the action that was running ended; ``None`` out of ``START``.
             It is not a verdict on the whole phase.
-        guard: The terms every merged transition requires.
-        exact: Whether ``guard`` is the whole guard of each merged transition.
-            When false, each of them requires more; see ``transitions``.
+        guard: What holds whenever the mission goes this way: a formula like
+            the guard of a transition (:class:`beehave.Guard`). Every
+            transition the edge stands for requires at least this.
+        exact: Whether ``guard`` is the whole condition. When true, each
+            action the edge leaves from goes on to the target box exactly
+            when ``guard`` holds (which action of that box comes next may
+            depend on more). When false, the actions the edge leaves from
+            require different things, or more checks than Beehave merges,
+            and ``guard`` only has the terms they all require; see
+            ``transitions`` for the rest.
         transitions: The transitions it stands for, as indexes into
-            :attr:`beehave.ActionGraph.edges`.
+            :attr:`beehave.ActionGraph.edges`: the edges of the graph the
+            view was made from, merged or raw.
     """
 
     source: str
@@ -256,21 +275,41 @@ def _edges(graph: ActionGraph, box: dict[str, str], boxes: list[str]) -> tuple[P
             merged.setdefault((source, target, edge.outcome), []).append(index)
     edges = []
     for (source, target, outcome), indexes in merged.items():
-        guards = [graph.edges[index].guard for index in indexes]
-        # A term is required by a guard when every one of its alternatives has it.
-        shared = Guard.all_of(
-            *(
-                literal
-                for literal in guards[0].literals
-                if all(literal in alt for guard in guards for alt in guard.alternatives or ((),))
-            )
-        )
-        exact = all(guard == shared for guard in guards)
-        edges.append(PhaseEdge(source, target, outcome, shared, exact, tuple(indexes)))
+        guard, exact = _merged_guard(graph, indexes)
+        edges.append(PhaseEdge(source, target, outcome, guard, exact, tuple(indexes)))
     # Grouped by source box, success before failure, like the graph's own edges.
     # The sort is stable, so the graph's order decides the rest.
     return tuple(
         sorted(edges, key=lambda edge: (boxes.index(edge.source), _OUTCOMES.index(edge.outcome)))
+    )
+
+
+def _merged_guard(graph: ActionGraph, indexes: Sequence[int]) -> tuple[Guard, bool]:
+    """Return the guard of a phase edge over these transitions, and whether it is exact."""
+    guards = [graph.edges[index].guard for index in indexes]
+    if len(guards) == 1:
+        return guards[0], True
+    order = check_order(guards)
+    if len(order) > DEFAULT_MAX_GUARD_ATOMS:
+        return _required_by_all(guards), False
+    # The transitions that leave one action are ways out of one decision, over
+    # the same checks: their disjunction is exactly "this action leads there".
+    by_action: dict[str, list[Guard]] = {}
+    for index, guard in zip(indexes, guards, strict=True):
+        by_action.setdefault(graph.edges[index].source, []).append(guard)
+    formulas = [any_of(leaving, order) for leaving in by_action.values()]
+    if all(formula == formulas[0] for formula in formulas):
+        return formulas[0], True
+    # Two actions never share a check: each makes its own, at its own time. So
+    # nothing is merged across them, and only what each requires is kept.
+    return _required_by_all(formulas), False
+
+
+def _required_by_all(guards: Sequence[Guard]) -> Guard:
+    """Return the terms every guard requires: those in each alternative of each of them."""
+    alternatives = [alt for guard in guards for alt in guard.alternatives or ((),)]
+    return Guard.all_of(
+        *(lit for lit in alternatives[0] if all(lit in alt for alt in alternatives[1:]))
     )
 
 

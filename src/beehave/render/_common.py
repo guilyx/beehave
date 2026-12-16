@@ -54,17 +54,16 @@ def phase_edge_labels(
 ) -> list[str]:
     """Return the label of every edge of a phase view, in the order of ``view.edges``.
 
-    A label ends with ``and ...`` when the edge merges transitions whose
-    guards differ beyond the part shown. When two edges leave one box with the
-    same label, each names the actions it leaves from
+    A label is written like a transition's: ``success and (A or B)``. It ends
+    with ``and ...`` when the guard shown is not the whole condition
+    (:attr:`beehave.PhaseEdge.exact` is false). When two edges leave one box
+    with the same label, each names the actions it leaves from
     (``LiftObject: success``), so the reader can tell them apart.
     """
-    texts = []
-    for edge in view.edges:
-        text = _transition_label(edge.outcome, edge.guard, labels)
-        if not edge.exact:
-            text = f"{text} and ..." if text else "..."
-        texts.append(text)
+    texts = [
+        _transition_label(edge.outcome, edge.guard, labels, more=not edge.exact)
+        for edge in view.edges
+    ]
     counts = Counter(zip((edge.source for edge in view.edges), texts, strict=True))
     names = display_names(graph, labels)
     for index, edge in enumerate(view.edges):
@@ -74,16 +73,18 @@ def phase_edge_labels(
     return texts
 
 
-def _transition_label(outcome: Outcome | None, guard: Guard, labels: Labels | str) -> str:
+def _transition_label(
+    outcome: Outcome | None, guard: Guard, labels: Labels | str, *, more: bool = False
+) -> str:
+    """Write ``outcome and guard``, then ``and ...`` if the guard is not all of it."""
     if Labels(labels) is Labels.OPERATOR:
         text = guard.format(lambda literal: literal.operator_label or str(literal))
     else:
         text = str(guard)
-    if not outcome:
-        return text
-    if len(guard.alternatives) > 1:
+    if len(guard.alternatives) > 1 and (outcome or more):
         text = f"({text})"
-    return f"{outcome.value} and {text}" if text else outcome.value
+    parts = [outcome.value if outcome else "", text, "..." if more else ""]
+    return " and ".join(part for part in parts if part)
 
 
 def display_names(graph: ActionGraph, labels: Labels | str = Labels.NODE) -> dict[str, str]:
