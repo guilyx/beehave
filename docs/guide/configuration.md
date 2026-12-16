@@ -112,10 +112,11 @@ user composites and decorators.
 | `try_catch` | `TryCatch`, 2 or more children | yes |
 | `inverter`, `force_success`, `force_failure` | the decorator of that name | yes |
 | `pass_through` | a decorator that returns its child's result | yes |
-| `reactive_sequence`, `reactive_fallback` | `ReactiveSequence`, `ReactiveFallback` | reported, like the built-ins |
+| `reactive_sequence`, `reactive_fallback` | `ReactiveSequence`, `ReactiveFallback`: halted edges | yes; reported when it cannot be, like the built-ins |
 | `while_do_else` | `WhileDoElse`, 2 or 3 children | reported |
-| `parallel`, `parallel_all` | `Parallel`, `ParallelAll` | reported |
-| `retry`, `repeat`, `keep_running_until_failure`, `timeout`, `run_once` | the decorator of that name | reported |
+| `parallel`, `parallel_all` | `Parallel`, `ParallelAll`: a region, with the thresholds read from the node's ports | yes; reported when the thresholds are missing or out of range |
+| `retry`, `repeat`, `keep_running_until_failure` | the decorator of that name: an edge back to the child | yes; reported when the count is not a number |
+| `timeout`, `run_once` | the decorator of that name | reported |
 | `pipeline_sequence` | Nav2 `PipelineSequence`: a `Sequence` whose earlier children are ticked again while a later one runs | reported |
 | `round_robin` | Nav2 `RoundRobin`: a `Fallback` that starts after the child that last succeeded | reported |
 
@@ -123,9 +124,9 @@ user composites and decorators.
 
 | Preset | Behaviour | How it is walked |
 | --- | --- | --- |
-| `until_success` (also `keep_running_until_success`) | Ticks its child again after each failure, until it succeeds. It never fails. | A failure of the child has no edge. When the child can run an action, the edge back to it is missing and reported. |
-| `poll_until_success` | The same, for a child that checks something: it waits until the check holds. | Exact when the child only checks: the next action is guarded by the check. |
-| `loop_until_flag` | Before each tick of its child, checks a blackboard flag: when it is set, the node exits; a failed child fails the node. | The exit is an edge guarded by the flag; when the child can run an action, the edge back to it is missing and reported. |
+| `until_success` (also `keep_running_until_success`) | Ticks its child again, on the next tick, after each failure, until it succeeds. It never fails. | A failure of the child is an edge back to the child. |
+| `poll_until_success` | The same, for a child that checks something: it waits until the check holds. | The next action is guarded by the check; while it does not hold there is no edge. |
+| `loop_until_flag` | Before each tick of its child, checks a blackboard flag: when it is set, the node exits; a failed child fails the node. After a success the child is ticked again on the next tick. | The exit is an edge guarded by the flag: from the action that just ended, and a `halted` edge from an action that is still running. A success leads back to the child while the flag is not set. |
 | `parallel_first_success` | Runs its children at the same time; succeeds when one succeeds, fails when all have failed. | Like a `Fallback`, as if the children ran one after another, and reported. |
 
 `loop_until_flag` takes two options. `flag_port` (default `flag`) is the port
@@ -141,10 +142,10 @@ nodes:
     exit: failure
 ```
 
-The loops cannot be drawn until the graph has cycles (FD5 in the
-[roadmap](../design/roadmap.md#foundations-track)), so their walk stops where
-the child would start again, and says so. It never draws an edge that cannot
-happen: an `until_success` child that fails has no failure edge at all.
+The loops are edges back to the child
+([Loops, halted actions and parallel regions](output-formats.md#loops-halted-actions-and-parallel-regions)).
+A loop whose child runs no action has no such edge: the tree waits there until
+a guard holds.
 
 ## Bookkeeping actions
 

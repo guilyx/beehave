@@ -10,6 +10,54 @@ listed here under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Added
+
+- Loops are drawn: `RetryUntilSuccessful`, `Repeat`,
+  `KeepRunningUntilFailure` and the loop presets (`until_success`,
+  `poll_until_success`, `loop_until_flag`) are edges back to their child. A
+  bounded loop guards the edge with its count (`fewer than 3 attempts failed`)
+  and its exit with the opposite (`3 attempts failed`). A BT.CPP memory
+  sequence right below a retry resumes at the child that failed. The graph can
+  now have cycles.
+- Halted actions: an action below a `ReactiveSequence` or a `ReactiveFallback`
+  (and a py_trees composite without memory) has `halted` edges, taken while it
+  runs when an earlier child changes its answer:
+  `TakeOff --[halted and IsBatteryCritical]--> LandNow`. `Outcome.HALTED` is
+  the first outcome other than success and failure; the set is open.
+- Parallel regions: the actions under a `Parallel` or a `ParallelAll` are
+  grouped in a region (`ActionGraph.regions`, `Vertex.region`, `Edge.branch`,
+  `VertexKind.PARALLEL`), drawn as a Mermaid `subgraph` and a Graphviz
+  cluster. The region's thresholds say when it succeeds or fails, and edges
+  leave it like an action. A `Parallel` whose children only check something
+  is a guard.
+- A second reference interpreter in the property tests ticks the tree
+  (actions take time, conditions change, nodes are halted) and checks every
+  start, end and halt against the graph, for the way loops go round in BT.CPP
+  v3, BT.CPP v4 and py_trees.
+
+### Changed
+
+- **Breaking:** the graph of a tree with a loop, a reactive node or a
+  `Parallel` changed, and so did its **graph hash**. A graph without them is
+  the same and keeps its hash; the tree hash is unchanged.
+- **Breaking:** the JSON document is `beehave.action-graph` **version 2**:
+  nodes have `region`, edges have `branch`, there is a `regions` list, an
+  edge's `outcome` can be `halted`, and a node's `kind` can be `parallel`,
+  `branch_success` or `branch_failure`. Nothing was removed.
+- These nodes are no longer reported as approximated when the walk can draw
+  them exactly, so `beehave stats` counts fewer approximated nodes (none for
+  the drone example). They are still reported, with the reason, in the cases
+  listed in ADR 0021: for example two actions in a row under a reactive node,
+  a loop count read from the blackboard, a `Parallel` without its threshold,
+  py_trees parallels.
+- `loop_until_flag` checks its flag on every tick while its child runs, as
+  documented: a running action has a `halted` edge guarded by the flag.
+- A py_trees tree and its BT.CPP twin can differ where the libraries do: a
+  py_trees `Retry` waits a tick between two attempts, so a reactive composite
+  above it is checked in between.
+- `beehave diff` reports halted transitions, edges that start a branch
+  (`branch 1`) and parallel regions (matched by path, like actions).
+
 ## [0.4.0] - 2026-11-13
 
 ### Added

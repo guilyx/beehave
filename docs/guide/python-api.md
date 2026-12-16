@@ -113,9 +113,10 @@ See [Comparing two trees](diff.md).
 | --- | --- |
 | `Document` | Every tree loaded from the files, plus load diagnostics. |
 | `FlatTree` | One tree with every subtree inlined. |
-| `ActionGraph` | Vertices (`START`, actions, `SUCCESS`, `FAILURE`, and `SKIPPED` for v4 trees that can skip), edges and diagnostics. |
-| `Vertex` | A box: `id`, `kind`, `label`, `type`, `ports`, `notes`, `subtrees`, `location`, and `node` for actions. |
-| `Edge` | `source`, `target`, `outcome` (`None` from `START`) and `guard`, a tuple of `Literal`s. |
+| `ActionGraph` | Vertices (`START`, actions, parallel regions and the ends of their branches, `SUCCESS`, `FAILURE`, and `SKIPPED` for v4 trees that can skip), edges, `regions` and diagnostics. It can have cycles. |
+| `Vertex` | A box: `id`, `kind`, `label`, `type`, `ports`, `notes`, `subtrees`, `location`, `node` for actions and regions, and `region`, the parallel region it is in. |
+| `Edge` | `source`, `target`, `outcome` (`Outcome.SUCCESS`, `FAILURE` or `HALTED`; `None` from `START` and for an edge that starts a branch), `guard`, a tuple of `Literal`s, and `branch`. |
+| `Region` | A parallel region: `id`, `branches`, and how many must succeed (`success`) or fail (`failure`) for it to end. `graph.members(id)` lists what is in it. |
 | `Literal`, `Condition` | One term of a guard: a `Condition` (`key`, `label`, `node`) that must hold or not. |
 | `NodeRef` | Where a vertex or a condition comes from: `path`, `uid`, `index`, `runtime_path`, `runtime_id(scheme)`. |
 | `IdScheme` | `BTCPP_V4` (from 1) or `PREORDER` (from 0). |

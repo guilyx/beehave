@@ -35,6 +35,23 @@ returns: Inverter, Retry, Timeout…
 **Continuation.** Where execution goes after a node ends: one continuation for
 success, one for failure. The walk is built on them.
 
+**Outcome.** How an action ended, written on the edge that leaves it:
+`success`, `failure`, or `halted`.
+
+**Halted.** Stopped while still running. A reactive node (`ReactiveSequence`,
+`ReactiveFallback`) checks its earlier children again on every tick and halts
+the running action when their answer changes. The guard of a halted edge is
+that changed answer.
+
+**Loop edge.** An edge back to an action that already ran, from a
+`RetryUntilSuccessful`, a `Repeat` or another loop. A bounded loop guards it
+with its count: `fewer than 3 attempts failed`.
+
+**Parallel region.** The actions under a `Parallel`, which run at the same
+time. The region is one vertex from the outside; inside, each child is a
+branch that ends at `branch succeeded` or `branch failed`, and the region's
+thresholds say when it ends.
+
 **Diagnostic.** A warning that travels with the graph. It says where the graph
 is approximate and why.
 

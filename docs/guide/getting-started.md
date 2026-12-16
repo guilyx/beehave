@@ -43,12 +43,16 @@ TakeOff --[failure]--> FAILURE
 Each line is one transition: when the action on the left ends with that
 outcome and the guard holds, the action on the right runs next.
 
-On stderr, Beehave also lists the nodes it could only approximate:
+An action can also end by being `halted`: the failsafe above it stops it as
+soon as `IsBatteryCritical` holds. A loop is an edge back, here
+`FlyToWaypoint --[failure and fewer than 3 attempts failed]--> FlyToWaypoint`.
+
+On stderr, Beehave lists the nodes it could only approximate. This tree has
+none; a `Timeout`, for instance, gives:
 
 ```text
-beehave: examples/aerial/drone_mission.xml:11: warning: ReactiveFallback
-"mission_with_failsafe": walked like a Fallback; its conditions are re-checked every
-tick, but preemption edges are not shown yet [approximated]
+beehave: mission.xml:14: warning: Timeout: can also fail when time runs out; those
+failure edges are not shown yet [approximated]
 ```
 
 ## A picture instead
@@ -72,9 +76,9 @@ tree           DroneMission (btcpp-v3)
 nodes          22 (7 control, 2 decorator, 2 condition, 10 action, 1 subtree)
 actions        10
 reduction      55% (22 nodes -> 10 actions)
-transitions    23
+transitions    34
 longest guard  1 term (not simplified)
-approximated   ReactiveFallback ×1, ReactiveSequence ×1, RetryUntilSuccessful ×1
+approximated   none
 ```
 
 ## Custom conditions

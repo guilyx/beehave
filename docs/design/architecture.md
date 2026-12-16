@@ -106,7 +106,12 @@ branch points are expanded into guards on the edges. For BT.CPP v4 a third
 continuation says where to go when a node is skipped
 ([ADR 0009](adr/0009-bt-cpp-v4-skipped.md)).
 
-Nodes that Phase 1 cannot model exactly are walked with a documented
+A loop is a continuation that points back to its child, so the graph can have
+cycles. A reactive node gives the actions below it a third way to end,
+*halted*, and a `Parallel` is a region whose branches run at the same time
+([ADR 0021](adr/0021-loops-halted-edges-and-parallel-regions.md)).
+
+Nodes the walk cannot model exactly are walked with a documented
 approximation and reported as diagnostics
 ([ADR 0004](adr/0004-approximate-and-report.md)).
 
@@ -119,11 +124,12 @@ and review the diff in a pull request.
 - **Text**: `A --[failure and not BatteryOK]--> B`, one transition per line.
 - **Mermaid**: renders on GitHub, GitLab and in these docs.
 - **DOT**: for Graphviz, large graphs and image export.
-- **JSON**: a versioned document (`beehave.action-graph`, version 1) for
+- **JSON**: a versioned document (`beehave.action-graph`, version 2) for
   other tools, including the future operator view.
 
-Failure edges are always dashed, so the graph still reads in greyscale and for
-colour-blind readers.
+Failure edges are always dashed and halted edges thick, so the graph still
+reads in greyscale and for colour-blind readers. A parallel region is drawn as
+a frame around its actions.
 
 ## Errors and diagnostics
 

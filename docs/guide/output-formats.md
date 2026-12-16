@@ -12,13 +12,21 @@ SOURCE --[outcome and guard]--> TARGET
 
 - Edges leaving `START` have no outcome: `START --[IsBatteryCritical]--> LandNow`.
 - Actions that share a label get a suffix: `FlyToZone#1`, `FlyToZone#2`.
-- Notes such as `retry ×3` are listed at the end.
+- An action stopped while it runs ends with `halted`:
+  `TakeOff --[halted and IsBatteryCritical]--> LandNow`.
+- An edge that starts a branch of a parallel region reads `branch 1`,
+  `branch 2`…, and the two ends of its branches are named after it:
+  `Scan --[success]--> Parallel: branch succeeded`.
+- Notes such as `retry ×3`, and what makes a parallel region succeed or fail,
+  are listed at the end.
 
 ## Mermaid
 
 A `flowchart TD`. Actions are boxes, `START` is a circle, `SUCCESS` and
-`FAILURE` are rounded terminals. Success edges are solid, failure edges dashed.
-Edge labels hold the outcome and the guard.
+`FAILURE` are rounded terminals. Success edges are solid, failure edges dashed,
+halted edges thick. Edge labels hold the outcome and the guard. A parallel
+region is a `subgraph` around its vertices: a hexagon for the region itself,
+the actions of its branches, and two small terminals where a branch ends.
 
 A BehaviorTree.CPP v4 tree that can be skipped as a whole (every path through
 it can hit a `_skipIf`, say) also has a `SKIPPED` terminal, with a dashed
@@ -26,8 +34,9 @@ outline. It only appears when some path reaches it.
 
 ## Graphviz DOT
 
-A `digraph` named after the tree, with the same conventions as Mermaid. Render
-it with `dot -Tsvg` or `dot -Tpng`.
+A `digraph` named after the tree, with the same conventions as Mermaid
+(halted edges are bold, a parallel region is a `cluster`). Render it with
+`dot -Tsvg` or `dot -Tpng`.
 
 ## JSON
 
@@ -36,17 +45,18 @@ A versioned document meant for other tools, including a future operator view.
 ```json
 {
   "schema": "beehave.action-graph",
-  "version": 1,
+  "version": 2,
   "tree": "DroneMission",
   "source_format": "btcpp-v3",
-  "graph_hash": "sha256:e3527ef932c22b8e4269b525f0b715993d09c8041ec7599ac4ec96936b9d192e",
+  "graph_hash": "sha256:c6fc440551632500d58e558d1ffb8e3c0e8a8785f37e11a8dcbe0ad4f2e4b9ff",
   "tree_hash": "sha256:a2a6aac5293fb84efadc5217879b2995bf29c8a1b2b9e33b0694a319d197d6dd",
   "nodes": [
-    {"id": "start", "kind": "start", "label": "START"},
+    {"id": "start", "kind": "start", "label": "START", "region": null},
     {
       "id": "a4",
       "kind": "action",
       "label": "FlyToWaypoint",
+      "region": null,
       "type": "FlyToWaypoint",
       "ports": {"waypoint": "{survey_point}"},
       "notes": ["retry ×3"],
@@ -59,14 +69,15 @@ A versioned document meant for other tools, including a future operator view.
         "runtime_path": "FlyToWaypoint::12"
       }
     },
-    {"id": "success", "kind": "success", "label": "SUCCESS"},
-    {"id": "failure", "kind": "failure", "label": "FAILURE"}
+    {"id": "success", "kind": "success", "label": "SUCCESS", "region": null},
+    {"id": "failure", "kind": "failure", "label": "FAILURE", "region": null}
   ],
   "edges": [
     {
       "from": "a3",
       "to": "a4",
       "outcome": "success",
+      "branch": null,
       "guard": [
         {
           "condition": "IsBatteryOK",
@@ -82,32 +93,103 @@ A versioned document meant for other tools, including a future operator view.
       ]
     }
   ],
-  "diagnostics": [
-    {
-      "code": "approximated",
-      "severity": "warning",
-      "message": "ReactiveFallback \"mission_with_failsafe\": walked like a Fallback; …",
-      "node_type": "ReactiveFallback",
-      "location": {"file": "examples/aerial/drone_mission.xml", "line": 11}
-    }
-  ]
+  "regions": [],
+  "diagnostics": []
+}
+```
+
+A diagnostic has a `code` (`approximated` for a node that is not drawn
+exactly), a `severity`, a `message`, the `node_type` and its `location`. A
+parallel region is listed under `regions`:
+
+```json
+{
+  "id": "p1",
+  "kind": "parallel",
+  "branches": 3,
+  "success": 2,
+  "failure": 2,
+  "waits_for_all": false,
+  "nodes": ["a2", "a3", "a4", "p1_success", "p1_failure"]
 }
 ```
 
 | Field | Meaning |
 | --- | --- |
 | `graph_hash`, `tree_hash` | Content hashes of the graph and of the inlined tree ([Hashes](#hashes)). |
-| `nodes[].id` | `start`, `success`, `failure`, or `a1`, `a2`… for actions in document order. |
-| `nodes[].kind` | `start`, `action`, `success` or `failure`. |
+| `nodes[].id` | `start`, `success`, `failure`, `a1`, `a2`… for actions and `p1`, `p2`… for parallel regions, in document order, and `p1_success`, `p1_failure` for the ends of a region's branches. |
+| `nodes[].kind` | `start`, `action`, `success`, `failure`, `skipped`, `parallel`, `branch_success` or `branch_failure`. |
+| `nodes[].region` | The parallel region the node is in (the innermost one), or `null`. |
 | `nodes[].ports` | Port values after subtree remapping. `{key}` is a blackboard entry. |
 | `nodes[].subtrees` | The subtrees the action was inlined from, outermost first. |
-| `edges[].outcome` | `success`, `failure`, or `null` for edges leaving `start`. |
+| `edges[].outcome` | `success`, `failure`, `halted`, or `null` for edges leaving `start` and for edges that start a branch. More outcomes may be added: do not assume these are the only ones. |
+| `edges[].branch` | For an edge that starts a branch of a parallel region: the branch, from 0. Otherwise `null`. |
 | `edges[].guard` | A conjunction. Each term names a condition and whether it must hold. |
 | `edges[].guard[].key` | The condition's identity: its type and port values, or the script. A check that belongs to one node (`WasEntryUpdated`, a bookkeeping action's result) is keyed by its type and [stable path](node-ids.md#paths), `Type@path`. |
 | `nodes[].tree_node`, `edges[].guard[].tree_node` | The node the action or the check comes from: its stable `path`, its BT.CPP v4 `uid` (from 1), its `index` (from 0) and its BT.CPP v4 `runtime_path` (`null` for py_trees). See [Node ids and paths](node-ids.md). |
+| `regions[]` | The parallel regions: how many `branches`, how many must succeed (`success`) or fail (`failure`) for the region to end, whether it `waits_for_all`, and the `nodes` directly inside it. |
 | `diagnostics` | What could not be modelled exactly, and where. |
 
 The `version` field changes only when a change would break a consumer.
+Version 2 added the `halted` outcome, the `parallel`, `branch_success` and
+`branch_failure` kinds, `region`, `branch` and `regions`; it removed nothing.
+A loop's count is a guard term keyed `Type@path#count`, such as
+`RetryUntilSuccessful@mission/retry#3`.
+
+## Loops, halted actions and parallel regions
+
+The graph is not a tree and not always acyclic
+([ADR 0021](../design/adr/0021-loops-halted-edges-and-parallel-regions.md)).
+
+**A loop is an edge back.** `RetryUntilSuccessful num_attempts="3"` over
+`FlyToWaypoint` gives:
+
+```text
+FlyToWaypoint --[failure and fewer than 3 attempts failed]--> FlyToWaypoint
+FlyToWaypoint --[failure and 3 attempts failed]--> FlyHome
+```
+
+`Repeat` does the same on success (`fewer than 2 cycles done`). A loop with no
+limit has no such term and no exit on that side; `KeepRunningUntilFailure`
+never succeeds. When a loop goes round without running an action, the tree
+waits: there is no edge until a guard holds.
+
+**A halted edge leaves an action that is still running.** A reactive node
+checks its earlier children again on every tick. When their answer changes,
+the running action is halted and the tree goes where that answer leads:
+
+```text
+START --[BatteryOK]--> Fly
+Fly --[halted and not BatteryOK]--> FAILURE
+```
+
+Beehave cannot tell whether an action takes time. It assumes that an action
+that starts runs for at least one tick, so an action started by such a check
+halts the one that ran. List actions that only check something under
+`conditions:` in [`beehave.yaml`](configuration.md).
+
+**A parallel region groups what runs at the same time.** Edges enter the
+region and leave it like an action: on success, on failure, or halted. Inside,
+each child of the `Parallel` is a branch that starts at the region and ends at
+`branch succeeded` or `branch failed`:
+
+```text
+START --> Parallel
+Parallel --[branch 1]--> Scan
+Parallel --[branch 2]--> Track
+Parallel --[success]--> Report
+Parallel --[failure]--> FAILURE
+Scan --[success]--> Parallel: branch succeeded
+Scan --[failure]--> Parallel: branch failed
+…
+notes:
+  Parallel: succeeds when all 2 branches succeed
+  Parallel: fails when 1 branch fails
+```
+
+The branches start in order. The region ends as soon as enough branches
+succeeded or failed, and what still runs in it is halted. A `Parallel` whose
+children only check something is not a region: it is a guard.
 Adding fields does not bump it.
 
 ## Hashes

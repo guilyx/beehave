@@ -133,9 +133,11 @@ Details: [Phase 1 specification](phase-1.md).
 
 - Guard formulas as boolean expressions, simplified (BDD or `sympy`).
 - Merge edges that share endpoints.
-- Exact rules for the hard cases: preemption edges for reactive nodes,
-  self-loops for Retry and Repeat, grouped boxes for Parallel.
-- A model with cycles and named outcomes (FD5), which Nav2's `RecoveryNode`
+- [x] Exact rules for the hard cases: preemption edges for reactive nodes,
+  self-loops for Retry and Repeat, grouped boxes for Parallel
+  ([ADR 0021](adr/0021-loops-halted-edges-and-parallel-regions.md), which
+  lists the cases that stay approximated and reported).
+- [x] A model with cycles and named outcomes (FD5), which Nav2's `RecoveryNode`
   and state machines need.
 - Gap report: actions with no failure path, unreachable actions, loops with
   no exit.
@@ -234,7 +236,8 @@ the ROS distribution: Lyrical added three control nodes and changed
 | **F4c** | **Nav2 parameters.** Read `bt_search_directories` and the default tree from the navigator's parameter file. Folders of trees are already accepted. | S | | M3 |
 
 F4a so far: `nodes:` in `beehave.yaml` gives a custom node a preset (`behaves_like`), with the built-in equivalents, `pipeline_sequence`, `round_robin` and the generic patterns `until_success`, `poll_until_success`, `loop_until_flag` and `parallel_first_success` ([Presets](../guide/configuration.md#presets), [ADR 0013](adr/0013-presets.md)).
-Left: the per-distro Nav2 preset files, `RecoveryNode`, `NonblockingSequence`, `PersistentSequence`, `PauseResumeController`, the rate, distance and speed controllers and `SingleTrigger`, and the loop edges, which wait for FD5.
+The loop presets are drawn with their loop edges since [ADR 0021](adr/0021-loops-halted-edges-and-parallel-regions.md).
+Left: the per-distro Nav2 preset files, `RecoveryNode`, `NonblockingSequence`, `PersistentSequence`, `PauseResumeController`, the rate, distance and speed controllers and `SingleTrigger`.
 
 ### F5 to F17: more formats
 
@@ -281,7 +284,7 @@ done: see [Node ids and paths](../guide/node-ids.md),
 | **FD2** | **Stable identity** (done). A key that survives edits, kept apart from the display IDs `a1`, `a2`…, so diffs, plans and hovers keep pointing at the same action. | S–M | FD1 | M1 |
 | **FD3** | **Graph hash** (done). A hash of the action graph and of the inlined XML, in the JSON and with `--print-hash`, so a robot, a review and a log can name the tree they mean. | S | | M1 |
 | **FD4** | **JSON Schema.** Published and versioned, with the source format, provenance per vertex, the guard language and approximation flags: an exchange format for analysis tools. | S–M | FD2, FD3 | M2 |
-| **FD5** | **Cycles and named outcomes.** Edges with outcomes other than success and failure, loops that every algorithm and metric handles, parallel regions. | M | Phase 2 | M3 |
+| **FD5** | **Cycles and named outcomes** (done, [ADR 0021](adr/0021-loops-halted-edges-and-parallel-regions.md)). Edges with outcomes other than success and failure (`halted` today; the set is open), loops that every algorithm and metric handles, parallel regions. | M | Phase 2 | M3 |
 | **FD6** | **Rule registry.** A stable ID, a short and a long description and a help link for every diagnostic and lint rule, reused by SARIF, lint and assurance cases. | S | | M1 |
 | **FD7** | **Bookkeeping actions** (done). A config list of actions that do not act on the world (logging, blackboard helpers), collapsed out of the graph with their edges rewired, so "what runs after this action" names a real action. | S | | M2 |
 

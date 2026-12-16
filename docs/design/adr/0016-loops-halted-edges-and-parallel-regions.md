@@ -1,0 +1,173 @@
+# 0021. Draw loops, halted actions and parallel regions
+
+- **Status:** Accepted
+- **Date:** 2026-12-16
+
+## Context
+
+Phase 1 approximated three kinds of nodes and reported each one
+([ADR 0004](0004-approximate-and-report.md)):
+
+- **loops** (`RetryUntilSuccessful`, `Repeat`, `KeepRunningUntilFailure`, the
+  loop presets) were folded into a note on the action, `retry ×3`;
+- **reactive nodes** (`ReactiveSequence`, `ReactiveFallback`) were walked like
+  the plain ones, so the graph never showed an action being stopped;
+- **`Parallel`** was walked as if its children ran one after another.
+
+These are the places where people most need the graph: "what happens when the
+battery drops while it flies?" is a question about a reactive node. The walk
+([ADR 0003](0003-continuation-passing-walk.md)) could already point a
+continuation back at an earlier entry; the graph model, the renderers, the
+hash and the diff could not say "stopped while running" or "at the same
+time".
+
+## Decision
+
+### What the graph assumes about a run
+
+A static graph cannot know how long anything takes. Three assumptions make it
+exact, and the reference interpreter of
+[ADR 0007](0007-test-driven-with-a-reference-interpreter.md) makes the same
+ones:
+
+1. A condition gives one answer within a tick (already assumed in Phase 1).
+2. **An action that starts runs for at least one tick.** Starting an action
+   under a reactive node therefore halts the sibling that was running.
+   Beehave cannot tell a synchronous action from an asynchronous one; an
+   action that only checks something belongs under `conditions:` in
+   `beehave.yaml`.
+3. A guard holds **when the transition is taken**. When a tree waits without
+   running an action (a loop going round over a check), no edge matches until
+   one of them does.
+
+### Loops are edges back
+
+A loop is compiled with a continuation that points back to the entry of its
+child:
+
+| Node | Rule |
+| --- | --- |
+| `RetryUntilSuccessful[N](c)` | `e = compile(c, s, again)`, `again = branch(fewer than N attempts failed → e, else f)` |
+| `Repeat[N](c)` | `e = compile(c, again, f)`, `again = branch(fewer than N cycles done → e, else s)` |
+| `N = -1` | `again = e`: the exit on that side does not exist |
+| `N = 1` | exactly the child; `N = 0`: the child never runs |
+| `KeepRunningUntilFailure(c)` | `e = compile(c, e, f)`: it never succeeds |
+| `until_success(c)` preset | `e = compile(c, s, e)`: it never fails |
+| `loop_until_flag(c)` preset | `e = branch(flag → exit, else compile(c, e, f))`, and the flag halts the child (below) |
+
+The count is a check like any other: a guard term `fewer than 3 attempts
+failed`, negated `3 attempts failed`, that belongs to the loop node. The note
+on the action stays.
+
+A way round a loop that runs no action is not a transition: the tree waits
+there (or spins until a count runs out). The expansion drops a path that
+comes back to a loop entry it already went through; the other paths say where
+the tree goes once something changes. Every algorithm that walked the graph
+was checked for cycles: the expansion (still capped by `max_paths`), the
+diff's reachability, the hash, the ids and the renderers work on any graph.
+
+A BT.CPP memory sequence (`SequenceStar`, `SequenceWithMemory`) resumes at the
+child that failed when it is ticked again. Right below a retry, each of its
+children therefore gets its own edge back. py_trees memory does not survive a
+failure, so there the loop goes back to the first child.
+
+### Reactive nodes halt what runs: a third outcome
+
+While child `i` of a reactive node runs, the node ticks children `1 … i-1`
+again on every tick. That check is those children compiled once more, with
+"carry on" as the continuation that normally leads to child `i`. Every action
+below child `i` gets it as a third continuation: **halted**.
+
+```text
+ReactiveSequence(c1 … cn), action a under ci:
+    halted(a) = compile(c1 … c(i-1) as a Sequence, success → carry on, failure → f)
+ReactiveFallback: the mirror image (success → s, failure → carry on)
+```
+
+"Carry on" is no edge. Nested reactive nodes chain: the outermost checks
+first, and its "carry on" is the next one's check. An action reached by the
+check is a destination, not a new vertex: `Arm -halted-> LandNow
+[IsBatteryCritical]`.
+
+`Outcome` gains `HALTED`. The set of outcomes is open (FD5): code that reads a
+graph must not assume success and failure are the only ones.
+
+A loop that returns RUNNING before it ticks its child again
+(`KeepRunningUntilFailure`, the loop presets, every py_trees loop) goes back
+through the same checks, since the reactive nodes above are ticked in
+between. BT.CPP's `Retry` and `Repeat` go round within the tick.
+
+### Parallel is a region
+
+A `Parallel` whose children run actions becomes a **region**:
+
+- one vertex for the region (`p1`, kind `parallel`), with the Parallel's own
+  continuations: edges enter it, and leave it on success, failure and halted;
+- each child is compiled on its own, with the region's two branch ends
+  (`p1_success`, `p1_failure`) as continuations; the entry of child `k` is an
+  edge out of the region vertex marked `branch = k`;
+- the thresholds are data on the region (`Region.success`, `Region.failure`)
+  and notes on its vertex.
+
+The branches start in order when the region is entered. The region ends as
+soon as enough branches succeeded or failed, also in the tick it starts, and
+halts what still runs. `failure` is the smaller of BT.CPP's failure threshold
+and the number of failures after which success is out of reach.
+`ParallelAll` waits for every branch.
+
+A Parallel whose children only check is ticked in one tick, so it is a guard,
+not a region: its children are counted in order. A Parallel with one child is
+that child.
+
+### Model, JSON, hash
+
+- `Vertex.region`, `Edge.branch`, `ActionGraph.regions`, `VertexKind.PARALLEL`,
+  `BRANCH_SUCCESS`, `BRANCH_FAILURE`, `Outcome.HALTED`. All have defaults, so
+  code that builds graphs keeps working.
+- The JSON document is **version 2**: `region` on nodes, `branch` on edges, a
+  `regions` list, and the new kinds and outcome. Nothing was removed.
+- The graph hash keeps canonical form 1. The new fields are written only where
+  they exist, so a graph without loops, halted edges or regions keeps its
+  hash. Trees with such nodes get a new graph hash, because their graph
+  changed.
+
+### What is still approximated, and reported
+
+The walk reports a node, and draws it the old way, when one of these holds:
+
+- **Reactive node:** the children before the running one end the node or start
+  an action on every tick (two actions in a row, an action that is really a
+  check); one of them is a memory sequence, can wait without running an
+  action, or starts a parallel region that can end in the same tick.
+- **Loop:** its count is not a number in the tree (a blackboard entry, a
+  py_trees `ForEach`); a BT.CPP `Retry` or `Repeat` under a reactive node can
+  go round without running an action; a condition checked before a loop is
+  checked again by another node while the loop may wait.
+- **Memory sequence** under a loop other than the one right above it.
+- **Parallel:** thresholds missing or outside `1 … N`; every child may be
+  skipped; py_trees policies. With some children that may be skipped, the
+  region is drawn and reported.
+- Unchanged: `Loop*` (BT.CPP v4 queues), `Timeout`, `WhileDoElse`, `_while`,
+  `RunOnce`, `PipelineSequence`, `RoundRobin`, `parallel_first_success`,
+  py_trees status maps, unknown custom nodes.
+
+## Consequences
+
+- The drone example has no approximated node left: every mission action has a
+  halted edge to `LandNow`. On the public trees, the built-in hard cases are
+  exact except where listed above; Nav2's custom nodes are what remains.
+- The graph has cycles. Anything written against it must not assume a DAG.
+  The gap report and the safety rules can now talk about loops with no exit.
+- The property tests gained a second reference interpreter that ticks: actions
+  take time, conditions change between ticks, nodes are halted. A follower
+  checks every start, end and halt against the graph, and checks that no
+  halted edge held while an action kept running. It runs the three ways a
+  loop can go round (BT.CPP v3, BT.CPP v4, py_trees).
+- Assumption 2 is a real limit: a synchronous action before the running child
+  of a reactive node is drawn as if it took time, unless the walk can see that
+  the node could then never work, in which case it reports it.
+- A py_trees tree and its BT.CPP twin can differ by an edge where the
+  libraries differ: a py_trees `Retry` lets the reactive nodes above look in
+  between two attempts.
+- Named outcomes for state machines (FD5, F10 to F13) can reuse `Outcome` and
+  the cycle-safe algorithms; nothing else is built for them yet.
