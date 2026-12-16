@@ -5,10 +5,23 @@ name: Release
 # change the major version (the minor version while we are at 0.x). The bot
 # commits the new version and changelog, tags it and publishes it. Pushing a
 # vX.Y.Z tag by hand still releases that tag. See CONTRIBUTING.md.
+#
+# Started by hand from main, the workflow does the same as on a push; with a
+# tag, it publishes that existing tag again. That is the way out when the tag
+# was pushed and a later job failed: a plain re-run would find nothing left to
+# release. The last job, "Release outcome", fails with a summary whenever a
+# release was due and did not happen, so a skipped release is never silent.
 on:
   push:
     branches: [main]
     tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "An existing vX.Y.Z tag to publish again. Leave empty to release main if its commits ask for it."
+        required: false
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -36,22 +49,55 @@ jobs:
       contents: write # push the release commit and its tag
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
+      due: ${{ steps.next.outputs.version }}
+      deferred: ${{ steps.release.outputs.deferred }}
     steps:
+      # Either an existing tag to publish (pushed, or named when starting the
+      # workflow by hand), or none: then the commits on main decide.
+      - name: Decide what this run does
+        id: request
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          PUSHED: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          ASKED: ${{ inputs.tag }}
+        run: |
+          tag="$PUSHED"
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            if [ "$REF" != "refs/heads/main" ]; then
+              echo "::error::Start this workflow from main, not from ${REF}."
+              exit 1
+            fi
+            tag="$ASKED"
+            if [ -n "$tag" ]; then
+              if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+|\.dev[0-9]+)?$ ]]; then
+                echo "::error::'${tag}' is not a release tag (vX.Y.Z, or a pre-release such as v1.2.0rc1)."
+                exit 1
+              fi
+              if ! git ls-remote --exit-code --tags "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "refs/tags/${tag}" > /dev/null; then
+                echo "::error::There is no tag ${tag} in this repository."
+                exit 1
+              fi
+              echo "Publishing the existing tag ${tag} again." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: ${{ github.ref_type == 'branch' }}
+        if: ${{ steps.request.outputs.tag == '' }}
         with:
           fetch-depth: 0 # every commit and tag, to find the last release
           persist-credentials: false
 
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
-        if: ${{ github.ref_type == 'branch' }}
+        if: ${{ steps.request.outputs.tag == '' }}
         with:
           python-version: "3.13"
           enable-cache: false
 
       - name: Work out the next version from the commits
         id: next
-        if: ${{ github.ref_type == 'branch' }}
+        if: ${{ steps.request.outputs.tag == '' }}
         run: |
           version="$(uv run --no-project python scripts/release.py next)"
           if [ -n "$version" ]; then
@@ -68,10 +114,19 @@ jobs:
           VERSION: ${{ steps.next.outputs.version }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          # A newer push to main has its own run, queued behind this one; it releases instead.
+          # A newer push to main has its own run, queued behind this one; it releases
+          # instead. "Release outcome" reports it, unless a release already has this commit
+          # (a re-run of an old run, after a later one did the release).
           remote_main="$(git ls-remote origin refs/heads/main | cut -f1)"
           if [ "$remote_main" != "$GITHUB_SHA" ]; then
-            echo "::notice::main moved on to ${remote_main}; the run for that commit releases instead."
+            git fetch --quiet --tags origin
+            released="$(git tag --contains "$GITHUB_SHA" --list 'v*' | head -n 1)"
+            if [ -n "$released" ]; then
+              echo "::notice::main moved on to ${remote_main}, and ${released} already has this commit: nothing left to release."
+            else
+              echo "::warning::main moved on to ${remote_main}; the run for that commit releases instead."
+              echo "deferred=true" >> "$GITHUB_OUTPUT"
+            fi
             exit 0
           fi
           uv version "$VERSION" --no-sync
@@ -88,9 +143,9 @@ jobs:
       - name: Pick the tag to release
         id: tag
         env:
-          PUSHED: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          REQUESTED: ${{ steps.request.outputs.tag }}
           CREATED: ${{ steps.release.outputs.tag }}
-        run: echo "tag=${PUSHED:-$CREATED}" >> "$GITHUB_OUTPUT"
+        run: echo "tag=${REQUESTED:-$CREATED}" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build distributions
@@ -105,7 +160,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.version.outputs.tag }}
+          ref: refs/tags/${{ needs.version.outputs.tag }}
           persist-credentials: false
 
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
@@ -139,14 +194,8 @@ jobs:
       - name: Build the sdist and the wheel
         run: uv build --no-sources
 
-      - name: Smoke-test the wheel
-        working-directory: ${{ runner.temp }}
-        run: |
-          uv venv "$RUNNER_TEMP/smoke"
-          uv pip install --python "$RUNNER_TEMP/smoke" "$GITHUB_WORKSPACE"/dist/*.whl
-          "$RUNNER_TEMP/smoke/bin/beehave" --version
-          "$RUNNER_TEMP/smoke/bin/beehave" graph "$GITHUB_WORKSPACE/examples/aerial/drone_mission.xml" -q
-
+      # Nothing from PyPI is installed in this job: the files are uploaded as
+      # they were built, and the "smoke" job tries them out somewhere else.
       - name: Upload the distributions
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -161,9 +210,66 @@ jobs:
           path: release-notes.md
           if-no-files-found: error
 
+  # Installs the wheel with its dependencies from PyPI, unlocked, as a user
+  # would. That runs code this repository does not pin, so it happens here, in
+  # a job that cannot change the files that get published.
+  smoke:
+    name: Smoke-test the wheel
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.version.outputs.tag }}
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          python-version: "3.13"
+          enable-cache: false
+
+      - name: Download the distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: ${{ runner.temp }}/dist/
+
+      - name: Install the wheel in a fresh environment
+        run: |
+          uv venv "$RUNNER_TEMP/smoke"
+          uv pip install --python "$RUNNER_TEMP/smoke" "$RUNNER_TEMP"/dist/*.whl
+
+      - name: Run the installed CLI
+        # Run from outside the checkout so nothing is imported from the source tree.
+        working-directory: ${{ runner.temp }}
+        run: |
+          expected="beehave ${TAG#v}"
+          actual="$("$RUNNER_TEMP/smoke/bin/beehave" --version)"
+          echo "$actual"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::'beehave --version' printed '$actual', expected '$expected'"
+            exit 1
+          fi
+          "$RUNNER_TEMP/smoke/bin/beehave" graph "$GITHUB_WORKSPACE/examples/aerial/drone_mission.xml" -q
+
+      - name: Check that the wheel carries its data files
+        # The schemas and the viewer are package data: read both from the wheel.
+        working-directory: ${{ runner.temp }}
+        run: |
+          "$RUNNER_TEMP/smoke/bin/beehave" schema -o "$RUNNER_TEMP/schema.json"
+          "$RUNNER_TEMP/smoke/bin/beehave" graph "$GITHUB_WORKSPACE/examples/aerial/drone_mission.xml" -q \
+            -c "$GITHUB_WORKSPACE/examples/beehave.yaml" -f html -o "$RUNNER_TEMP/drone.html"
+          test -s "$RUNNER_TEMP/schema.json"
+          grep -q "beehaveViewer" "$RUNNER_TEMP/drone.html"
+
   publish-pypi:
     name: Publish to PyPI
-    needs: build
+    needs: [build, smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -182,6 +288,9 @@ jobs:
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           attestations: true
+          # Only when publishing a tag again by hand: the files may already be
+          # on PyPI from the run that failed later. PyPI keeps the first upload.
+          skip-existing: ${{ github.event_name == 'workflow_dispatch' && inputs.tag != '' }}
 
   github-release:
     name: Sign and create the GitHub Release
@@ -214,7 +323,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
+          AGAIN: ${{ github.event_name == 'workflow_dispatch' && inputs.tag != '' }}
         run: |
+          if [ "$AGAIN" = "true" ] && gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" > /dev/null 2>&1; then
+            echo "::notice::The GitHub Release ${TAG} already exists; it is left as it is."
+            exit 0
+          fi
           prerelease=()
           if [[ "${TAG}" =~ (a|b|rc|\.dev)[0-9]+$ ]]; then
             prerelease=(--prerelease)
@@ -225,3 +339,79 @@ jobs:
             --notes-file release-notes.md \
             --verify-tag \
             "${prerelease[@]}"
+
+  # Always runs, and is the place to look: it fails whenever a release was due
+  # and did not happen, and says why and what to do in the run summary.
+  outcome:
+    name: Release outcome
+    if: ${{ always() }}
+    needs: [ci, version, build, smoke, publish-pypi, github-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # read the commits when the version was never worked out
+    steps:
+      # Only when CI stopped the run before the version job: was a release due?
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ needs.version.result != 'success' && needs.version.outputs.due == '' }}
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Say what happened
+        env:
+          R_CI: ${{ needs.ci.result }}
+          R_VERSION: ${{ needs.version.result }}
+          R_BUILD: ${{ needs.build.result }}
+          R_SMOKE: ${{ needs.smoke.result }}
+          R_PYPI: ${{ needs.publish-pypi.result }}
+          R_GITHUB: ${{ needs.github-release.result }}
+          REQUESTED: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
+          TAG: ${{ needs.version.outputs.tag }}
+          DUE: ${{ needs.version.outputs.due }}
+          DEFERRED: ${{ needs.version.outputs.deferred }}
+        run: |
+          say() { echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
+          fail() {
+            echo "::error::$1"
+            say "### Not released"
+            say ""
+            say "$1"
+            say ""
+            say "$2"
+            exit 1
+          }
+          tag="${TAG:-${REQUESTED:-<tag>}}"
+          again="To publish an existing tag again, start this workflow by hand from main with the tag: \`gh workflow run release.yml --ref main -f tag=${tag}\`."
+
+          if [ "$R_VERSION" != "success" ]; then
+            if [ -n "$REQUESTED" ]; then
+              fail "Tag ${REQUESTED} was not published: CI ended as '${R_CI}' and the version job as '${R_VERSION}'." "$again"
+            fi
+            due="$DUE"
+            if [ -z "$due" ] && [ -f scripts/release.py ]; then
+              due="$(python3 scripts/release.py next)"
+            fi
+            if [ -n "$due" ]; then
+              fail "Version ${due} was due for ${GITHUB_SHA} and was not released: CI ended as '${R_CI}' and the version job as '${R_VERSION}'." \
+                "Nothing was tagged or published. Re-run the failed jobs if the failure was not in the code; otherwise the next green run of this workflow on main releases it."
+            fi
+            say "No release was due for this commit (CI ended as '${R_CI}')."
+            exit 0
+          fi
+
+          if [ "$DEFERRED" = "true" ]; then
+            fail "Version ${DUE} was due for ${GITHUB_SHA} and this run did not release it: main had moved on." \
+              "The run for the newer commit releases it together with what came after. Check that it does; if it did not, start this workflow by hand from main."
+          fi
+
+          if [ -z "$TAG" ]; then
+            say "Nothing to release for this commit."
+            exit 0
+          fi
+
+          if [ "$R_BUILD" != "success" ] || [ "$R_SMOKE" != "success" ] || [ "$R_PYPI" != "success" ] || [ "$R_GITHUB" != "success" ]; then
+            fail "Tag ${TAG} exists but was not fully published: build '${R_BUILD}', smoke test '${R_SMOKE}', PyPI '${R_PYPI}', GitHub Release '${R_GITHUB}'." "$again"
+          fi
+
+          say "Released ${TAG}."

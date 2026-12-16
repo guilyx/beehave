@@ -457,10 +457,32 @@ suffix. When a release is due, the workflow:
    bottom. If nobody wrote anything under Unreleased, the notes are written
    from the `feat`, `fix`, `perf` and breaking commits;
 4. commits this as `chore(release): X.Y.Z`, tags it `vX.Y.Z` and pushes both;
-5. builds the sdist and wheel from the tag, publishes them to PyPI with
-   trusted publishing and attestations, signs them with Sigstore, and creates
-   the GitHub Release with the signed files and the changelog section as
-   release notes.
+5. builds the sdist and wheel from the tag, and installs and runs the wheel
+   in a separate job;
+6. publishes them to PyPI with trusted publishing and attestations, signs
+   them with Sigstore, and creates the GitHub Release with the signed files
+   and the changelog section as release notes.
+
+The workflow ends with a job called **Release outcome**. It fails, and says
+why in the run summary, whenever a release was due and did not happen:
+
+- CI failed or was cancelled on a commit that asked for a release. Nothing
+  was tagged. Re-run the failed jobs, or fix `main`: the next green run
+  releases everything since the last tag.
+- `main` moved on while CI was running. The run of the newer commit releases
+  instead; check that it does.
+- The tag was pushed, and building, the smoke test, PyPI or the GitHub
+  Release then failed. A plain re-run would find nothing left to release, so
+  start the workflow by hand from `main` with the tag:
+
+  ```sh
+  gh workflow run release.yml --ref main -f tag=v1.4.3
+  ```
+
+  This builds the tag again and publishes what is missing: files already on
+  PyPI are skipped, and a GitHub Release that already exists is left alone.
+
+Started by hand without a tag, the workflow does what a push to `main` does.
 
 So the commit messages that land on `main` decide the release. With merge
 commits every commit of the branch counts; with squash merges the pull request
