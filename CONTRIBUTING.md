@@ -299,6 +299,12 @@ counterexamples are looked for by the weekly run, which opens an issue when it
 finds one. Run the `nightly` profile yourself when you change the walk, the
 tracker or the reference interpreter.
 
+Under `nightly` one example may run for two minutes at most
+(`HYPOTHESIS_EXAMPLE_TIMEOUT=30` sets another limit, in seconds, under any
+profile; not on Windows). A random tree that sends the code, or a test
+helper, into an endless loop is then reported like any other failure, with
+the smallest tree that does it.
+
 ### Snapshot tests
 
 The rendered text, Mermaid, DOT and JSON for reference trees are pinned with

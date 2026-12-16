@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import sys
 from typing import TYPE_CHECKING
@@ -13,8 +14,10 @@ from hypothesis import settings
 from tests.conftest import (
     DEFAULT_PROFILE,
     EXAMPLE_SCALE,
+    EXAMPLE_TIMEOUT,
     PROFILE_VARIABLE,
     ROOT,
+    TIMEOUT_VARIABLE,
     scaled_examples,
 )
 
@@ -40,17 +43,20 @@ def test_probe(value: int) -> None:
 
 
 def _pytest(
-    tmp_path: Path, test: str, *args: str, profile: str | None = None
+    tmp_path: Path, test: str, *args: str, profile: str | None = None, timeout: str | None = None
 ) -> subprocess.CompletedProcess[str]:
     """Run one test file in a scratch project that uses this repository's conftest."""
     tests = tmp_path / "tests"
     tests.mkdir(exist_ok=True)
-    (tests / "__init__.py").write_text("")
-    (tests / "conftest.py").write_text((ROOT / "tests" / "conftest.py").read_text("utf-8"))
-    (tests / "test_probe.py").write_text(test)
-    env = {k: v for k, v in os.environ.items() if k != PROFILE_VARIABLE}
+    (tests / "__init__.py").write_text("", encoding="utf-8")
+    conftest = (ROOT / "tests" / "conftest.py").read_text(encoding="utf-8")
+    (tests / "conftest.py").write_text(conftest, encoding="utf-8")
+    (tests / "test_probe.py").write_text(test, encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k not in {PROFILE_VARIABLE, TIMEOUT_VARIABLE}}
     if profile is not None:
         env[PROFILE_VARIABLE] = profile
+    if timeout is not None:
+        env[TIMEOUT_VARIABLE] = timeout
     return subprocess.run(
         [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests", *args],
         cwd=tmp_path,
@@ -110,6 +116,49 @@ def test_the_dev_profile_runs_a_tenth_of_the_examples(tmp_path: Path) -> None:
 def test_the_nightly_profile_runs_more_examples(tmp_path: Path) -> None:
     # Random draws: a repeated value may not be run twice, so no exact count.
     assert len(_draws(tmp_path, "nightly")) > 200
+
+
+# ------------------------------------------------- an example that hangs ---
+
+# Ends at once for small numbers, and never for the others.
+_HANGS = """
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+
+@settings(max_examples=50, deadline=None)
+@given(value=st.integers(min_value=0, max_value=1000))
+def test_probe(value: int) -> None:
+    while value >= 3:
+        pass
+"""
+
+needs_alarm = pytest.mark.skipif(not hasattr(signal, "SIGALRM"), reason="no SIGALRM here")
+
+
+def test_only_the_nightly_profile_limits_how_long_an_example_runs() -> None:
+    assert set(EXAMPLE_TIMEOUT) == {"nightly"}
+
+
+@needs_alarm
+def test_an_example_that_never_ends_is_reported_with_the_value_that_caused_it(
+    tmp_path: Path,
+) -> None:
+    result = _pytest(tmp_path, _HANGS, profile="ci", timeout="0.2")
+
+    assert result.returncode == 1
+    assert "TimeoutError: this example ran for more than 0.2 s" in result.stdout
+    # Hypothesis names the example, shrunk to the smallest number that hangs.
+    assert "test_probe(\n" in result.stdout
+    assert "value=3," in result.stdout
+    assert "reproduce_failure" in result.stdout
+
+
+@needs_alarm
+def test_the_limit_leaves_a_test_that_ends_alone(tmp_path: Path) -> None:
+    result = _pytest(tmp_path, _PROBE, profile="ci", timeout="30")
+
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 # ------------------------------------------------------------ fail on skip ---

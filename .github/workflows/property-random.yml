@@ -6,6 +6,8 @@ name: Property tests (random)
 # times as many (the "nightly" Hypothesis profile of tests/conftest.py).
 # A failure here is a real bug in Beehave or in the reference interpreter:
 # the log prints the smallest failing example and a line to reproduce it.
+# That includes an example that never ends: under this profile one example
+# may run for two minutes, then it fails like any other.
 on:
   schedule:
     - cron: "23 4 * * 1" # Mondays, 04:23 UTC
