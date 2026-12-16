@@ -168,6 +168,29 @@ def test_ros_pkg_works_in_v3_files(tmp_path: Path) -> None:
     assert actions(main, config=Config(packages={"my_robot_bt": tmp_path / "bt"})) == ["DockRobot"]
 
 
+@pytest.mark.parametrize("package_dir", [".", "./", "trees/.."])
+def test_ros_pkg_with_a_relative_package_dir_from_a_nested_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, package_dir: str
+) -> None:
+    # `packages: {my_robot_bt: .}` with relative paths, run from the package root: the
+    # include resolves against the package, not the folder of the tree that includes it.
+    write(tmp_path / "trees" / "sub" / "dock.xml", DOCK)
+    write(
+        tmp_path / "trees" / "missions" / "main.xml",
+        MAIN.replace("trees/dock.xml", "trees/sub/dock.xml"),
+    )
+    write(tmp_path / "beehave.yaml", f"packages:\n  my_robot_bt: {package_dir}\n")
+    monkeypatch.chdir(tmp_path)
+
+    config = load_config("beehave.yaml")
+
+    assert actions("trees/missions/main.xml", config=config) == [
+        "PlanToDock",
+        "DockRobot",
+        "Patrol",
+    ]
+
+
 def test_an_include_without_a_path_is_reported(tmp_path: Path) -> None:
     main = write(
         tmp_path / "main.xml",
