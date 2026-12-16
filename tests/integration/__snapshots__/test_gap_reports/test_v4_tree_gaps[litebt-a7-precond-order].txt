@@ -1,0 +1,22 @@
+v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a7-precond-order.xml:22: info: Inverter turns the failure of ActFS into a success; if ActFS only checks something, list it under 'conditions' in beehave.yaml [masked-failure BH101]
+    node: Sequence/Inverter
+    edge: ActFS --[failure and v == 1]--> ActTail  (Sequence/Inverter/ActFS, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a7-precond-order.xml:23)
+    edge: ActFS --[failure and !(v == 1)]--> ActSK  (Sequence/Inverter/ActFS, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a7-precond-order.xml:23)
+v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a7-precond-order.xml:30: info (under approximation): Inverter turns the failure of ActFW into a success; if ActFW only checks something, list it under 'conditions' in beehave.yaml [masked-failure BH101]
+    node: Sequence/Inverter#2
+    edge: ActFW --[failure and v == 1]--> ActTail  (Sequence/Inverter#2/ActFW, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a7-precond-order.xml:31)
+    edge: ActFW --[failure and !(v == 1) and v == 0]--> ActSW  (Sequence/Inverter#2/ActFW, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a7-precond-order.xml:31)
+    edge: ActFW --[failure and !(v == 1) and !(v == 0)]--> ActTail  (Sequence/Inverter#2/ActFW, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a7-precond-order.xml:31)
+    approximated: Sequence/Inverter#2/ActFW
+v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a7-precond-order.xml:41: info (under approximation): Inverter turns the failure of ActAll into a success; if ActAll only checks something, list it under 'conditions' in beehave.yaml [masked-failure BH101]
+    node: Sequence/Inverter#3
+    edge: ActAll --[failure]--> ActTail  (Sequence/Inverter#3/ActAll, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a7-precond-order.xml:42)
+    approximated: Sequence/Inverter#3/ActAll
+info (under approximation): 5 of 8 actions end the tree when they fail, with nothing else tried: ActHead, ActSK, ActSW, ActKW and ActTail [unhandled-failure BH201]
+    edge: ActHead --[failure]--> FAILURE  (Sequence/ActHead, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a7-precond-order.xml:19)
+    edge: ActSK --[failure]--> FAILURE  (Sequence/ActSK, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a7-precond-order.xml:27)
+    edge: ActSW --[failure]--> FAILURE  (Sequence/ActSW, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a7-precond-order.xml:35)
+    edge: ActKW --[failure]--> FAILURE  (Sequence/ActKW, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a7-precond-order.xml:38)
+    edge: ActTail --[failure]--> FAILURE  (Sequence/ActTail, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a7-precond-order.xml:46)
+    approximated: Sequence/ActKW, Sequence/ActSW
+4 findings: 4 info

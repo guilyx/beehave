@@ -1,0 +1,4 @@
+info: 2 of 2 actions end the tree when they fail, with nothing else tried: SaySomething and SayHello [unhandled-failure BH201]
+    edge: SaySomething --[failure]--> FAILURE  (SequenceWithMemory/SaySomething, v4/btcpp/examples/test_files/subtrees/Talk.xml:5)
+    edge: SayHello --[failure]--> FAILURE  (SequenceWithMemory/SayHello, v4/btcpp/examples/test_files/subtrees/Talk.xml:6)
+1 finding: 1 info

@@ -1,0 +1,11 @@
+info (under approximation): 8 of 8 actions end the tree when they fail, with nothing else tried: DriveOnHeading#1, Spin#1, DriveOnHeading#2, Spin#2, DriveOnHeading#3, Spin#3 and 2 more [unhandled-failure BH201]
+    edge: DriveOnHeading#1 --[failure]--> FAILURE  (Repeat/Drive in a square/DriveOnHeading, v4/nav2-jazzy/nav2_bt_navigator/behavior_trees/odometry_calibration.xml:9)
+    edge: Spin#1 --[failure]--> FAILURE  (Repeat/Drive in a square/Spin, v4/nav2-jazzy/nav2_bt_navigator/behavior_trees/odometry_calibration.xml:10)
+    edge: DriveOnHeading#2 --[failure]--> FAILURE  (Repeat/Drive in a square/DriveOnHeading#2, v4/nav2-jazzy/nav2_bt_navigator/behavior_trees/odometry_calibration.xml:11)
+    edge: Spin#2 --[failure]--> FAILURE  (Repeat/Drive in a square/Spin#2, v4/nav2-jazzy/nav2_bt_navigator/behavior_trees/odometry_calibration.xml:12)
+    edge: DriveOnHeading#3 --[failure]--> FAILURE  (Repeat/Drive in a square/DriveOnHeading#3, v4/nav2-jazzy/nav2_bt_navigator/behavior_trees/odometry_calibration.xml:13)
+    edge: Spin#3 --[failure]--> FAILURE  (Repeat/Drive in a square/Spin#3, v4/nav2-jazzy/nav2_bt_navigator/behavior_trees/odometry_calibration.xml:14)
+    edge: DriveOnHeading#4 --[failure]--> FAILURE  (Repeat/Drive in a square/DriveOnHeading#4, v4/nav2-jazzy/nav2_bt_navigator/behavior_trees/odometry_calibration.xml:15)
+    edge: Spin#4 --[failure]--> FAILURE  (Repeat/Drive in a square/Spin#4, v4/nav2-jazzy/nav2_bt_navigator/behavior_trees/odometry_calibration.xml:16)
+    approximated: Repeat
+1 finding: 1 info

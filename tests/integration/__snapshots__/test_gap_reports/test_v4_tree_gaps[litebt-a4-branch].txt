@@ -1,0 +1,21 @@
+v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a4-branch.xml:24: info (under approximation): ForceSuccess hides the failure of ActThen2: the tree goes on as if it worked [masked-failure BH101]
+    node: ReactiveSequence/Sequence/ForceSuccess
+    edge: ActThen2 --[failure]--> ActCond3  (ReactiveSequence/Sequence/ForceSuccess/IfThenElse/ActThen2, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a4-branch.xml:27)
+    approximated: ReactiveSequence
+v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a4-branch.xml:39: info (under approximation): ForceSuccess hides the failure of ActDo2: the tree goes on as if it worked [masked-failure BH101]
+    node: ReactiveSequence/Sequence/ForceSuccess#2
+    edge: ActDo2 --[failure and awake == true]--> ActDo3  (ReactiveSequence/Sequence/ForceSuccess#2/WhileDoElse/ActDo2, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a4-branch.xml:42)
+    edge: ActDo2 --[failure and !(awake == true)]--> ActElse3W  (ReactiveSequence/Sequence/ForceSuccess#2/WhileDoElse/ActDo2, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a4-branch.xml:42)
+    approximated: ReactiveSequence, ReactiveSequence/Sequence/ForceSuccess#2/WhileDoElse
+info (under approximation): 9 of 12 actions end the tree when they fail, with nothing else tried: ActThen3, ActElse3, ActDo3, ActElse3W, ActCaseA, ActCaseB and 3 more [unhandled-failure BH201]
+    edge: ActThen3 --[failure]--> FAILURE  (ReactiveSequence/Sequence/IfThenElse/ActThen3, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a4-branch.xml:34)
+    edge: ActElse3 --[failure]--> FAILURE  (ReactiveSequence/Sequence/IfThenElse/ActElse3, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a4-branch.xml:35)
+    edge: ActDo3 --[failure]--> FAILURE  (ReactiveSequence/Sequence/WhileDoElse/ActDo3, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a4-branch.xml:49)
+    edge: ActElse3W --[failure]--> FAILURE  (ReactiveSequence/Sequence/WhileDoElse/ActElse3W, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a4-branch.xml:50)
+    edge: ActCaseA --[failure]--> FAILURE  (ReactiveSequence/Sequence/Switch3/ActCaseA, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a4-branch.xml:55)
+    edge: ActCaseB --[failure]--> FAILURE  (ReactiveSequence/Sequence/Switch3/ActCaseB, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a4-branch.xml:56)
+    edge: ActCaseC --[failure]--> FAILURE  (ReactiveSequence/Sequence/Switch3/ActCaseC, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a4-branch.xml:57)
+    edge: ActCaseDefault --[failure]--> FAILURE  (ReactiveSequence/Sequence/Switch3/ActCaseDefault, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a4-branch.xml:58)
+    edge: ActBranchEnd --[failure]--> FAILURE  (ReactiveSequence/Sequence/ActBranchEnd, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a4-branch.xml:62)
+    approximated: ReactiveSequence, ReactiveSequence/Sequence/WhileDoElse
+3 findings: 3 info
