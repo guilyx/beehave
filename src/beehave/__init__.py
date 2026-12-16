@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from importlib.metadata import PackageNotFoundError, version
 
+from beehave import live
 from beehave.api import Analysis, analyze, analyze_py_trees
 from beehave.config import Bookkeeping, Config, load_config
 from beehave.diff import GraphDiff, diff_graphs
@@ -103,6 +104,7 @@ __all__ = [
     "from_py_trees",
     "graph_hash",
     "json_schema",
+    "live",
     "load_config",
     "load_py_trees",
     "node_refs",

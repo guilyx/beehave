@@ -24,6 +24,7 @@ new ADR that supersedes the old one.
 | [0016](0016-simplified-guards.md) | Simplify guards after the walk, by default, over the checks the walk tells apart | Accepted |
 | [0017](0017-operator-labels-from-an-ontology.md) | Keep operator labels as an annotation on the graph, read from an ontology in the config | Accepted |
 | [0018](0018-phase-view-schema-and-viewer.md) | Collapse the graph into phase visits, publish the JSON as a schema, and ship a static viewer | Accepted |
+| [0019](0019-live-status-without-a-transport.md) | Track live action status in a pure library, define a wire format, and ship no transport | Accepted |
 
 To propose a decision, copy [the template](template.md), take the next number,
 and open a pull request. Discussion happens on the pull request.

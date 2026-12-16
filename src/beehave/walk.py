@@ -668,7 +668,9 @@ class _Walker:
         named = node.name and node.name != node.type
         what = f"{node.type} ({node.behaves_like})" if node.behaves_like else node.type
         message = f'{what} "{node.name}": {message}' if named else f"{what}: {message}"
-        diagnostic = Diagnostic(code, message, severity, node.type, node.location)
+        diagnostic = Diagnostic(
+            code, message, severity, node.type, node.location, self.refs[path].path
+        )
         self.node_diagnostics.setdefault((path, code, message), diagnostic)
 
     # ------------------------------------------------------------- expand ---
@@ -781,6 +783,17 @@ def _runs_actions(node: Node) -> bool:
     )
 
 
+def writes_blackboard(node: Node) -> bool:
+    """Whether the walk counts a run of ``node`` as a blackboard write.
+
+    A script, ``SetBlackboard`` and every bookkeeping action do: the checks
+    after one are in the next epoch (see :class:`beehave.graph.Condition`).
+    """
+    return node.kind is NodeKind.ACTION and (
+        node.semantics in _WRITES or node.semantics is Semantics.BOOKKEEPING
+    )
+
+
 def plain_condition(node: Node) -> Condition:
     """Return the check a condition node makes, as a guard condition."""
     if node.semantics is Semantics.BLACKBOARD_CONDITION:
@@ -838,4 +851,9 @@ def _positive(value: str | None) -> bool:
         return False
 
 
-__all__: Sequence[str] = ["DEFAULT_MAX_PATHS", "build_graph", "plain_condition"]
+__all__: Sequence[str] = [
+    "DEFAULT_MAX_PATHS",
+    "build_graph",
+    "plain_condition",
+    "writes_blackboard",
+]

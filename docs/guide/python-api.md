@@ -206,6 +206,41 @@ result.score.precision, result.score.recall, result.score.f1
 
 See [Comparing two trees](diff.md).
 
+## Live status
+
+`beehave.live` follows a run as actions
+([Live status](live-status.md), [wire format](wire-format.md)):
+
+```python
+from beehave.live import Decoder, Encoder, Tracker, load_trace, next_actions, replay
+
+tracker = Tracker(result.graph, result.tree)  # node status changes in
+events = tracker.feed(6, "RUNNING")  # [StatusEvent]: {"action": "a2", "status": "running"}
+tracker.running, tracker.last_finished, tracker.terminal, tracker.deviations
+tracker.next_actions()  # the outgoing edges of the running action, with guard formulas
+
+encoder, decoder = Encoder(result.graph), Decoder(result.graph)
+frame = encoder.sync() + encoder.encode(events[0])  # HELLO, STATE, then a 3-byte DELTA
+decoder.feed(frame)  # [{"action": "a2", "status": "running"}]
+
+run = replay(result.graph, result.tree, load_trace("examples/aerial/traces/nominal.jsonl"))
+run.timeline(), run.to_text(), run.to_jsonl(), run.frames()
+```
+
+| Name | What it is |
+| --- | --- |
+| `Tracker` | The join from node status changes to action status. `feed`, `running`, `last_finished`, `terminal`, `ended`, `statuses`, `next_actions`, `deviations`, `approximate`, and `ignored`, `unknown`, `ambiguous` for what the feed contained. |
+| `StatusEvent` | One change; `to_dict()` gives the JSON object. |
+| `NextAction` | An outgoing edge of an action: `outcome`, `target`, `label`, `guard` (the formula as text), the operator's versions, `text()`. `next_actions(graph, vertex_id)` lists them. |
+| `Deviation`, `DeviationClass`, `Reason` | A step that is not an edge of the graph, and why. |
+| `Scheme`, `Status` | How a transition names its node, and the statuses. |
+| `Encoder`, `Decoder` | Status events to frames and back. `Hello`, `Delta`, `State`, `Request`, `encode_frame` and `decode_frames` work on single frames. |
+| `Trace`, `Transition` | A recorded run; `load_trace`, `parse_trace`, `Trace.to_jsonl`. |
+| `Replay` | A trace gone through the tracker: `events`, `deviations`, `unexplained`, `timeline`, `to_text`, `to_jsonl`, `frames`, `to_frames_text`. |
+
+The package opens no socket and starts no thread: you call it from your own
+logger, visitor or receiver.
+
 ## Main types
 
 | Type | What it is |
@@ -226,6 +261,7 @@ See [Comparing two trees](diff.md).
 | `NodeRef` | Where a vertex or a condition comes from: `path`, `uid`, `index`, `runtime_path`, `runtime_id(scheme)`. |
 | `IdScheme` | `BTCPP_V4` (from 1) or `PREORDER` (from 0). |
 | `RuntimeNode` | One node as `runtime_ids()` lists it: `id`, `ref`, `parent`, `kind`, `type`, `name`, `subtree`, `location`. |
+| `Diagnostic` | A warning that travels with the graph: `code`, `message`, `severity`, `node_type`, `location`, and `path`, the stable path of the node when the walk reports it. |
 | `Stats` | The Phase 1 metrics; `to_text()` and `to_dict()`. `ontology` is an `OntologyCoverage` when the config has an ontology. |
 
 ## Errors
@@ -239,6 +275,8 @@ Everything Beehave raises on bad input derives from `beehave.BeehaveError`:
 | `FlattenError` | A subtree is missing or includes itself. |
 | `TreeSelectionError` | No tree, or an unknown tree, was selected. |
 | `ConfigError` | The config file is invalid. |
+| `live.TraceError` | A trace file is not in the trace line format. |
+| `live.WireError` | Bytes are not valid frames (`live.FrameError`), or a HELLO frame names another graph (`live.GraphMismatchError`). |
 
 Each error has a `message` and, when known, a `location` (`file`, `line`).
 

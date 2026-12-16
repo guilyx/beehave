@@ -288,7 +288,7 @@ Beehave moves along eight tracks, in six milestones
 | --- | --- | --- |
 | 1. Action graph | Parse, flatten subtrees, walk, render | **done**, readability gate open |
 | 2. Guards and metrics | Simplified guards, exact Reactive/Retry/Parallel, gap report | planned (M3) |
-| 3. Operator view | Operator labels, phase view, JSON for ground-control UIs, live status | labels, phase view, JSON Schema and viewer done; live status planned (M5) |
+| 3. Operator view | Operator labels, phase view, JSON for ground-control UIs, live status | labels, phase view, JSON Schema, viewer and live status (as a library) done; feeding it from a running robot is left to integrators |
 | 4a. Graph safety rules | Safety rules checked on the graph, with witness paths | planned (M4) |
 | 4b. Model checking | Temporal-logic rules through BehaVerify | optional (M6) |
 

@@ -115,6 +115,11 @@ src/beehave/
 ├── ids.py            # node paths and runtime ids (BT.CPP v4 UIDs, pre-order)
 ├── hashing.py        # content hashes of the graph and of the inlined tree
 ├── diff.py           # what changed between two action graphs
+├── live/             # follow a run as actions: no transport
+│   ├── tracker.py    #    node status changes -> action status events, with conformance
+│   ├── wire.py       #    the Beehave Action Status wire format: Encoder, Decoder
+│   ├── trace.py      #    trace lines: a recorded run as JSON Lines
+│   └── replay.py     #    a trace through the tracker: timeline, events, frames
 ├── phases.py         # the phase view: the graph collapsed into phase visits
 ├── render/           # 5. Render: text, Mermaid, DOT, JSON, HTML
 ├── viewer/           # the HTML viewer's template, style sheet and script (package data)
@@ -127,12 +132,13 @@ src/beehave/
 ├── presets.py        # what a custom control or decorator behaves like
 ├── api.py            # beehave.analyze(): parse + flatten + walk + simplify in one call
 ├── errors.py         # the exception hierarchy
-└── cli.py            # the `beehave` command (graph, stats, trees)
+└── cli.py            # the `beehave` command (graph, stats, ids, diff, replay, trees)
 
 tests/
 ├── unit/             # one file per step, small trees written inline
 │   └── __snapshots__/  # syrupy snapshots of the rendered output
 ├── property/         # Hypothesis tests against a reference interpreter
+├── tracing.py        # the reference interpreter as a trace recorder; writes the example traces
 ├── integration/      # Beehave on the public trees, pinned as snapshots; the viewer in a browser
 ├── schema_check.py   # a small JSON Schema checker, so the tests need no extra package
 └── fixtures/

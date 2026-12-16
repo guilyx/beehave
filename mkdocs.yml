@@ -22,6 +22,8 @@ nav:
       - Guards: guide/guards.md
       - Node ids and paths: guide/node-ids.md
       - Comparing two trees: guide/diff.md
+      - Live status: guide/live-status.md
+      - Wire format: guide/wire-format.md
       - Command line: guide/cli.md
       - Configuration: guide/configuration.md
       - Output formats: guide/output-formats.md
@@ -55,6 +57,7 @@ nav:
           - 0016 Simplified guards: design/adr/0016-simplified-guards.md
           - 0017 Operator labels: design/adr/0017-operator-labels-from-an-ontology.md
           - 0018 Phase view, schema, viewer: design/adr/0018-phase-view-schema-and-viewer.md
+          - 0019 Live status: design/adr/0019-live-status-without-a-transport.md
           - Template: design/adr/template.md
   - Research:
       - research/index.md

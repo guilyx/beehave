@@ -8,6 +8,8 @@ beehave stats --py-trees SPEC [--kwargs JSON] [--json] [-c CONFIG] [-q]
 beehave ids FILE... [-t TREE] [--scheme SCHEME] [--json] [-c CONFIG] [-q]
 beehave ids --py-trees SPEC [--kwargs JSON] [--scheme SCHEME] [--json] [-c CONFIG] [-q]
 beehave diff OLD NEW [-t TREE] [-f FORMAT] [-o OUTPUT] [--exit-code] [-c CONFIG] [--package NAME=DIR] [-q]
+beehave replay FILE... --trace TRACE [-t TREE] [-f FORMAT] [--labels LABELS] [--no-next] [--raw-guards] [--sync-period SECONDS] [--timestamps] [--exit-code] [-o OUTPUT] [-c CONFIG] [-q]
+beehave replay --py-trees SPEC --trace TRACE [...]
 beehave trees FILE... [-c CONFIG]
 beehave trees --py-trees SPEC [--kwargs JSON] [-c CONFIG]
 beehave schema [NAME] [-o OUTPUT]
@@ -84,6 +86,42 @@ guards, reachability, and a transition score. See
 | `--exit-code` | Exit with 3 when the graphs differ. |
 | `--raw-guards` | Compare the graphs as the walk finds them, without merging edges or simplifying guards. |
 
+## `beehave replay`
+
+Follows a recorded run on the action graph of its tree: the run as actions,
+what could follow each one, and the steps the graph does not explain. See
+[Live status](live-status.md).
+
+```console
+$ beehave replay examples/aerial/drone_mission.xml --trace examples/aerial/traces/divert.jsonl --no-next -q
+START -> Arm ok -> TakeOff ok -> FlyToWaypoint ok -> CaptureImage ok -> FlyHome FAILED -> FindLandingSpot ok -> FlyToLandingSpot ok -> Land ok -> Disarm ok -> SUCCESS
+
+     0.0s  Arm running
+             seen: not IsBatteryCritical
+     2.0s  Arm ok
+     2.0s  TakeOff running
+    10.0s  TakeOff ok
+...
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--trace FILE` | The recorded run, as [trace lines](live-status.md#trace-lines). `-` reads standard input. Required. |
+| `-f`, `--format FORMAT` | `text` (default): the timeline, then each change with the actions that can follow. `events`: [status events](live-status.md#the-status-event), one JSON object per line. `frames`: the [wire frames](wire-format.md) in hexadecimal, with the byte total. `binary`: the same frames as raw bytes. |
+| `--labels LABELS` | `node` (default) or `operator`, as for `beehave graph`. |
+| `--no-next` | `text`: do not list what can run after each action. |
+| `--raw-guards` | Follow the run on the graph as the walk finds it: one next action per way through the tree. The events and the deviations are the same; the hash in HELLO is that graph's ([Which graph](live-status.md#which-graph)). |
+| `--sync-period SECONDS` | `frames`, `binary`: send HELLO and STATE again this often, in trace time. Default 10; 0 sends them only at the start. |
+| `--timestamps` | `frames`, `binary`: put the time of each change in its frame. |
+| `--exit-code` | Exit with 3 when a step is neither an edge of the graph nor a known approximation. |
+| `-o`, `--output FILE` | Write to a file instead of stdout. |
+
+It also takes `-t`, `--py-trees`, `--kwargs`, `-c`, `--package` and `-q`,
+like `beehave graph`. In the timeline, `~>` marks a step that is not an edge
+where the graph is approximate, and `!>` one that nothing explains. Warnings
+say when the trace was recorded on another tree, names nodes the tree does
+not have, or uses a name several nodes share.
+
 ## `beehave trees`
 
 Lists the trees defined in the files, marking the main one:
@@ -127,7 +165,7 @@ active, or your ROS 2 workspace sourced.
 | 0 | Success. Warnings may have been printed. |
 | 1 | The input could not be analysed (malformed XML, missing subtree, files that mix BT.CPP v3 and v4, a py_trees factory that raised, bad config…). The reason is printed on stderr. |
 | 2 | Wrong command line usage. |
-| 3 | `beehave diff --exit-code` found a change. |
+| 3 | `beehave diff --exit-code` found a change, or `beehave replay --exit-code` found a step the graph does not explain. |
 
 ## Use in CI
 

@@ -318,6 +318,27 @@ carries both names, with each action's phase (`Takeoff`, `Transit`, `Search`,
 One file serves the three robots, so each tree uses only part of it. Without
 `-q`, Beehave says so in one info line (`ontology-unused`).
 
+## Recorded runs
+
+Two examples come with traces: node status changes, one per line, as a
+runtime would report them. `beehave replay` follows a trace on the graph:
+
+```console
+$ beehave replay examples/aerial/drone_mission.xml --trace examples/aerial/traces/divert.jsonl --no-next -q
+START -> Arm ok -> TakeOff ok -> FlyToWaypoint ok -> CaptureImage ok -> FlyHome FAILED -> FindLandingSpot ok -> FlyToLandingSpot ok -> Land ok -> Disarm ok -> SUCCESS
+...
+```
+
+| Trace | Shows |
+| --- | --- |
+| `aerial/traces/nominal.jsonl` | A survey flight where everything works. |
+| `aerial/traces/divert.jsonl` | `FlyHome` fails, and the fallback lands somewhere else. |
+| `aerial/traces/retry.jsonl` | `FlyToWaypoint` fails once and is tried again: a step the graph does not show yet, flagged as a known approximation. |
+| `mobile/traces/recovery.jsonl` | `FollowPath` fails while stuck: back up, plan again. |
+
+The traces were made by Beehave's reference interpreter with chosen outcomes
+and durations, not on a robot. See [Live status](https://guilyx.github.io/beehave/guide/live-status/).
+
 ## Adding an example
 
 Good examples are small (under about 30 nodes), use names any robotics

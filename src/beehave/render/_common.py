@@ -77,14 +77,22 @@ def _transition_label(
     outcome: Outcome | None, guard: Guard, labels: Labels | str, *, more: bool = False
 ) -> str:
     """Write ``outcome and guard``, then ``and ...`` if the guard is not all of it."""
-    if Labels(labels) is Labels.OPERATOR:
-        text = guard.format(lambda literal: literal.operator_label or str(literal))
-    else:
-        text = str(guard)
+    text = guard_label(guard, labels)
     if len(guard.alternatives) > 1 and (outcome or more):
         text = f"({text})"
     parts = [outcome.value if outcome else "", text, "..." if more else ""]
     return " and ".join(part for part in parts if part)
+
+
+def guard_label(guard: Guard, labels: Labels | str = Labels.NODE) -> str:
+    """Return a guard's formula, e.g. ``BatteryLow or not GpsOK``; ``""`` for no guard.
+
+    With ``labels="operator"`` every term the ontology labels is written in the
+    operator's words; the others keep the tree's.
+    """
+    if Labels(labels) is Labels.OPERATOR:
+        return guard.format(lambda literal: literal.operator_label or str(literal))
+    return str(guard)
 
 
 def display_names(graph: ActionGraph, labels: Labels | str = Labels.NODE) -> dict[str, str]:
