@@ -147,7 +147,7 @@ tests/
     └── public/       # byte-identical third-party trees, under their own licenses
 
 examples/             # aerial, mobile and manipulation trees, tested in tests/unit/test_examples.py
-scripts/              # refresh the graphs shown in the docs, sync brand assets
+scripts/              # refresh the graphs shown in the docs, the README screenshots, sync brand assets
 
 docs/
 ├── guide/            # user documentation
@@ -335,6 +335,9 @@ uv run --python 3.13 --group docs zensical build --clean    # what CI runs
 - User-facing behaviour changes need a docs update in the same pull request.
 - Write short sentences and show real output. If you add an example, run it
   and paste what Beehave actually prints.
+- The screenshots at the top of the README are made by
+  `scripts/readme_hero.py` (it needs Playwright and Pillow); run it again
+  when the viewer changes how it looks.
 - **Design decisions are recorded as ADRs** in `docs/design/adr/`. A change to
   the architecture, the tree model, the walk, or the public API needs an ADR:
   copy `docs/design/adr/template.md`, take the next number, and open it as its
