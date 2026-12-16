@@ -55,7 +55,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from beehave.config import Config
-from beehave.diagnostics import Severity
+from beehave.diagnostics import TRUNCATED, UNKNOWN_NODES, Severity, approximated_paths
 from beehave.graph import FAILURE, START, SUCCESS, Outcome, VertexKind
 from beehave.hashing import graph_hash
 from beehave.ids import node_refs
@@ -88,9 +88,6 @@ SCHEMA = "beehave.gap-report"
 VERSION = 1
 
 _RANK = {Severity.INFO: 0, Severity.WARNING: 1, Severity.ERROR: 2}
-# Diagnostics that mean "the graph is not exact around this node".
-_UNKNOWN = frozenset({"unknown-control", "unknown-decorator"})
-_APPROXIMATING = _UNKNOWN | {"approximated", "runtime-error"}
 _SEQUENCES = frozenset(
     {Semantics.SEQUENCE, Semantics.SEQUENCE_WITH_MEMORY, Semantics.REACTIVE_SEQUENCE}
 )
@@ -447,11 +444,13 @@ class _Analysis:
         refs = node_refs(tree)
         self.nodes = [(node, at, refs[at].path) for node, at in _nodes(tree.root, ())]
         self.paths = {at: path for _, at, path in self.nodes}
-        self.approximated = self._diagnosed(_APPROXIMATING)
+        # The nodes the graph is not exact around: one definition, shared with
+        # `beehave stats` and the live tracker (beehave.diagnostics).
+        self.approximated = approximated_paths(graph, tree)
         # Custom nodes the walk had to guess: what their children lead to is unknown.
-        self.unknown = self._diagnosed(_UNKNOWN)
+        self.unknown = approximated_paths(graph, tree, UNKNOWN_NODES)
         # Edges were dropped somewhere: nothing about the graph is certain.
-        self.truncated = any(d.code == "too-many-paths" for d in graph.diagnostics)
+        self.truncated = any(d.code == TRUNCATED for d in graph.diagnostics)
         self.outgoing: dict[str, list[Edge]] = defaultdict(list)
         for edge in self.edges:
             self.outgoing[edge.source].append(edge)
@@ -466,18 +465,6 @@ class _Analysis:
         # The nominal path: what lies between START and SUCCESS when nothing fails.
         self.nominal = {v for v in self.after(START) if SUCCESS in self.after(v)}
         self.masks = _masks(self)
-
-    def _diagnosed(self, codes: frozenset[str]) -> list[str]:
-        """The paths of the nodes a diagnostic with one of these codes is about."""
-        about = [d for d in self.graph.diagnostics if d.code in codes]
-        # The walk says which node it means; other diagnostics give a type and a place.
-        paths = {d.path for d in about if d.path is not None}
-        places = {(d.node_type, d.location) for d in about if d.path is None}
-        return sorted(
-            path
-            for node, _, path in self.nodes
-            if path in paths or (node.type, node.location) in places
-        )
 
     def enabled(self, rule: Rule) -> bool:
         return rule.id in self.severities

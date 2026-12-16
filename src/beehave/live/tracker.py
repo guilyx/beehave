@@ -79,6 +79,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
+from beehave.diagnostics import INEXACT, approximations
 from beehave.graph import FAILURE, SKIPPED, START, SUCCESS, ActionGraph, Outcome, VertexKind
 from beehave.ids import node_refs
 from beehave.model import NodeKind, Semantics
@@ -383,10 +384,6 @@ def next_actions(graph: ActionGraph, vertex_id: str) -> tuple[NextAction, ...]:
     return tuple(hints)
 
 
-# Diagnostics that say an edge may be missing or wrong around a node.
-_APPROXIMATING = frozenset(
-    {"approximated", "unknown-control", "unknown-decorator", "runtime-error", "too-many-paths"}
-)
 _INTERRUPTING = frozenset(
     {
         Semantics.REACTIVE_SEQUENCE,
@@ -1232,23 +1229,20 @@ def _approximated(
     The second value is true when a diagnostic does not say where it applies:
     then any step may be affected.
     """
-    regions: dict[str, frozenset[str]] = {}
-    everything = False
+    # Which diagnostics count, and which nodes they are about, is defined once
+    # (beehave.diagnostics); what each node accounts for is the tracker's own.
+    by_path, unplaced = approximations(graph, tree, INEXACT)
     placed = {} if tree is None else {ref.path: node for ref, node in _placed(tree)}
-    for diagnostic in graph.diagnostics:
-        if diagnostic.code not in _APPROXIMATING:
-            continue
-        if diagnostic.path is not None:
-            node = placed.get(diagnostic.path)
-            kinds = _kinds(node) if node and diagnostic.code == "approximated" else {"any"}
-            regions[diagnostic.path] = regions.get(diagnostic.path, frozenset()) | kinds
-        elif diagnostic.node_type is not None and tree is not None:
-            for path, node in placed.items():
-                if node.type == diagnostic.node_type:
-                    regions[path] = regions.get(path, frozenset()) | {"any"}
-        else:
-            everything = True
-    return regions, everything
+    regions: dict[str, frozenset[str]] = {}
+    for path, diagnostics in by_path.items():
+        node = placed.get(path)
+        kinds: set[str] = set()
+        for diagnostic in diagnostics:
+            # Only the walk says what it did with a node: its diagnostics carry the path.
+            drawn_nearly = diagnostic.code == "approximated" and diagnostic.path is not None
+            kinds |= _kinds(node) if node is not None and drawn_nearly else {"any"}
+        regions[path] = frozenset(kinds)
+    return regions, bool(unplaced)
 
 
 def _kinds(node: Node) -> set[str]:

@@ -23,6 +23,17 @@ listed here under **Changed** or **Removed**.
   reader of version 2 must not rely on those four fields. Version 3, what
   Beehave writes, is unchanged.
 
+- `beehave stats` counts a node the walk reports with `runtime-error` (a
+  loop preset without its flag port, a `Parallel` whose thresholds cannot be
+  met…) under `approximated`, as `beehave lint` and the live tracker already
+  did, and it counts nodes: a node with two diagnostics is one node. There
+  is now one definition of "approximated" (`beehave.diagnostics`:
+  `APPROXIMATING`, `INEXACT`, `approximations`, `approximated_paths`) that
+  `stats`, `lint`, the tracker and the LTL spike share. The `approximated`
+  line of a tree with such a node changes; none of the example or public
+  trees has one, so no pinned output changed. The LTL spike now lists
+  unknown custom nodes and run-time errors among its assumptions.
+
 ### Fixed
 
 - Nested loops of one kind no longer print guards that read as a

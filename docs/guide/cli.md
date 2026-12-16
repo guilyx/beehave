@@ -50,7 +50,13 @@ Builds the action graph of one tree.
 ## `beehave stats`
 
 Prints the Phase 1 metrics for one tree: node counts, actions, reduction,
-transitions, longest guard and the approximated node types. When the config
+transitions, longest guard and the approximated node types: the types of
+the nodes the graph is not exact around, with how many nodes of each. These
+are the nodes [`beehave lint`](lint.md#under-approximation) names under
+`approximated:` and the [live tracker](live-status.md) calls approximated: a
+node the walk drew the closest way it could (`approximated`), a custom node
+it had to guess (`unknown-control`, `unknown-decorator`), and a node that
+fails when it is ticked (`runtime-error`). When the config
 has an [ontology](configuration.md#operator-labels), it also says how many
 actions and conditions have an operator label, and which node types have
 none. `--json` prints
