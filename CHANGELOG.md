@@ -81,6 +81,14 @@ listed here under **Changed** or **Removed**.
     of digits, and a trace file that is not UTF-8, are a `TraceError`;
   - `-o` into a folder that does not exist, on every command, is
     `cannot write FILE: No such file or directory`.
+- A tracker that runs for days no longer grows with what the link sends.
+  `Tracker.unknown` lists the first 1,000 distinct ids that are not in the
+  tree (and finds one in constant time: 60,000 of them took 11 s), with the
+  transitions on further ones counted in `Tracker.unknown_more`;
+  `Tracker.deviations` holds the 10,000 most recent deviations
+  (`max_deviations`, `None` to keep all), and `Tracker.deviation_count`
+  counts every one. `replay` keeps every deviation of its trace, so its
+  report and its exit code are unchanged.
 - A transition whose guard is one way through thousands of checks is
   simplified without recursing once per check.
 - An error or warning that quotes several lines (a YAML syntax error) is

@@ -83,8 +83,11 @@ class Replay:
             approximated a node: their next actions may be incomplete.
         different_tree: The trace's header names another tree than the graph.
         ignored: How many transitions were on nodes with no action-level meaning.
-        unknown: Ids in the trace that name no node of the tree.
+        unknown: Ids in the trace that name no node of the tree: the first
+            1,000 distinct ones (:data:`beehave.live.tracker.MAX_UNKNOWN`).
         ambiguous: Names in the trace that several nodes share.
+        unknown_more: How many transitions named an id that is not in the
+            tree and that ``unknown`` had no room for.
     """
 
     graph: ActionGraph
@@ -95,6 +98,7 @@ class Replay:
     ignored: int = 0
     unknown: tuple[int | str, ...] = ()
     ambiguous: tuple[str, ...] = ()
+    unknown_more: int = 0
 
     @property
     def unexplained(self) -> tuple[Deviation, ...]:
@@ -326,7 +330,11 @@ def replay(graph: ActionGraph, tree: FlatTree | None, trace: Trace) -> Replay:
         different = trace.graph_hash not in _graph_hashes(graph, tree)
     elif trace.tree_hash is not None and tree is not None:
         different = trace.tree_hash != tree_hash(tree)
-    tracker = Tracker(graph, tree, scheme=trace.scheme, different_tree=different)
+    # A replay is as long as its trace, which is in memory already: it keeps
+    # every deviation, so its summary and its exit code count them all.
+    tracker = Tracker(
+        graph, tree, scheme=trace.scheme, different_tree=different, max_deviations=None
+    )
     events: list[StatusEvent] = []
     for transition in trace.transitions:
         events += tracker.feed(transition.node, transition.status, transition.t, transition.scheme)
@@ -339,6 +347,7 @@ def replay(graph: ActionGraph, tree: FlatTree | None, trace: Trace) -> Replay:
         tracker.ignored,
         tuple(tracker.unknown),
         tuple(tracker.ambiguous),
+        tracker.unknown_more,
     )
 
 

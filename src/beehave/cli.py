@@ -514,7 +514,8 @@ def _replay(args: argparse.Namespace) -> int:
             notes.append("the trace was recorded on another tree: its hash is not this tree's")
         if run.unknown:
             ids = ", ".join(str(node) for node in run.unknown)
-            notes.append(f"the trace names nodes this tree does not have: {ids}")
+            more = f" (and others, in {run.unknown_more} more lines)" if run.unknown_more else ""
+            notes.append(f"the trace names nodes this tree does not have: {ids}{more}")
         if run.ambiguous:
             names = ", ".join(run.ambiguous)
             notes.append(f"several nodes share a name, so its transitions were not used: {names}")

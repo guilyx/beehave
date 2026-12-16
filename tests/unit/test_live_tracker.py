@@ -1326,3 +1326,33 @@ def test_next_actions_of_an_unknown_vertex_is_an_error() -> None:
 
     with pytest.raises(KeyError):
         track.next_actions("a9")
+
+
+# ------------------------------------------------------- bounded state ---
+
+
+def test_ids_outside_the_tree_are_listed_up_to_a_number_and_counted_after() -> None:
+    track = tracker()
+
+    for node in range(1000, 2500):
+        track.feed(node, R)
+        track.feed(node, S)  # the same id again is neither listed twice nor counted
+
+    assert track.unknown == list(range(1000, 2000))  # MAX_UNKNOWN of them, in order
+    assert track.unknown_more == 2 * 500
+
+
+def test_a_tracker_keeps_the_most_recent_deviations_and_counts_them_all() -> None:
+    bounded, full = tracker(max_deviations=3), tracker(max_deviations=None)
+
+    for track in (bounded, full):
+        for _ in range(5):  # ReturnHome then Arm, over and over: neither step is an edge
+            feed(track, (6, R), (6, S), (3, R), (3, S))
+
+    assert len(full.deviations) == full.deviation_count == bounded.deviation_count == 10
+    assert bounded.deviations == full.deviations[-3:]
+
+
+def test_a_tracker_keeps_ten_thousand_deviations_unless_told_otherwise() -> None:
+    assert tracker()._deviations.maxlen == 10_000
+    assert tracker(max_deviations=None)._deviations.maxlen is None
