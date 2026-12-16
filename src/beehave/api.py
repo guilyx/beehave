@@ -7,6 +7,7 @@ from functools import cached_property
 from typing import TYPE_CHECKING
 
 from beehave.flatten import FlatTree, flatten
+from beehave.ontology import apply_ontology
 from beehave.parsers import parse_file
 from beehave.parsers.pytrees import from_py_trees
 from beehave.stats import Stats, compute_stats
@@ -18,6 +19,7 @@ if TYPE_CHECKING:
     from beehave.config import Config
     from beehave.graph import ActionGraph
     from beehave.model import Document
+    from beehave.ontology import Ontology
 
 
 @dataclass(frozen=True)
@@ -28,16 +30,19 @@ class Analysis:
         document: All trees loaded from the input files.
         tree: The selected tree, with subtrees inlined.
         graph: Its action graph. Its diagnostics include the ones found while loading.
+        ontology: The project's ontology, if the config has one. The graph is
+            already annotated with it.
     """
 
     document: Document
     tree: FlatTree
     graph: ActionGraph
+    ontology: Ontology | None = None
 
     @cached_property
     def stats(self) -> Stats:
         """The pilot metrics for this tree."""
-        return compute_stats(self.tree, self.graph)
+        return compute_stats(self.tree, self.graph, ontology=self.ontology)
 
 
 def analyze(
@@ -51,7 +56,8 @@ def analyze(
     Args:
         *paths: BT.CPP XML files. Trees from all of them are merged.
         tree: The tree to analyse; defaults to the main tree.
-        config: Project settings (which custom nodes are conditions).
+        config: Project settings (which custom nodes are conditions, and the
+            ontology that labels them for operators).
         max_paths: Cap on guarded transitions per action outcome.
 
     Returns:
@@ -65,7 +71,7 @@ def analyze(
         >>> result = beehave.analyze("mission.xml")  # doctest: +SKIP
         >>> print(beehave.to_mermaid(result.graph))  # doctest: +SKIP
     """
-    return _analyze(parse_file(*paths, config=config), tree, max_paths)
+    return _analyze(parse_file(*paths, config=config), tree, max_paths, config)
 
 
 def analyze_py_trees(
@@ -81,7 +87,8 @@ def analyze_py_trees(
 
     Args:
         tree: The root ``Behaviour``, or a ``BehaviourTree``.
-        config: Project settings (which behaviour classes are conditions).
+        config: Project settings (which behaviour classes are conditions, and
+            the ontology that labels them for operators).
         max_paths: Cap on guarded transitions per action outcome.
 
     Returns:
@@ -95,11 +102,16 @@ def analyze_py_trees(
         >>> result = beehave.analyze_py_trees(create_root())  # doctest: +SKIP
         >>> print(beehave.to_mermaid(result.graph))  # doctest: +SKIP
     """
-    return _analyze(from_py_trees(tree, config=config), None, max_paths)
+    return _analyze(from_py_trees(tree, config=config), None, max_paths, config)
 
 
-def _analyze(document: Document, tree: str | None, max_paths: int) -> Analysis:
+def _analyze(
+    document: Document, tree: str | None, max_paths: int, config: Config | None
+) -> Analysis:
     flat = flatten(document, tree)
     graph = build_graph(flat, max_paths=max_paths)
     graph = replace(graph, diagnostics=document.diagnostics + graph.diagnostics)
-    return Analysis(document, flat, graph)
+    ontology = config.ontology if config is not None and config.ontology else None
+    if ontology is not None:
+        graph = apply_ontology(graph, flat, ontology)
+    return Analysis(document, flat, graph, ontology)

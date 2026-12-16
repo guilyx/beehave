@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from beehave.graph import Outcome, VertexKind
 from beehave.render import theme
-from beehave.render._common import edge_label, header
+from beehave.render._common import Labels, edge_label, header, vertex_label
 
 if TYPE_CHECKING:
     from beehave.graph import ActionGraph, Vertex
@@ -24,13 +24,19 @@ _SHAPES = {
 }
 
 
-def to_mermaid(graph: ActionGraph) -> str:
-    """Render the graph as a Mermaid ``flowchart TD``."""
+def to_mermaid(graph: ActionGraph, *, labels: Labels | str = Labels.NODE) -> str:
+    """Render the graph as a Mermaid ``flowchart TD``.
+
+    Args:
+        graph: The action graph.
+        labels: ``"node"`` shows the names the tree uses; ``"operator"`` shows
+            the labels of the project's ontology where it has one.
+    """
     lines = [*theme.MERMAID_FRONTMATTER, f"%% {header(graph)}", "flowchart TD"]
-    lines += [f"    {_vertex(v)}" for v in graph.vertices]
+    lines += [f"    {_vertex(v, labels)}" for v in graph.vertices]
     for edge in graph.edges:
         arrow = "-.->" if edge.outcome is Outcome.FAILURE else "-->"
-        label = edge_label(edge)
+        label = edge_label(edge, labels)
         text = f'|"{escape(label)}"|' if label else ""
         lines.append(f"    {edge.source} {arrow}{text} {edge.target}")
     lines += _styles(graph)
@@ -45,9 +51,9 @@ def escape(text: str) -> str:
     return text
 
 
-def _vertex(vertex: Vertex) -> str:
+def _vertex(vertex: Vertex, labels: Labels | str) -> str:
     left, right = _SHAPES[vertex.kind]
-    label = escape(vertex.label)
+    label = escape(vertex_label(vertex, labels))
     if vertex.notes:
         label += "<br/><small>" + escape(", ".join(vertex.notes)) + "</small>"
     return f'{vertex.id}{left}"{label}"{right}'

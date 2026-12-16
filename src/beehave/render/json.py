@@ -6,10 +6,11 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from beehave.hashing import graph_hash
+from beehave.render._common import Labels
 
 if TYPE_CHECKING:
     from beehave.diagnostics import Diagnostic
-    from beehave.graph import ActionGraph, Edge, Vertex
+    from beehave.graph import ActionGraph, Edge, Operator, Vertex
     from beehave.ids import NodeRef
     from beehave.model import SourceLocation
 
@@ -17,8 +18,14 @@ SCHEMA = "beehave.action-graph"
 VERSION = 1
 
 
-def to_json(graph: ActionGraph) -> str:
-    """Render the graph as a JSON document (schema ``beehave.action-graph``, version 1)."""
+def to_json(graph: ActionGraph, *, labels: Labels | str = Labels.NODE) -> str:
+    """Render the graph as a JSON document (schema ``beehave.action-graph``, version 1).
+
+    The document always carries both the tree's names and the operator labels
+    of the project's ontology, so ``labels`` changes nothing; it is accepted so
+    every renderer can be called the same way.
+    """
+    Labels(labels)
     return json.dumps(to_dict(graph), indent=2, ensure_ascii=False) + "\n"
 
 
@@ -47,8 +54,20 @@ def _vertex(vertex: Vertex) -> dict[str, Any]:
             "subtrees": list(vertex.subtrees),
             "location": _location(vertex.location),
             "tree_node": node_ref(vertex.node),
+            "operator": _operator(vertex.operator),
         }
     return data
+
+
+def _operator(operator: Operator | None) -> dict[str, Any] | None:
+    if operator is None:
+        return None
+    return {
+        "label": operator.label,
+        "phase": operator.phase,
+        "kind": operator.kind,
+        "target": operator.target,
+    }
 
 
 def _edge(edge: Edge) -> dict[str, Any]:
@@ -62,6 +81,7 @@ def _edge(edge: Edge) -> dict[str, Any]:
                 "key": lit.condition.key,
                 "holds": lit.positive,
                 "tree_node": node_ref(lit.condition.node),
+                "operator_label": lit.operator_label,
             }
             for lit in edge.guard
         ],

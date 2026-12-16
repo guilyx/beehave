@@ -28,7 +28,8 @@
         "uid": 4,
         "index": 3,
         "runtime_path": "LandNow::4"
-      }
+      },
+      "operator": null
     },
     {
       "id": "a2",
@@ -47,7 +48,8 @@
         "uid": 6,
         "index": 5,
         "runtime_path": "Arm::6"
-      }
+      },
+      "operator": null
     },
     {
       "id": "a3",
@@ -68,7 +70,8 @@
         "uid": 7,
         "index": 6,
         "runtime_path": "TakeOff::7"
-      }
+      },
+      "operator": null
     },
     {
       "id": "a4",
@@ -91,7 +94,8 @@
         "uid": 12,
         "index": 11,
         "runtime_path": "FlyToWaypoint::12"
-      }
+      },
+      "operator": null
     },
     {
       "id": "a5",
@@ -110,7 +114,8 @@
         "uid": 13,
         "index": 12,
         "runtime_path": "CaptureImage::13"
-      }
+      },
+      "operator": null
     },
     {
       "id": "a6",
@@ -133,7 +138,8 @@
         "uid": 17,
         "index": 16,
         "runtime_path": "ReturnToLaunch::14/FlyHome::17"
-      }
+      },
+      "operator": null
     },
     {
       "id": "a7",
@@ -156,7 +162,8 @@
         "uid": 19,
         "index": 18,
         "runtime_path": "ReturnToLaunch::14/FindLandingSpot::19"
-      }
+      },
+      "operator": null
     },
     {
       "id": "a8",
@@ -179,7 +186,8 @@
         "uid": 20,
         "index": 19,
         "runtime_path": "ReturnToLaunch::14/FlyToLandingSpot::20"
-      }
+      },
+      "operator": null
     },
     {
       "id": "a9",
@@ -200,7 +208,8 @@
         "uid": 21,
         "index": 20,
         "runtime_path": "ReturnToLaunch::14/Land::21"
-      }
+      },
+      "operator": null
     },
     {
       "id": "a10",
@@ -221,7 +230,8 @@
         "uid": 22,
         "index": 21,
         "runtime_path": "ReturnToLaunch::14/Disarm::22"
-      }
+      },
+      "operator": null
     },
     {
       "id": "success",
@@ -249,7 +259,8 @@
             "uid": 3,
             "index": 2,
             "runtime_path": "IsBatteryCritical::3"
-          }
+          },
+          "operator_label": null
         }
       ]
     },
@@ -267,7 +278,8 @@
             "uid": 3,
             "index": 2,
             "runtime_path": "IsBatteryCritical::3"
-          }
+          },
+          "operator_label": null
         }
       ]
     },
@@ -309,7 +321,8 @@
             "uid": 10,
             "index": 9,
             "runtime_path": "IsBatteryOK::10"
-          }
+          },
+          "operator_label": null
         }
       ]
     },
@@ -327,7 +340,8 @@
             "uid": 10,
             "index": 9,
             "runtime_path": "IsBatteryOK::10"
-          }
+          },
+          "operator_label": null
         }
       ]
     },

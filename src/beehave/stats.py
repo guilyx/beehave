@@ -12,12 +12,14 @@ from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
 
 from beehave.model import NodeKind
+from beehave.ontology import OntologyCoverage, ontology_coverage
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from beehave.flatten import FlatTree
     from beehave.graph import ActionGraph
+    from beehave.ontology import Ontology
 
 _BREAKAGE_CODES = frozenset({"approximated", "unknown-control", "unknown-decorator"})
 
@@ -36,6 +38,8 @@ class Stats:
         reduction: ``1 - actions / nodes``: how much smaller the view is.
         longest_guard: Literals in the longest guard, before any simplification.
         approximated: Node types Phase 1 could not model exactly, with counts.
+        ontology: How many actions and conditions the project's ontology
+            labels, and which types it does not; ``None`` without an ontology.
     """
 
     tree: str
@@ -47,12 +51,22 @@ class Stats:
     reduction: float
     longest_guard: int
     approximated: Mapping[str, int]
+    ontology: OntologyCoverage | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return the metrics as plain data (for JSON)."""
         data = asdict(self)
         data["nodes_by_kind"] = dict(self.nodes_by_kind)
         data["approximated"] = dict(self.approximated)
+        if self.ontology is not None:
+            data["ontology"] = {
+                "actions": self.ontology.actions,
+                "labelled_actions": self.ontology.labelled_actions,
+                "conditions": self.ontology.conditions,
+                "labelled_conditions": self.ontology.labelled_conditions,
+                "unlabelled_actions": list(self.ontology.unlabelled_actions),
+                "unlabelled_conditions": list(self.ontology.unlabelled_conditions),
+            }
         return data
 
     def to_text(self) -> str:
@@ -69,11 +83,31 @@ class Stats:
             ("longest guard", f"{self.longest_guard} {terms} (not simplified)"),
             ("approximated", approximated),
         ]
+        if self.ontology is not None:
+            cover = self.ontology
+            missing = [*cover.unlabelled_actions, *cover.unlabelled_conditions]
+            rows += [
+                (
+                    "labelled",
+                    (
+                        f"{cover.labelled_actions} of {cover.actions} actions, "
+                        f"{cover.labelled_conditions} of {cover.conditions} conditions"
+                    ),
+                ),
+                ("unlabelled", ", ".join(missing) or "none"),
+            ]
         return "".join(f"{name:<14} {value}\n" for name, value in rows)
 
 
-def compute_stats(tree: FlatTree, graph: ActionGraph) -> Stats:
-    """Compute the pilot metrics for a flattened tree and its graph."""
+def compute_stats(tree: FlatTree, graph: ActionGraph, *, ontology: Ontology | None = None) -> Stats:
+    """Compute the pilot metrics for a flattened tree and its graph.
+
+    Args:
+        tree: The flattened tree.
+        graph: Its action graph.
+        ontology: The project's ontology, if it has one: the metrics then say
+            how many actions and conditions it labels.
+    """
     kinds = Counter(node.kind.value for node in tree.root.walk())
     nodes = sum(kinds.values())
     actions = len(graph.actions)
@@ -90,4 +124,5 @@ def compute_stats(tree: FlatTree, graph: ActionGraph) -> Stats:
         reduction=1 - actions / nodes if nodes else 0.0,
         longest_guard=max((len(e.guard) for e in graph.edges), default=0),
         approximated=dict(sorted(breakage.items())),
+        ontology=ontology_coverage(tree, graph) if ontology else None,
     )

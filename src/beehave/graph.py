@@ -57,12 +57,18 @@ class Condition:
         node: The node that makes this check: a condition, or the control,
             decorator or script that holds it. When one guard checks the same
             condition twice, it keeps the first node.
+        operator_label: What the condition means to an operator when it holds,
+            from the project's ontology, if it has an entry.
+        operator_negated_label: The same for when it does not hold, if not
+            ``"not <operator_label>"``.
     """
 
     key: str
     label: str = field(compare=False)
     negated_label: str | None = field(default=None, compare=False)
     node: NodeRef | None = field(default=None, compare=False)
+    operator_label: str | None = field(default=None, compare=False)
+    operator_negated_label: str | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -81,9 +87,37 @@ class Literal:
             return self.condition.label
         return self.condition.negated_label or f"not {self.condition.label}"
 
+    @property
+    def operator_label(self) -> str | None:
+        """The literal in the operator's words, if the ontology labels its condition."""
+        label = self.condition.operator_label
+        if label is None or self.positive:
+            return label
+        return self.condition.operator_negated_label or f"not {label}"
+
 
 Guard = tuple[Literal, ...]
 """A conjunction of literals. The empty guard always holds."""
+
+
+@dataclass(frozen=True)
+class Operator:
+    """What an action means to an operator, from the project's ontology.
+
+    It is an annotation: it never replaces the vertex's own label and type,
+    and it is not part of the graph hash.
+
+    Attributes:
+        label: The text to show an operator, e.g. ``"Planning a route"``.
+        phase: The task phase the action belongs to, e.g. ``"Transit"``.
+        kind: A free tag for the sort of action, e.g. ``"motion"``.
+        target: A free tag for what the action acts on, e.g. ``"survey_point"``.
+    """
+
+    label: str | None = None
+    phase: str | None = None
+    kind: str | None = None
+    target: str | None = None
 
 
 @dataclass(frozen=True)
@@ -101,6 +135,8 @@ class Vertex:
         subtrees: For actions, the subtrees they were inlined from, outermost first.
         location: For actions, where the node was read from.
         node: For actions, the node's stable path and runtime ids.
+        operator: For actions the project's ontology describes, what the
+            action means to an operator.
     """
 
     id: str
@@ -112,6 +148,7 @@ class Vertex:
     subtrees: tuple[str, ...] = ()
     location: SourceLocation | None = field(default=None, compare=False)
     node: NodeRef | None = field(default=None, compare=False)
+    operator: Operator | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
