@@ -31,6 +31,13 @@ listed here under **Changed** or **Removed**.
   asks for more than what is left gets one pair, at the last time the timer
   would have fired. A trace within that number gives the same frames as
   before.
+- A tree ID can no longer write into a Mermaid or DOT file outside the
+  labels. It is in the comment at the top of both, and a line break in it
+  (`&#10;` in XML, or any py_trees name) ended the comment: the rest of the
+  ID was read as part of the diagram, a second `digraph` with a
+  `javascript:` link, or a Mermaid `%%{init: ...}%%` directive. Control
+  characters in the comment are now written out (`\n`), and the Mermaid
+  comment never has two `%` in a row. Quoted labels were already safe.
 
 ### Fixed
 
