@@ -22,15 +22,15 @@ transitions of the graph it stands for, so a UI can open either.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from beehave.diagnostics import Diagnostic, Severity
 from beehave.errors import BeehaveError
-from beehave.graph import Outcome, VertexKind
+from beehave.graph import Guard, Outcome, VertexKind
 
 if TYPE_CHECKING:
-    from beehave.graph import ActionGraph, Guard
+    from beehave.graph import ActionGraph
 
 _MAX_LISTED = 10
 _OUTCOMES = (None, Outcome.SUCCESS, Outcome.FAILURE)
@@ -83,7 +83,7 @@ class PhaseEdge:
     source: str
     target: str
     outcome: Outcome | None
-    guard: Guard = ()
+    guard: Guard = field(default_factory=Guard)
     exact: bool = True
     transitions: tuple[int, ...] = ()
 
@@ -257,10 +257,15 @@ def _edges(graph: ActionGraph, box: dict[str, str], boxes: list[str]) -> tuple[P
     edges = []
     for (source, target, outcome), indexes in merged.items():
         guards = [graph.edges[index].guard for index in indexes]
-        shared = tuple(
-            literal for literal in guards[0] if all(literal in guard for guard in guards[1:])
+        # A term is required by a guard when every one of its alternatives has it.
+        shared = Guard.all_of(
+            *(
+                literal
+                for literal in guards[0].literals
+                if all(literal in alt for guard in guards for alt in guard.alternatives or ((),))
+            )
         )
-        exact = all(len(guard) == len(shared) for guard in guards)
+        exact = all(guard == shared for guard in guards)
         edges.append(PhaseEdge(source, target, outcome, shared, exact, tuple(indexes)))
     # Grouped by source box, success before failure, like the graph's own edges.
     # The sort is stable, so the graph's order decides the rest.

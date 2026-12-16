@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from beehave.ids import IdScheme
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
     from beehave.diagnostics import Diagnostic
     from beehave.ids import NodeRef
@@ -50,13 +50,24 @@ SKIPPED = "skipped"
 class Condition:
     """Something a guard can check.
 
+    Two checks are the same check, and always agree, when they have the same
+    ``key`` and the same ``epoch``. Nothing else makes two checks equal: two
+    scripts that differ in more than whitespace, two nodes that each keep their
+    own state, or one condition read before and after a blackboard write are
+    different checks, whatever their labels say.
+
     Attributes:
-        key: Identity. Two checks with the same key always agree within a tick.
+        key: Identity of what is checked. Two checks with the same key agree
+            as long as nothing is written to the blackboard between them.
         label: How to show the condition when it holds.
         negated_label: How to show it when it does not hold, if not ``"not <label>"``.
         node: The node that makes this check: a condition, or the control,
             decorator or script that holds it. When one guard checks the same
             condition twice, it keeps the first node.
+        epoch: How many blackboard writes (a script, ``SetBlackboard``, a
+            bookkeeping action) come before the check on the way from the
+            edge's source. A write may change what the condition reads, so
+            the same key at two epochs is two checks.
         operator_label: What the condition means to an operator when it holds,
             from the project's ontology, if it has an entry.
         operator_negated_label: The same for when it does not hold, if not
@@ -67,6 +78,7 @@ class Condition:
     label: str = field(compare=False)
     negated_label: str | None = field(default=None, compare=False)
     node: NodeRef | None = field(default=None, compare=False)
+    epoch: int = 0
     operator_label: str | None = field(default=None, compare=False)
     operator_negated_label: str | None = field(default=None, compare=False)
 
@@ -96,8 +108,84 @@ class Literal:
         return self.condition.operator_negated_label or f"not {label}"
 
 
-Guard = tuple[Literal, ...]
-"""A conjunction of literals. The empty guard always holds."""
+@dataclass(frozen=True)
+class Guard:
+    """What must hold for a transition to be taken: a formula over conditions.
+
+    The formula is a disjunction of conjunctions. The guard holds when every
+    literal of at least one alternative holds. A guard with no alternatives
+    always holds: it is "no guard". (A guard that can never hold does not
+    exist: such an edge is not in the graph.)
+
+    Straight out of the walk, every guard has at most one alternative: the
+    checks on one way through the tree. :func:`beehave.simplify_guards` merges
+    the edges between two vertices and gives the one that is left several
+    alternatives when it has to.
+
+    Attributes:
+        alternatives: The conjunctions, any of which is enough.
+
+    Example:
+        >>> ok = Literal(Condition("BatteryOK()", "BatteryOK"))
+        >>> str(Guard(((ok,),)))
+        'BatteryOK'
+        >>> bool(Guard())
+        False
+    """
+
+    alternatives: tuple[tuple[Literal, ...], ...] = ()
+
+    def __post_init__(self) -> None:
+        # An alternative that asks for nothing always holds, and so does the guard.
+        if not all(self.alternatives):
+            object.__setattr__(self, "alternatives", ())
+
+    @classmethod
+    def all_of(cls, *literals: Literal) -> Guard:
+        """Return the guard that holds when every one of ``literals`` does."""
+        return cls((literals,)) if literals else cls()
+
+    def __bool__(self) -> bool:
+        """Whether the guard asks for anything."""
+        return bool(self.alternatives)
+
+    @property
+    def literals(self) -> tuple[Literal, ...]:
+        """Every literal of the guard, in order, each once."""
+        return tuple(dict.fromkeys(lit for alt in self.alternatives for lit in alt))
+
+    @property
+    def conditions(self) -> tuple[Condition, ...]:
+        """Every check the guard makes, in order, each once."""
+        return tuple(dict.fromkeys(lit.condition for lit in self.literals))
+
+    def holds(self, value: Callable[[Condition], bool]) -> bool:
+        """Whether the guard holds when each check gives ``value(condition)``."""
+        return not self.alternatives or any(
+            all(value(lit.condition) == lit.positive for lit in alternative)
+            for alternative in self.alternatives
+        )
+
+    def format(self, text: Callable[[Literal], str] = str) -> str:
+        """Return the formula with each literal written by ``text``; ``""`` for no guard.
+
+        Literals that read the same in one alternative (the same condition
+        after a blackboard write) are written once.
+        """
+        texts = [list(dict.fromkeys(text(lit) for lit in alt)) for alt in self.alternatives]
+        if len(texts) == 1:
+            return " and ".join(texts[0])
+        return " or ".join(
+            " and ".join(text) if len(text) == 1 else f"({' and '.join(text)})" for text in texts
+        )
+
+    def __str__(self) -> str:
+        """Return the formula as text, e.g. ``"A or (B and not C)"``; ``""`` for no guard.
+
+        A check repeated in one alternative with the same label (the same
+        condition after a blackboard write) is written once.
+        """
+        return self.format()
 
 
 @dataclass(frozen=True)
@@ -165,7 +253,7 @@ class Edge:
     source: str
     target: str
     outcome: Outcome | None
-    guard: Guard = ()
+    guard: Guard = Guard()
 
 
 @dataclass(frozen=True)
@@ -184,6 +272,8 @@ class ActionGraph:
         phases: The task phases of the project's ontology, in mission order,
             if it lists them. An annotation, like the operator labels: it
             orders the phase view and is not part of the graph hash.
+        simplified: Whether the guards were simplified and the edges between
+            two vertices merged (:func:`beehave.simplify_guards`).
     """
 
     tree: str
@@ -194,6 +284,7 @@ class ActionGraph:
     node_count: int = 0
     tree_hash: str | None = field(default=None, compare=False)
     phases: tuple[str, ...] = field(default=(), compare=False)
+    simplified: bool = False
 
     def vertex(self, vertex_id: str) -> Vertex:
         """Return the vertex with this ID.

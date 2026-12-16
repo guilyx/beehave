@@ -31,6 +31,7 @@ from beehave.graph import (
     ActionGraph,
     Condition,
     Edge,
+    Guard,
     Literal,
     Operator,
     Outcome,
@@ -46,6 +47,7 @@ from beehave.phases import Phase, PhaseEdge, PhaseView, phase_view, require_phas
 from beehave.presets import PRESETS, NodePreset
 from beehave.render import Labels, View, to_dot, to_html, to_json, to_mermaid, to_text
 from beehave.schema import json_schema
+from beehave.simplify import simplify_guards
 from beehave.stats import Stats, compute_stats
 from beehave.walk import build_graph
 
@@ -67,6 +69,7 @@ __all__ = [
     "FlatTree",
     "FlattenError",
     "GraphDiff",
+    "Guard",
     "IdScheme",
     "Labels",
     "Literal",
@@ -108,6 +111,7 @@ __all__ = [
     "phase_view",
     "require_phase_view",
     "runtime_ids",
+    "simplify_guards",
     "to_dot",
     "to_html",
     "to_json",

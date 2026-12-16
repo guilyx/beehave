@@ -11,6 +11,7 @@ from syrupy.extensions.single_file import SingleFileSnapshotExtension, WriteMode
 from beehave.flatten import flatten
 from beehave.parsers import parse_file, parse_string
 from beehave.render import to_dot, to_json, to_mermaid, to_text
+from beehave.simplify import simplify_guards
 from beehave.walk import build_graph
 from tests.conftest import EXAMPLES, tree_xml
 
@@ -35,6 +36,9 @@ class _DotSnapshot(_TextSnapshot):
 
 class _JsonSnapshot(_TextSnapshot):
     file_extension = "json"
+
+
+_COND_CD = '<TreeNodesModel><Condition ID="C"/><Condition ID="D"/></TreeNodesModel>'
 
 
 def _graph(body: str, extra: str = "") -> ActionGraph:
@@ -67,6 +71,53 @@ def test_text_reads_like_the_design_doc() -> None:
         "X --[success]--> SUCCESS\n"
         "X --[failure]--> FAILURE\n"
     )
+
+
+_ALTERNATIVES = (
+    "<Sequence><A/><Fallback><C/><Sequence><D/><E/></Sequence></Fallback><B/></Sequence>"
+)
+_CONDITIONS = (
+    '<TreeNodesModel><Condition ID="C"/><Condition ID="D"/><Condition ID="E"/></TreeNodesModel>'
+)
+
+
+def _merged() -> ActionGraph:
+    return simplify_guards(_graph(_ALTERNATIVES, extra=_CONDITIONS))
+
+
+def test_text_writes_a_guard_with_alternatives_in_parentheses() -> None:
+    assert to_text(_merged()).splitlines()[:3] == [
+        "START --> A",
+        "A --[success and (C or (D and E))]--> B",
+        "A --[success and ((not C and not D) or (not C and not E))]--> FAILURE",
+    ]
+
+
+def test_text_writes_alternatives_from_start_without_parentheses() -> None:
+    g = simplify_guards(_graph("<Sequence><Fallback><C/><D/></Fallback><A/></Sequence>", _COND_CD))
+
+    assert to_text(g).splitlines()[:2] == [
+        "START --[C or D]--> A",
+        "START --[not C and not D]--> FAILURE",
+    ]
+
+
+def test_mermaid_and_dot_carry_the_same_label() -> None:
+    g = _merged()
+
+    assert '    a1 -->|"success and (C or (D and E))"| a2' in to_mermaid(g).splitlines()
+    assert '  "a1" -> "a2" [label="success and (C or (D and E))"' in to_dot(g)
+
+
+def test_json_writes_a_guard_as_alternatives_of_terms() -> None:
+    data: dict[str, Any] = json.loads(to_json(_merged()))
+
+    assert data["guards"] == "simplified"
+    assert [
+        [(term["condition"], term["holds"], term["epoch"]) for term in alternative]
+        for alternative in data["edges"][1]["guard"]
+    ] == [[("C", True, 0)], [("D", True, 0), ("E", True, 0)]]
+    assert data["edges"][0]["guard"] == []
 
 
 def test_text_disambiguates_actions_with_the_same_label() -> None:
@@ -142,7 +193,8 @@ def test_json_document_shape() -> None:
     )
 
     assert data["schema"] == "beehave.action-graph"
-    assert data["version"] == 1
+    assert data["version"] == 2
+    assert data["guards"] == "raw"
     assert data["tree"] == "Main"
     assert data["source_format"] == "btcpp-v3"
     assert data["nodes"][1] == {
@@ -162,14 +214,22 @@ def test_json_document_shape() -> None:
         "to": "a1",
         "outcome": None,
         "guard": [
-            {
-                "condition": "C",
-                "key": "C()",
-                "holds": True,
-                "text": "C",
-                "tree_node": {"path": "Sequence/C", "uid": 2, "index": 1, "runtime_path": "C::2"},
-                "operator_label": None,
-            }
+            [
+                {
+                    "condition": "C",
+                    "key": "C()",
+                    "epoch": 0,
+                    "holds": True,
+                    "text": "C",
+                    "tree_node": {
+                        "path": "Sequence/C",
+                        "uid": 2,
+                        "index": 1,
+                        "runtime_path": "C::2",
+                    },
+                    "operator_label": None,
+                }
+            ]
         ],
     }
 

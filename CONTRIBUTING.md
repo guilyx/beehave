@@ -110,11 +110,13 @@ src/beehave/
 ├── flatten.py        # 2. Flatten: inline SubTree / SubTreePlus with port remapping
 ├── walk.py           # 3. Walk: FlatTree -> ActionGraph (continuation-passing)
 ├── graph.py          # ActionGraph, Vertex, Edge, guards
+├── simplify.py       # 4. Simplify: merge edges, minimise their guards
+├── logic.py          #    boolean minimisation (a small BDD), standard library only
 ├── ids.py            # node paths and runtime ids (BT.CPP v4 UIDs, pre-order)
 ├── hashing.py        # content hashes of the graph and of the inlined tree
 ├── diff.py           # what changed between two action graphs
 ├── phases.py         # the phase view: the graph collapsed into phase visits
-├── render/           # 4. Render: text, Mermaid, DOT, JSON, HTML
+├── render/           # 5. Render: text, Mermaid, DOT, JSON, HTML
 ├── viewer/           # the HTML viewer's template, style sheet and script (package data)
 ├── schema.py         # the JSON Schema of the JSON output
 ├── schemas/          # the schema files (package data; a copy is served from docs/schema/)
@@ -123,7 +125,7 @@ src/beehave/
 ├── config.py         # beehave.yaml
 ├── ontology.py       # operator labels, phases and tags from the config
 ├── presets.py        # what a custom control or decorator behaves like
-├── api.py            # beehave.analyze(): parse + flatten + walk in one call
+├── api.py            # beehave.analyze(): parse + flatten + walk + simplify in one call
 ├── errors.py         # the exception hierarchy
 └── cli.py            # the `beehave` command (graph, stats, trees)
 

@@ -39,7 +39,7 @@ def edges(g: ActionGraph) -> list[str]:
     for e in g.edges:
         src, dst = g.vertex(e.source).label, g.vertex(e.target).label
         arrow = f"-{e.outcome.value}->" if e.outcome else "->"
-        guard = f" [{' and '.join(map(str, e.guard))}]" if e.guard else ""
+        guard = f" [{e.guard}]" if e.guard else ""
         out.append(f"{src} {arrow} {dst}{guard}")
     return out
 
@@ -164,7 +164,7 @@ def test_two_bookkeeping_nodes_are_two_conditions() -> None:
 
     guards = [e.guard for e in g.outgoing("a1") if e.target == "a2"]
     assert len(guards) == 1
-    assert [lit.condition.node.path for lit in guards[0] if lit.condition.node] == [
+    assert [lit.condition.node.path for lit in guards[0].literals if lit.condition.node] == [
         "Sequence/Log",
         "Sequence/Log#2",
     ]
