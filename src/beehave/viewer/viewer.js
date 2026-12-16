@@ -1,8 +1,10 @@
 // Beehave phase viewer. Plain JavaScript, no dependency, no network.
 //
 // It reads the graph document embedded in the page (the JSON that
-// `beehave graph -f json` writes) and draws its phase view as a column of
-// boxes, with transitions as arcs: success on the right, failure on the left.
+// `beehave graph -f json` writes, version 2) and draws its phase view as a
+// column of boxes, with transitions as arcs: success on the right, failure on
+// the left. A guard is a list of alternatives, each a list of terms: it holds
+// when every term of one alternative does.
 // A host page drives it through `window.beehaveViewer`:
 //
 //   viewer.setStatus({action: "a4", status: "running"})  // or success, failure, idle
@@ -32,6 +34,12 @@
   view.nodes.forEach(function (box) {
     if (box.kind === "phase") box.actions.forEach(function (id) { phaseOf.set(id, box); });
   });
+  // The edges of the phase view, by the boxes they join and their outcome.
+  var phaseEdges = new Map(view.edges.map(function (edge) { return [edgeKey(edge), edge]; }));
+
+  function edgeKey(edge) {
+    return edge.from + "\n" + edge.to + "\n" + edge.outcome;
+  }
 
   var state = {
     labels: document.documentElement.getAttribute("data-labels") === "node" ? "node" : "operator",
@@ -65,6 +73,66 @@
       (term.holds ? term.condition : "not " + term.condition);
   }
 
+  // A guard as a formula, like the text output writes it: `A and B`, or
+  // `A or (B and not C)` for several alternatives. Terms that read the same in
+  // one alternative are written once. "" is no guard.
+  function formula(guard) {
+    var texts = guard.map(function (alternative) {
+      return Array.from(new Set(alternative.map(termText)));
+    });
+    if (texts.length === 1) return texts[0].join(" and ");
+    return texts.map(function (terms) {
+      return terms.length === 1 ? terms[0] : "(" + terms.join(" and ") + ")";
+    }).join(" or ");
+  }
+
+  // The same, for a guard that is not the whole condition: `A and …`.
+  function guardText(guard, exact) {
+    var text = formula(guard);
+    if (exact) return text;
+    if (guard.length > 1) text = "(" + text + ")";
+    return text ? text + " and …" : "…";
+  }
+
+  function sameTerm(a, b) {
+    return a.key === b.key && a.epoch === b.epoch && a.holds === b.holds;
+  }
+
+  function sameGuard(a, b) {
+    return a.length === b.length && a.every(function (alternative, i) {
+      return alternative.length === b[i].length &&
+        alternative.every(function (term, j) { return sameTerm(term, b[i][j]); });
+    });
+  }
+
+  // What to show for transitions drawn as one arc. Between two boxes of the
+  // phase view the document has the answer (beehave.phase_view). In a
+  // half-open view nothing is simplified here: one guard is shown as it is,
+  // equal guards once, and otherwise only the terms that every alternative of
+  // every transition has, marked as not the whole condition.
+  function mergedGuard(edge) {
+    var known = phaseEdges.get(edgeKey(edge));
+    if (known && known.transitions.length === edge.via.length) {
+      return guardText(known.guard, known.exact);
+    }
+    var guards = edge.via.map(function (index) { return doc.edges[index].guard; });
+    if (guards.every(function (guard) { return sameGuard(guard, guards[0]); })) {
+      return guardText(guards[0], true);
+    }
+    var alternatives = [];
+    guards.forEach(function (guard) {
+      (guard.length ? guard : [[]]).forEach(function (alternative) {
+        alternatives.push(alternative);
+      });
+    });
+    var shared = alternatives[0].filter(function (term) {
+      return alternatives.every(function (alternative) {
+        return alternative.some(function (other) { return sameTerm(other, term); });
+      });
+    });
+    return guardText(shared.length ? [shared] : [], false);
+  }
+
   function clip(text, max) {
     return text.length > max ? text.slice(0, max - 1) + "…" : text;
   }
@@ -77,28 +145,22 @@
     return phase && !state.open.has(phase.id) ? phase.id : id;
   }
 
-  // Merge the transitions that leave one box with one outcome for one box,
-  // like beehave.phase_view does: keep the guard terms they all share.
+  // Group the transitions that leave one box with one outcome for one box,
+  // like beehave.phase_view does, for the boxes that are shown now.
   function mergedEdges() {
     var groups = new Map();
     doc.edges.forEach(function (edge, index) {
       var from = shownAs(edge.from);
       var to = shownAs(edge.to);
       if (from === to) return;
-      var key = from + "\n" + to + "\n" + edge.outcome;
-      if (!groups.has(key)) groups.set(key, {from: from, to: to, outcome: edge.outcome, via: []});
+      var group = {from: from, to: to, outcome: edge.outcome, via: []};
+      var key = edgeKey(group);
+      if (!groups.has(key)) groups.set(key, group);
       groups.get(key).via.push(index);
     });
     var merged = Array.from(groups.values());
     merged.forEach(function (edge) {
-      var guards = edge.via.map(function (index) { return doc.edges[index].guard; });
-      var shared = guards[0].filter(function (term) {
-        return guards.every(function (guard) {
-          return guard.some(function (t) { return t.key === term.key && t.holds === term.holds; });
-        });
-      });
-      var exact = guards.every(function (guard) { return guard.length === shared.length; });
-      edge.guard = shared.map(termText).concat(exact ? [] : ["…"]).join(" and ");
+      edge.guard = mergedGuard(edge);
       edge.taken = edge.via.some(function (index) { return state.taken.has(index); });
     });
     // Two edges that leave one box with the same words name the action they leave from.
@@ -395,7 +457,7 @@
         : doc.edges.map(function (edge, index) {
           return {
             from: edge.from, to: edge.to, outcome: edge.outcome, after: "",
-            guard: edge.guard.map(termText).join(" and "), taken: state.taken.has(index),
+            guard: formula(edge.guard), taken: state.taken.has(index),
           };
         }).filter(function (edge) { return edge.from === id; });
       var list = html("ul");

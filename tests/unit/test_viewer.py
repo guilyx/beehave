@@ -225,7 +225,7 @@ def test_hostile_strings_stay_inside_the_data_block() -> None:
     assert data["tree"] == HOSTILE
     assert data["nodes"][1]["operator"]["label"] == HOSTILE
     assert data["phase_view"]["nodes"][1]["label"] == HOSTILE
-    assert data["edges"][0]["guard"][0]["operator_label"] == HOSTILE
+    assert data["edges"][0]["guard"][0][0]["operator_label"] == HOSTILE
     # And the title is text.
     assert parsed.text["title"] == [f"{HOSTILE} · Beehave phase view"]
     assert "<title>&lt;/script&gt;" in page

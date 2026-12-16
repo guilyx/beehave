@@ -14,16 +14,18 @@ through `postMessage`, and must never log an error or ask for the network.
 from __future__ import annotations
 
 import json
+import re
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 import beehave
 from beehave.config import load_config
-from tests.conftest import EXAMPLES
+from tests.conftest import EXAMPLES, FIXTURES
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -51,17 +53,88 @@ def drone_page(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return path
 
 
-@pytest.fixture
-def page(browser: Any, drone_page: Path) -> Iterator[Any]:
+def _watched(browser: Any, problems: list[str]) -> Any:
     tab = browser.new_page()
-    problems: list[str] = []
     tab.on("pageerror", lambda error: problems.append(f"error: {error}"))
     tab.on("console", lambda m: problems.append(f"{m.type}: {m.text}") if m.type == "error" else 0)
     tab.on("request", lambda r: None if r.url.startswith("file:") else problems.append(r.url))
+    return tab
+
+
+@pytest.fixture
+def page(browser: Any, drone_page: Path) -> Iterator[Any]:
+    problems: list[str] = []
+    tab = _watched(browser, problems)
     tab.goto(drone_page.as_uri())
     yield tab
     assert problems == []
     tab.close()
+
+
+@pytest.fixture
+def show(browser: Any, tmp_path: Path) -> Iterator[Callable[[beehave.ActionGraph], Any]]:
+    """Open the page of any graph; it must not log an error or ask for the network either."""
+    problems: list[str] = []
+    tabs: list[Any] = []
+
+    def open_page(graph: beehave.ActionGraph) -> Any:
+        path = tmp_path / f"view{len(tabs)}.html"
+        path.write_text(beehave.to_html(graph), encoding="utf-8")
+        tab = _watched(browser, problems)
+        tab.goto(path.as_uri())
+        tabs.append(tab)
+        return tab
+
+    yield open_page
+    assert problems == []
+    for tab in tabs:
+        tab.close()
+
+
+CHECKS = (
+    '<TreeNodesModel><Condition ID="C"/><Condition ID="E"/><Condition ID="G"/></TreeNodesModel>'
+)
+LABELS = beehave.Ontology(
+    actions={
+        "A": beehave.OntologyEntry(label="Getting ready", phase="Prepare"),
+        "B": beehave.OntologyEntry(label="Working", phase="Work"),
+        "D": beehave.OntologyEntry(label="Working by hand", phase="Work"),
+    },
+    conditions={
+        "C": beehave.OntologyEntry(label="door open"),
+        "G": beehave.OntologyEntry(label="GPS OK", negated="no GPS"),
+    },
+)
+
+
+def _graph(body: str, *, simplify: bool = True) -> beehave.ActionGraph:
+    xml = f'<root main_tree_to_execute="Main"><BehaviorTree ID="Main">{body}</BehaviorTree>'
+    flat = beehave.flatten(beehave.parse_string(f"{xml}{CHECKS}</root>"))
+    graph = beehave.build_graph(flat)
+    return beehave.apply_ontology(
+        beehave.simplify_guards(graph) if simplify else graph, flat, LABELS
+    )
+
+
+def _arcs(tab: Any) -> list[str]:
+    """The words on the arcs of the page, sorted."""
+    return sorted(tab.locator(".link .guard").all_text_contents())
+
+
+def _phase_edge_words(graph: beehave.ActionGraph, labels: str) -> list[str]:
+    """What the text renderer writes for the guards of the phase view, sorted."""
+    words = []
+    for edge in beehave.phase_view(graph).edges:
+        text = (
+            edge.guard.format(lambda lit: lit.operator_label or str(lit))
+            if labels == "operator"
+            else str(edge.guard)
+        )
+        if not edge.exact:
+            text = f"{text} and …" if text else "…"
+        if text:
+            words.append(text)
+    return sorted(words)
 
 
 def _events(*steps: str) -> str:
@@ -270,3 +343,126 @@ def test_hostile_strings_are_drawn_as_text(browser: Any, tmp_path: Path) -> None
     assert tab.locator("script").count() == 2
     assert HOSTILE in tab.text_content("#bh-now")
     tab.close()
+
+
+# ------------------------------------------- guards with alternatives ---
+
+# B runs when the door is open, or E holds without GPS.
+EITHER = "<Sequence><A/><Fallback><C/><Sequence><E/><Inverter><G/></Inverter></Sequence></Fallback><B/></Sequence>"  # noqa: E501
+# After A, if E: C picks B or D, both in the phase Work.
+TWO_WAYS = "<Sequence><A/><E/><Fallback><Sequence><C/><B/></Sequence><D/></Fallback></Sequence>"
+
+
+@pytest.mark.parametrize("simplify", [True, False], ids=["simplified", "raw"])
+def test_a_guard_with_alternatives_is_written_like_the_text_output(
+    show: Callable[[beehave.ActionGraph], Any], simplify: bool
+) -> None:
+    graph = _graph(EITHER, simplify=simplify)
+    assert "Prepare --[success and (door open or (E and no GPS))]--> Work" in beehave.to_text(
+        graph, view="phases", labels="operator"
+    )
+    tab = show(graph)
+
+    # Operator labels inside the alternatives; a term without one keeps its name.
+    assert _arcs(tab) == _phase_edge_words(graph, "operator")
+    assert "door open or (E and no GPS)" in _arcs(tab)
+    assert "not door open and (not E or GPS OK)" not in _arcs(tab)
+
+    tab.click("#bh-labels")
+
+    assert _arcs(tab) == _phase_edge_words(graph, "node")
+    assert "C or (E and not G)" in _arcs(tab)
+    assert "(not C and not E) or (not C and G)" in _arcs(tab)
+
+
+def test_what_comes_next_says_the_whole_formula(
+    show: Callable[[beehave.ActionGraph], Any],
+) -> None:
+    tab = show(_graph(EITHER))
+
+    tab.evaluate("window.beehaveViewer.setStatus({action: 'a1', status: 'running'})")
+    now = tab.text_content("#bh-now")
+
+    assert "on success, if door open or (E and no GPS) → Working · Work" in now
+    assert "on success, if (not door open and not E) or (not door open and GPS OK) → FAILURE" in now
+    assert "on failure → FAILURE" in now
+
+
+def test_a_half_open_view_of_merged_edges_shows_each_guard_as_it_is(
+    show: Callable[[beehave.ActionGraph], Any],
+) -> None:
+    graph = _graph(TWO_WAYS)
+    tab = show(graph)
+    tab.evaluate("window.beehaveViewer.setLabels('node')")
+
+    # Closed: the document's phase edge. The mission goes on to Work when E holds.
+    assert "E" in _arcs(tab)
+    assert tab.locator(".link").count() == len(beehave.phase_view(graph).edges)
+
+    # Work open: one arc per transition, each with its own guard.
+    tab.click('.row[data-id="p2"]')
+    assert [words for words in _arcs(tab) if words.startswith("E")] == ["E and C", "E and not C"]
+
+    # Prepare open, Work closed: two transitions on one arc. The page does not
+    # simplify; it shows the term both have and says there is more.
+    tab.evaluate("window.beehaveViewer.expandAll(false)")
+    tab.click('.row[data-id="p1"]')
+    assert "E and …" in _arcs(tab)
+    assert "E" not in _arcs(tab)
+
+    tab.click('.row[data-id="a1"]')
+    now = tab.text_content("#bh-now")
+    assert "on success, if E and C → B · Work" in now
+    assert "on success, if E and not C → D · Work" in now
+
+
+def test_a_half_open_view_of_raw_edges_claims_nothing_they_do_not_share(
+    show: Callable[[beehave.ActionGraph], Any],
+) -> None:
+    graph = _graph(EITHER, simplify=False)
+    tab = show(graph)
+    tab.evaluate("window.beehaveViewer.setLabels('node')")
+    assert "C or (E and not G)" in _arcs(tab)
+
+    # Prepare open: the two ways into Work (C; not C and E and not G) share no term.
+    tab.click('.row[data-id="p1"]')
+
+    # To Work it says only that there is more; the two ways to FAILURE share `not C`.
+    assert [words for words in _arcs(tab) if "…" in words] == ["not C and …", "…"]
+
+
+@pytest.mark.parametrize("simplify", [True, False], ids=["simplified", "raw"])
+def test_a_tree_whose_edges_are_merged_is_drawn_from_either_document(
+    show: Callable[[beehave.ActionGraph], Any], simplify: bool
+) -> None:
+    path = FIXTURES / "public/v4/auto-apms/auto_apms_mission/config/orchestrator_base.xml"
+    graph = beehave.analyze(path, simplify=simplify).graph
+    first = {"BringUpError", "ResetEvent", "EmergencyEvent"}
+    graph = replace(
+        graph,
+        vertices=tuple(
+            replace(
+                v, operator=beehave.Operator(phase="Startup" if v.label in first else "Handling")
+            )
+            if v.type is not None
+            else v
+            for v in graph.vertices
+        ),
+    )
+    assert len(graph.edges) == (34 if simplify else 101)
+    view = beehave.phase_view(graph)
+    tab = show(graph)
+
+    assert tab.locator(".link").count() == len(view.edges)
+    # Arcs that read the same say which actions they leave from; the guard follows.
+    guards = sorted(re.sub(r"^after [^:]*: ", "", words) for words in _arcs(tab))
+    assert guards == _phase_edge_words(graph, "operator")
+    assert "!(is_emergency == true) and prev_event_id != event_id" in guards
+    assert "after BringUpError or ResetEvent or EmergencyEvent: …" in _arcs(tab)
+
+    tab.evaluate("window.beehaveViewer.expandAll(true)")
+
+    # One arc per pair of boxes and outcome, however many ways the document lists.
+    assert tab.locator(".link").count() == 34
+    tab.evaluate("window.beehaveViewer.setStatus({action: 'a1', status: 'running'})")
+    assert "on failure → FAILURE" in tab.text_content("#bh-now")
