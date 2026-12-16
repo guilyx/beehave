@@ -17,6 +17,7 @@ from importlib.metadata import PackageNotFoundError, version
 
 from beehave.api import Analysis, analyze, analyze_py_trees
 from beehave.config import Bookkeeping, Config, load_config
+from beehave.diagnostics import Severity
 from beehave.diff import GraphDiff, diff_graphs
 from beehave.errors import (
     BeehaveError,
@@ -68,6 +69,7 @@ __all__ = [
     "ParseError",
     "Rule",
     "RuntimeNode",
+    "Severity",
     "Stats",
     "TreeSelectionError",
     "UnsupportedFormatError",

@@ -82,7 +82,8 @@ def control(semantics: Semantics, *children: Node) -> Node:
 def test_the_public_api_exports_the_gap_report() -> None:
     assert beehave.find_gaps is find_gaps
     assert beehave.RULES is RULES
-    assert {"Finding", "GapReport", "Rule"} <= set(beehave.__all__)
+    assert beehave.Severity is Severity
+    assert {"Finding", "GapReport", "Rule", "Severity"} <= set(beehave.__all__)
 
 
 # -------------------------------------------------------- masked-failure ---
