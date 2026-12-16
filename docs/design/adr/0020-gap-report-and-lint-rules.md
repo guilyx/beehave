@@ -94,6 +94,16 @@ and the report says so in a note: `unhandled-failure` does not judge actions
 under a custom node of unknown behaviour, which may well handle failures
 (Nav2's `RecoveryNode` does).
 
+**A finding names nodes the way the tree does.** Operator labels
+([ADR 0017](0017-operator-labels-from-an-ontology.md)) are an annotation on
+the graph, and the report treats them as one: the rules do not read them, a
+message and a finding's path never use them, and an ontology changes no
+finding. `--labels operator` shows them on the witness edges of the text and
+Markdown reports, so that they read like `beehave graph --labels operator`;
+the JSON report has both names for every action and guard term. The
+ontology's `kind` stays a free tag: `kind: safety` does not tag a safety
+action.
+
 **Each rule was tuned on the examples and on 61 public trees**, and cut when
 its findings were ones a tree author would call wrong:
 

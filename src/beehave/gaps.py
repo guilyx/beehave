@@ -38,7 +38,7 @@ from beehave.graph import FAILURE, START, SUCCESS, Outcome, VertexKind
 from beehave.hashing import graph_hash
 from beehave.ids import node_refs
 from beehave.model import NodeKind, Semantics
-from beehave.render._common import display_names, edge_label
+from beehave.render._common import Labels, display_names, edge_label
 from beehave.rules import (
     DEAD_BRANCH,
     FALL_THROUGH,
@@ -155,7 +155,11 @@ class GapReport:
         return sum(1 for f in self.findings if _RANK[f.severity] >= _RANK[at_least])
 
     def to_dict(self) -> dict[str, Any]:
-        """Return the report as JSON data (schema ``beehave.gap-report``, version 1)."""
+        """Return the report as JSON data (schema ``beehave.gap-report``, version 1).
+
+        The witness edges always carry both the tree's names and the operator
+        labels of the project's ontology (``operator_label``, ``None`` without one).
+        """
         graph = self.graph
         return {
             "schema": SCHEMA,
@@ -202,9 +206,16 @@ class GapReport:
         """Render the report as a JSON document."""
         return json.dumps(self.to_dict(), indent=2, ensure_ascii=False) + "\n"
 
-    def to_text(self) -> str:
-        """Render the report as plain text: one finding, then its node and edges."""
-        names = display_names(self.graph)
+    def to_text(self, labels: Labels | str = Labels.NODE) -> str:
+        """Render the report as plain text: one finding, then its node and edges.
+
+        Args:
+            labels: ``"node"`` writes the witness edges with the names the tree
+                uses; ``"operator"`` with the labels of the project's ontology,
+                where it has one. The message and the ``node:`` line of a
+                finding always give the node's own name and stable path.
+        """
+        names = display_names(self.graph, labels)
         lines: list[str] = []
         for f in self.findings:
             where = f"{f.location}: " if f.location else ""
@@ -213,15 +224,19 @@ class GapReport:
             if f.path:
                 lines.append(f"    node: {f.path}")
             for edge in f.edges:
-                lines.append(f"    edge: {_arrow(edge, names)}{self._origin(edge, f)}")
+                lines.append(f"    edge: {_arrow(edge, names, labels)}{self._origin(edge, f)}")
             if f.approximate:
                 lines.append(f"    approximated: {', '.join(f.approximated_by)}")
         lines += [f"note: {note}" for note in self.notes]
         return "\n".join([*lines, self._summary()]) + "\n"
 
-    def to_markdown(self) -> str:
-        """Render the report as Markdown, for a pull-request comment."""
-        names = display_names(self.graph)
+    def to_markdown(self, labels: Labels | str = Labels.NODE) -> str:
+        """Render the report as Markdown, for a pull-request comment.
+
+        Args:
+            labels: Which names the witness edges show, as for :meth:`to_text`.
+        """
+        names = display_names(self.graph, labels)
         out = [f"### Gap report: `{self.graph.tree}`\n\n", self._summary().capitalize() + ".\n"]
         for f in self.findings:
             level = f.severity.value + (", under approximation" if f.approximate else "")
@@ -230,7 +245,9 @@ class GapReport:
             if f.path:
                 where = f" ({f.location})" if f.location else ""
                 out.append(f"    - node `{f.path}`{where}\n")
-            out += [f"    - edge `{_arrow(e, names)}`{self._origin(e, f)}\n" for e in f.edges]
+            out += [
+                f"    - edge `{_arrow(e, names, labels)}`{self._origin(e, f)}\n" for e in f.edges
+            ]
             if f.approximate:
                 nodes = ", ".join(f"`{p}`" for p in f.approximated_by)
                 out.append(f"    - approximated: {nodes}\n")
@@ -268,6 +285,7 @@ class GapReport:
                         "key": lit.condition.key,
                         "epoch": lit.condition.epoch,
                         "holds": lit.positive,
+                        "operator_label": lit.operator_label,
                     }
                     for lit in alternative
                 ]
@@ -282,6 +300,7 @@ class GapReport:
         if vertex.kind is VertexKind.ACTION:
             data["path"] = vertex.node.path if vertex.node else None
             data["location"] = _location(vertex.location)
+            data["operator_label"] = vertex.operator.label if vertex.operator else None
         return data
 
 
@@ -444,10 +463,11 @@ class _Analysis:
     def witness(self, edge: Edge) -> list[Edge]:
         """An edge of the walk, as the graph of the report has it.
 
-        That is the edge itself, or the one edge its step was merged into.
+        That is the edge itself, or the one edge its step was merged into. The
+        graph's own edge is the one returned: it carries the operator labels.
         """
         shown = self.shown[_step(edge)]
-        return [edge] if edge in shown else shown
+        return [same for same in shown if same == edge] or shown
 
     def report(
         self,
@@ -914,8 +934,8 @@ def _where(vertex: Vertex) -> _Where:
     return _path(vertex), vertex.location
 
 
-def _arrow(edge: Edge, names: dict[str, str]) -> str:
-    label = edge_label(edge)
+def _arrow(edge: Edge, names: dict[str, str], labels: Labels | str = Labels.NODE) -> str:
+    label = edge_label(edge, labels)
     arrow = f"--[{label}]-->" if label else "-->"
     return f"{names[edge.source]} {arrow} {names[edge.target]}"
 

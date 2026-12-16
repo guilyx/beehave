@@ -299,8 +299,14 @@ pull-request comment. `-f json` writes a document (schema
 hashes, and the rule registry: every rule's ID, name, default and effective
 severity, short and long description and help link. The guard of a witness
 edge is written like in the [graph's JSON](output-formats.md#json): a list of
-alternatives, each a list of terms with `condition`, `key`, `epoch` and
-`holds`. `guards` says whether the witness edges are `simplified` or `raw`.
+alternatives, each a list of terms with `condition`, `key`, `epoch`,
+`holds` and `operator_label`. `guards` says whether the witness edges are
+`simplified` or `raw`.
+
+There is no published JSON Schema for this document yet: `beehave schema`
+describes the graph's document only
+([The JSON Schema](operator-view.md#the-json-schema)). Read it the same way:
+check `schema` and `version`, and ignore the fields you do not know.
 
 `--exit-code` exits with 3 when a finding is at least as severe as
 `--fail-on` (`warning` by default), so `info` findings never fail a build
@@ -313,7 +319,37 @@ $ beehave lint trees/mission.xml -f markdown -o gaps.md --exit-code
 ```
 
 `-t`, `--py-trees`, `--kwargs`, `-c`, `--package`, `--raw-guards` and `-q`
-work like in `beehave graph`. From Python:
+work like in `beehave graph`.
+
+### Operator labels
+
+A finding is written for whoever maintains the tree, so it always names its
+node the way the tree does and gives its stable path. A project with an
+[ontology](configuration.md#operator-labels) gets exactly the same findings
+as one without. `--labels operator` only changes how the witness edges read,
+to match what `beehave graph --labels operator` prints:
+
+```console
+$ beehave lint examples/aerial/drone_mission.xml -c examples/beehave.yaml --labels operator -q
+examples/aerial/drone_mission.xml:14: warning (under approximation): when LandNow fails, Arm runs next, although it otherwise starts only when not IsBatteryCritical [fall-through BH204]
+    node: mission_with_failsafe/failsafe/LandNow
+    edge: Emergency landing --[failure]--> Arming the motors
+    edge: START --[battery not critical]--> Arming the motors
+    approximated: mission_with_failsafe, mission_with_failsafe/failsafe
+...
+```
+
+It works with `-f markdown` too. The JSON report always has both: each action
+of a witness edge has its `label`, its `path` and its `operator_label`, and
+each guard term its `condition` and its `operator_label` (`null` where the
+ontology has no entry).
+
+An ontology entry and a safety tag are independent. An action can have both;
+the ontology's `kind` is a free tag for operators, so `kind: safety` does not
+make an action a safety action: only
+[`safety.actions`](configuration.md#lint-rules-and-safety-actions) does.
+
+### From Python
 
 ```python
 import beehave
@@ -326,6 +362,7 @@ for finding in report.findings:
     print(finding.rule.id, finding.severity.value, finding.path, finding.message)
     print(finding.location, finding.approximate, len(finding.edges))
 print(report.count(beehave.Severity.WARNING))  # findings that are warnings or errors
+print(report.to_text(labels="operator"))  # witness edges in the operator's words
 ```
 
 `beehave.RULES` is the registry: every rule by ID.

@@ -8,8 +8,8 @@ beehave stats --py-trees SPEC [--kwargs JSON] [--json] [-c CONFIG] [-q]
 beehave ids FILE... [-t TREE] [--scheme SCHEME] [--json] [-c CONFIG] [-q]
 beehave ids --py-trees SPEC [--kwargs JSON] [--scheme SCHEME] [--json] [-c CONFIG] [-q]
 beehave diff OLD NEW [-t TREE] [-f FORMAT] [-o OUTPUT] [--exit-code] [-c CONFIG] [--package NAME=DIR] [-q]
-beehave lint FILE... [-t TREE] [-f FORMAT] [-o OUTPUT] [--exit-code] [--fail-on LEVEL] [--raw-guards] [-c CONFIG] [--package NAME=DIR] [-q]
-beehave lint --py-trees SPEC [--kwargs JSON] [-f FORMAT] [-o OUTPUT] [--exit-code] [--fail-on LEVEL] [--raw-guards] [-c CONFIG] [-q]
+beehave lint FILE... [-t TREE] [-f FORMAT] [-o OUTPUT] [--labels LABELS] [--exit-code] [--fail-on LEVEL] [--raw-guards] [-c CONFIG] [--package NAME=DIR] [-q]
+beehave lint --py-trees SPEC [--kwargs JSON] [-f FORMAT] [-o OUTPUT] [--labels LABELS] [--exit-code] [--fail-on LEVEL] [--raw-guards] [-c CONFIG] [-q]
 beehave replay FILE... --trace TRACE [-t TREE] [-f FORMAT] [--labels LABELS] [--no-next] [--raw-guards] [--sync-period SECONDS] [--timestamps] [--exit-code] [-o OUTPUT] [-c CONFIG] [-q]
 beehave replay --py-trees SPEC --trace TRACE [...]
 beehave trees FILE... [-c CONFIG]
@@ -98,6 +98,7 @@ run, a failed action that falls through to another branch. See
 | --- | --- |
 | `-f`, `--format FORMAT` | `text` (default), `markdown` or `json`. |
 | `-o`, `--output FILE` | Write to a file instead of stdout. |
+| `--labels LABELS` | `node` (default) or `operator`: which names the witness edges show, as for `beehave graph`. A finding always gives its node's own name and stable path, and JSON always has both ([Operator labels](lint.md#operator-labels)). |
 | `--exit-code` | Exit with 3 when a finding is at least as severe as `--fail-on`. |
 | `--fail-on LEVEL` | `info`, `warning` (default) or `error`. |
 | `--raw-guards` | Show the witness edges as the walk finds them, one per way through the tree. The findings are the same ([Guards and witness edges](lint.md#guards-and-witness-edges)). |

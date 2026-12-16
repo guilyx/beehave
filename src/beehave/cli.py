@@ -247,6 +247,14 @@ def _lint_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) 
     )
     lint.add_argument("-o", "--output", type=Path, help="write to a file instead of stdout")
     lint.add_argument(
+        "--labels",
+        choices=[labels.value for labels in Labels],
+        default=Labels.NODE.value,
+        help="node: the witness edges with the names the tree uses (default); operator: "
+        "with the labels of the ontology. A finding always names its node and its path. "
+        "JSON always has both",
+    )
+    lint.add_argument(
         "--exit-code",
         action="store_true",
         help="exit with 3 when a finding is at least as severe as --fail-on",
@@ -508,8 +516,12 @@ def _lint(args: argparse.Namespace) -> int:
     result = _analysis(args, config)
     _warn(result.graph.diagnostics, quiet=args.quiet)
     report = find_gaps(result.graph, result.tree, config=config)
-    renderers = {"text": report.to_text, "markdown": report.to_markdown, "json": report.to_json}
-    _write(renderers[args.format](), args.output)
+    if args.format == "json":
+        output = report.to_json()
+    else:
+        render = report.to_markdown if args.format == "markdown" else report.to_text
+        output = render(args.labels)
+    _write(output, args.output)
     return 3 if args.exit_code and report.count(Severity(args.fail_on)) else 0
 
 

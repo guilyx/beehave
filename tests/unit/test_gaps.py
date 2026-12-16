@@ -10,7 +10,7 @@ import pytest
 
 import beehave
 from beehave.cli import main
-from beehave.config import Bookkeeping, Config
+from beehave.config import Bookkeeping, Config, config_from_dict
 from beehave.diagnostics import Diagnostic, Severity
 from beehave.flatten import FlatTree, flatten
 from beehave.gaps import Finding, GapReport, find_gaps
@@ -1097,6 +1097,7 @@ def test_json_carries_the_rules_and_the_findings() -> None:
                     "label": "LandNow",
                     "path": "Fallback/Sequence/LandNow",
                     "location": {"file": None, "line": 1},
+                    "operator_label": None,
                 },
                 "outcome": "failure",
                 "guard": [],
@@ -1105,17 +1106,29 @@ def test_json_carries_the_rules_and_the_findings() -> None:
                     "label": "Arm",
                     "path": "Fallback/Sequence#2/Arm",
                     "location": {"file": None, "line": 1},
+                    "operator_label": None,
                 },
             },
             {
                 "from": {"id": "start", "label": "START"},
                 "outcome": None,
-                "guard": [[{"condition": "IsLow", "key": "IsLow()", "epoch": 0, "holds": False}]],
+                "guard": [
+                    [
+                        {
+                            "condition": "IsLow",
+                            "key": "IsLow()",
+                            "epoch": 0,
+                            "holds": False,
+                            "operator_label": None,
+                        }
+                    ]
+                ],
                 "to": {
                     "id": "a2",
                     "label": "Arm",
                     "path": "Fallback/Sequence#2/Arm",
                     "location": {"file": None, "line": 1},
+                    "operator_label": None,
                 },
             },
         ],
@@ -1157,7 +1170,117 @@ def test_findings_without_a_tree_node_still_render() -> None:
         "label": "Stop",
         "path": None,
         "location": None,
+        "operator_label": None,
     }
+
+
+# ------------------------------------------------- with the other sections ---
+
+LABELLED = {
+    "conditions": ["IsLow"],
+    "safety": {"actions": ["LandNow"]},
+    "ontology": {
+        "actions": {"LandNow": {"label": "Emergency landing", "kind": "safety"}, "Arm": "Arming"},
+        "conditions": {"IsLow": {"label": "battery low", "negated": "battery OK"}},
+    },
+}
+
+
+def labelled(simplify: bool = True, **sections: object) -> tuple[beehave.Analysis, Config]:
+    """The failsafe tree, analysed with an ontology and a safety tag for the same action."""
+    config = config_from_dict({**LABELLED, **sections})
+    tree = f'<BehaviorTree ID="Main">{FAILSAFE}</BehaviorTree>'
+    document = parse_string(f'<root main_tree_to_execute="Main">{tree}</root>', config=config)
+    flat = flatten(document)
+    graph = build_graph(flat)
+    graph = simplify_guards(graph) if simplify else graph
+    graph = beehave.apply_ontology(graph, flat, config.ontology)
+    return beehave.Analysis(document, flat, graph, config.ontology), config
+
+
+@pytest.mark.parametrize("simplify", [True, False], ids=["simplified", "raw"])
+def test_an_ontology_changes_no_finding(simplify: bool) -> None:
+    result, config = labelled(simplify)
+    plain = config_from_dict({key: LABELLED[key] for key in ("conditions", "safety")})
+
+    with_labels = find_gaps(result.graph, result.tree, config=config)
+    without = lint(FAILSAFE, config=plain)
+
+    assert any(v.operator for v in result.graph.actions)
+    assert [summary(f) for f in with_labels.findings] == [summary(f) for f in without.findings]
+    assert with_labels.to_text() == without.to_text()
+    assert with_labels.to_markdown() == without.to_markdown()
+
+
+def test_a_safety_tag_and_an_ontology_entry_for_one_action_work_together() -> None:
+    result, config = labelled()
+
+    report = find_gaps(result.graph, result.tree, config=config)
+
+    (vertex,) = (v for v in result.graph.actions if v.type == "LandNow")
+    assert vertex.operator is not None
+    assert vertex.operator.label == "Emergency landing"
+    assert found(report, "safety-fall-through") == [
+        "when safety action LandNow fails, Arm runs next: the tree carries on with the nominal path"
+    ]
+
+
+def test_the_ontology_kind_does_not_tag_a_safety_action() -> None:
+    # `kind` is a free tag for operators: only `safety.actions` changes what lint reports.
+    result, config = labelled(safety=None)
+
+    report = find_gaps(result.graph, result.tree, config=config)
+
+    assert found(report, "safety-fall-through") == []
+    assert len(found(report, "fall-through")) == 1
+
+
+@pytest.mark.parametrize("simplify", [True, False], ids=["simplified", "raw"])
+def test_operator_labels_are_shown_on_the_witness_edges_only(simplify: bool) -> None:
+    result, config = labelled(simplify)
+
+    report = find_gaps(result.graph, result.tree, config=config)
+
+    (finding,) = (f for f in report.findings if f.rule.name == "safety-fall-through")
+    assert report.to_text("operator").startswith(
+        "<string>:1: error: when safety action LandNow fails, Arm runs next: the tree "
+        "carries on with the nominal path [safety-fall-through BH205]\n"
+        "    node: Fallback/Sequence/LandNow\n"
+        "    edge: Emergency landing --[failure]--> Arming\n"
+        "    edge: START --[battery OK]--> Arming\n"
+    )
+    assert (
+        "    - node `Fallback/Sequence/LandNow` (<string>:1)\n"
+        "    - edge `Emergency landing --[failure]--> Arming`\n"
+        "    - edge `START --[battery OK]--> Arming`\n"
+    ) in report.to_markdown(beehave.Labels.OPERATOR)
+    assert "Emergency landing" not in report.to_text() + report.to_markdown()
+    # The witness edges are the graph's own, so they carry its labels.
+    assert all(any(edge is own for own in result.graph.edges) for edge in finding.edges)
+
+
+def test_json_has_the_node_names_and_the_operator_labels() -> None:
+    result, config = labelled()
+
+    data = find_gaps(result.graph, result.tree, config=config).to_dict()
+
+    (finding,) = (f for f in data["findings"] if f["name"] == "safety-fall-through")
+    assert "LandNow" in finding["message"]
+    assert finding["path"] == "Fallback/Sequence/LandNow"
+    failure, entry = finding["edges"]
+    assert (failure["from"]["label"], failure["from"]["operator_label"]) == (
+        "LandNow",
+        "Emergency landing",
+    )
+    assert failure["from"]["path"] == "Fallback/Sequence/LandNow"
+    assert (failure["to"]["label"], failure["to"]["operator_label"]) == ("Arm", "Arming")
+    assert "operator_label" not in entry["from"]  # START
+    (term,) = entry["guard"][0]
+    assert (term["condition"], term["holds"], term["operator_label"]) == (
+        "IsLow",
+        False,
+        "battery OK",
+    )
 
 
 def test_an_approximated_node_is_found_by_the_path_of_its_diagnostic() -> None:
@@ -1272,6 +1395,35 @@ def test_cli_lint_uses_the_config(tmp_path: Path, capsys: pytest.CaptureFixture[
     assert "error (under approximation): when safety action LandNow fails, Arm runs next" in out
     assert "[safety-fall-through BH205]" in out
     assert out.endswith("1 finding: 1 error\n")
+
+
+def test_cli_lint_shows_operator_labels_on_request(capsys: pytest.CaptureFixture[str]) -> None:
+    config = str(EXAMPLES / "beehave.yaml")
+
+    assert main(["lint", DRONE, "-q", "-c", config]) == 0
+    plain = capsys.readouterr().out
+    assert main(["lint", DRONE, "-q"]) == 0
+    assert capsys.readouterr().out == plain  # an ontology alone changes nothing
+    assert main(["lint", DRONE, "-q", "-c", config, "--labels", "operator"]) == 0
+    out = capsys.readouterr().out
+
+    # The finding keeps the node's name and path; the witness edges read as the operator's.
+    assert (
+        "warning (under approximation): when LandNow fails, Arm runs next, although it "
+        "otherwise starts only when not IsBatteryCritical [fall-through BH204]\n"
+        "    node: mission_with_failsafe/failsafe/LandNow\n"
+        "    edge: Emergency landing --[failure]--> Arming the motors\n"
+        "    edge: START --[battery not critical]--> Arming the motors\n"
+    ) in out
+    assert [line for line in out.splitlines() if "edge:" not in line] == [
+        line for line in plain.splitlines() if "edge:" not in line
+    ]
+    assert main(["lint", DRONE, "-q", "-c", config, "--labels", "operator", "-f", "markdown"]) == 0
+    assert "edge `Emergency landing --[failure]--> Arming the motors`" in capsys.readouterr().out
+    assert main(["lint", DRONE, "-q", "-c", config, "--labels", "operator", "-f", "json"]) == 0
+    with_flag = capsys.readouterr().out
+    assert main(["lint", DRONE, "-q", "-c", config, "-f", "json"]) == 0
+    assert capsys.readouterr().out == with_flag  # JSON always has both
 
 
 def test_cli_lint_reads_py_trees(capsys: pytest.CaptureFixture[str]) -> None:

@@ -27,6 +27,11 @@ listed here under **Changed** or **Removed**.
   simplified guards and with `--raw-guards`; the witness edges are the ones
   `beehave graph` prints with the same flags
   ([ADR 0020](docs/design/adr/0020-gap-report-and-lint-rules.md)).
+- `beehave lint --labels operator` (and `GapReport.to_text(labels=...)`,
+  `to_markdown(labels=...)`) writes the witness edges with the operator
+  labels of the ontology. A finding always names its node the way the tree
+  does and gives its stable path, an ontology changes no finding, and the
+  JSON report has both names (`operator_label`).
 - Safety actions: `safety: actions:` in `beehave.yaml` tags the actions the
   robot relies on to stay safe. For them, a failure followed by the nominal
   path or by `SUCCESS` is an error (`safety-fall-through`), and one with

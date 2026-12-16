@@ -219,6 +219,7 @@ for finding in report.findings:
     finding.approximate, finding.approximated_by  # under approximation?
 report.count(beehave.Severity.WARNING)  # findings at least this severe
 report.to_text(), report.to_markdown(), report.to_json()
+report.to_text(labels="operator")  # witness edges in the operator's words
 ```
 
 `Config.lint` maps a rule ID to a `beehave.Severity`, or to `None` to turn
