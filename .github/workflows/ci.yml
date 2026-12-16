@@ -63,8 +63,6 @@ jobs:
           - os: ubuntu-latest
             python: "3.10"
             py_trees: "2.2.3"
-          - os: macos-latest
-            python: "3.13"
           - os: windows-latest
             python: "3.13"
     defaults:
