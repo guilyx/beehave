@@ -186,7 +186,7 @@ uv run mypy                    # strict type checking of src/ and tests/
 uv run pytest --cov            # tests, with the 95% coverage floor
 ```
 
-CI also runs the tests on Python 3.10 to 3.14 and on macOS and Windows, and
+CI also runs the tests on Python 3.10 to 3.14 and on Windows, and
 checks that the built wheel installs and runs. All of this is summarised by
 one required check, `ci-ok`.
 
