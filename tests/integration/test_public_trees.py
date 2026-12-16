@@ -19,6 +19,7 @@ from syrupy.extensions.single_file import SingleFileSnapshotExtension, WriteMode
 import beehave
 from beehave.errors import BeehaveError
 from tests.conftest import FIXTURES
+from tests.guards import assert_same_guards
 
 if TYPE_CHECKING:
     from syrupy.assertion import SnapshotAssertion
@@ -192,6 +193,14 @@ def _in_public_dir(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize(("name", "relative"), V3_TREES, ids=[n for n, _ in V3_TREES])
+def test_v3_simplified_guards_say_what_the_raw_ones_say(name: str, relative: str) -> None:
+    result = _analyze(relative)
+
+    assert result.graph.simplified
+    assert_same_guards(beehave.build_graph(result.tree), result.graph)
+
+
+@pytest.mark.parametrize(("name", "relative"), V3_TREES, ids=[n for n, _ in V3_TREES])
 def test_v3_tree_graph(name: str, relative: str, snapshot: SnapshotAssertion) -> None:
     result = _analyze(relative)
 
@@ -233,6 +242,16 @@ def test_v4_tree_graph(
     diagnostics = "".join(f"{d}\n" for d in result.graph.diagnostics)
     report = f"{beehave.to_text(result.graph)}\n{result.stats.to_text()}\n{diagnostics}"
     assert report == snapshot(extension_class=_TextSnapshot)
+
+
+@pytest.mark.parametrize(("name", "files", "tree"), V4_TREES, ids=[n for n, _, _ in V4_TREES])
+def test_v4_simplified_guards_say_what_the_raw_ones_say(
+    name: str, files: tuple[str, ...], tree: str | None
+) -> None:
+    result = beehave.analyze(*files, tree=tree)
+
+    assert result.graph.simplified
+    assert_same_guards(beehave.build_graph(result.tree), result.graph)
 
 
 @pytest.mark.parametrize(("name", "files", "tree"), V4_TREES, ids=[n for n, _, _ in V4_TREES])
