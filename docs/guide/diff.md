@@ -57,7 +57,7 @@ transitions: 6 of 10 kept, 12 now; precision 0.50, recall 0.60, F1 0.55
 | `~ action` | An action in both whose label, type, ports, notes or subtrees changed. |
 | `> action … moved to …` | An action whose path changed and nothing else. A move alone is not a change. |
 | `+ A --[…]--> B`, `- …` | A transition only one graph has. |
-| `~ A --> B: guard - […]`, `guard + […]` | A step in both graphs whose guards changed. |
+| `~ A --> B: guard - […]`, `guard + […]` | A step in both graphs whose guards changed. A guard with several alternatives (`A or B`) is compared one alternative at a time: each line is one alternative that went or came. |
 | `! X became reachable`, `became unreachable` | An action or an end that one graph reaches from `START` and the other does not. |
 | `transitions:` | The transition score, below. |
 
@@ -70,6 +70,11 @@ action is gone and one is new with exactly the same content (label, type,
 ports, notes and subtrees), the diff reports a move and names the action by
 its new path everywhere else; when several could pair up, it reports them as
 removed and added. Guard terms are matched by their condition key.
+
+Both graphs have [simplified guards](guards.md) unless you pass
+`--raw-guards`, which compares one edge per way through each tree. When a
+step is in both graphs and one only gains an alternative, the new
+alternative shows as a transition added (`+ A --[…]--> B`).
 
 ## The transition score
 

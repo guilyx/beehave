@@ -19,6 +19,7 @@ nav:
       - Examples: guide/examples.md
       - Formats: guide/formats.md
       - Subtrees and includes: guide/subtrees.md
+      - Guards: guide/guards.md
       - Node ids and paths: guide/node-ids.md
       - Comparing two trees: guide/diff.md
       - Command line: guide/cli.md
