@@ -1,0 +1,4 @@
+info: 2 of 2 actions end the tree when they fail, with nothing else tried: CheckBattery and CheckTemperature [unhandled-failure BH201]
+    edge: CheckBattery --[failure]--> FAILURE  (SequenceWithMemory/CheckBattery, v4/btcpp/examples/test_files/Check.xml:5)
+    edge: CheckTemperature --[failure]--> FAILURE  (SequenceWithMemory/CheckTemperature, v4/btcpp/examples/test_files/Check.xml:6)
+1 finding: 1 info

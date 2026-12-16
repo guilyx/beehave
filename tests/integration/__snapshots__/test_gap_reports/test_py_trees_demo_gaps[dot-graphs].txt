@@ -1,0 +1,7 @@
+warning (under approximation): Sequence(memory=True) "Blackbox 2" never runs: Sequence(memory=True) "BlackBox 1", before it in Selector(memory=False) "Demo Dot Graphs all", can never fail [dead-branch BH102]
+    node: Demo Dot Graphs all/Blackbox 2
+    approximated: Demo Dot Graphs all
+warning (under approximation): Running "Worker" never runs (nor the 2 after it): Running "Worker", before it in Sequence(memory=True) "BlackBox 1", can never succeed [dead-branch BH102]
+    node: Demo Dot Graphs all/BlackBox 1/Worker#2
+    approximated: Demo Dot Graphs all
+2 findings: 2 warnings

@@ -11,6 +11,7 @@ Examples::
     beehave trees mission.xml                 # list the trees in the files
     beehave ids mission.xml                   # runtime ids and paths of every node
     beehave diff old/mission.xml mission.xml  # what changed in the action graph
+    beehave lint mission.xml                  # gaps: unhandled failures, dead branches...
     beehave replay mission.xml --trace run.jsonl   # a recorded run, as actions
     beehave schema                            # the JSON Schema of `graph -f json`
     beehave graph --py-trees robot.trees:create_root   # a py_trees tree (runs that code)
@@ -29,8 +30,10 @@ from typing import TYPE_CHECKING
 from beehave import __version__
 from beehave.api import analyze, analyze_py_trees
 from beehave.config import Config, find_config, load_config
+from beehave.diagnostics import Severity
 from beehave.diff import diff_graphs
 from beehave.errors import BeehaveError
+from beehave.gaps import find_gaps
 from beehave.hashing import graph_hash, tree_hash
 from beehave.ids import IdScheme, runtime_ids
 from beehave.live import DEFAULT_SYNC_PERIOD, load_trace, parse_trace, replay
@@ -54,8 +57,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run the command line and return the exit code.
 
     Exit codes: 0 on success, 1 when the input cannot be analysed, 2 on a usage error,
-    3 when ``beehave diff --exit-code`` finds a change or ``beehave replay --exit-code``
-    finds a step the graph does not explain.
+    3 when ``beehave diff --exit-code`` finds a change, ``beehave lint --exit-code`` a
+    finding, or ``beehave replay --exit-code`` a step the graph does not explain.
     """
     args = _parser().parse_args(argv)
     args.check(args)
@@ -155,6 +158,7 @@ def _parser() -> argparse.ArgumentParser:
     diff.set_defaults(run=_diff, parser=diff, check=_check_packages)
 
     _replay_parser(commands)
+    _lint_parser(commands)
 
     trees = commands.add_parser("trees", help="list the trees defined in the files")
     _inputs(trees)
@@ -225,6 +229,43 @@ def _replay_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]
     )
     _raw_guards(run)
     run.set_defaults(run=_replay)
+
+
+def _lint_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    lint = commands.add_parser(
+        "lint", help="report gaps: unhandled failures, dead branches, fall-throughs"
+    )
+    _common(lint)
+    _raw_guards(lint)
+    lint.set_defaults(parser=lint)
+    lint.add_argument(
+        "-f",
+        "--format",
+        choices=["text", "markdown", "json"],
+        default="text",
+        help="output format (default: text)",
+    )
+    lint.add_argument("-o", "--output", type=Path, help="write to a file instead of stdout")
+    lint.add_argument(
+        "--labels",
+        choices=[labels.value for labels in Labels],
+        default=Labels.NODE.value,
+        help="node: the witness edges with the names the tree uses (default); operator: "
+        "with the labels of the ontology. A finding always names its node and its path. "
+        "JSON always has both",
+    )
+    lint.add_argument(
+        "--exit-code",
+        action="store_true",
+        help="exit with 3 when a finding is at least as severe as --fail-on",
+    )
+    lint.add_argument(
+        "--fail-on",
+        choices=[severity.value for severity in Severity],
+        default=Severity.WARNING.value,
+        help="the lowest severity --exit-code fails on (default: warning)",
+    )
+    lint.set_defaults(run=_lint)
 
 
 def _inputs(parser: argparse.ArgumentParser) -> None:
@@ -314,12 +355,13 @@ def _config(args: argparse.Namespace) -> Config:
     return replace(config, packages=packages)
 
 
-def _analysis(args: argparse.Namespace) -> Analysis:
+def _analysis(args: argparse.Namespace, config: Config | None = None) -> Analysis:
+    config = config or _config(args)
     simplify = not getattr(args, "raw_guards", False)
     if args.py_trees:
         tree = load_py_trees(args.py_trees, **(args.kwargs or {}))
-        return analyze_py_trees(tree, config=_config(args), simplify=simplify)
-    return analyze(*args.files, tree=args.tree, config=_config(args), simplify=simplify)
+        return analyze_py_trees(tree, config=config, simplify=simplify)
+    return analyze(*args.files, tree=args.tree, config=config, simplify=simplify)
 
 
 def _document(args: argparse.Namespace) -> Document:
@@ -467,6 +509,20 @@ def _replay(args: argparse.Namespace) -> int:
     else:
         sys.stdout.write(output)
     return 3 if args.exit_code and run.unexplained else 0
+
+
+def _lint(args: argparse.Namespace) -> int:
+    config = _config(args)
+    result = _analysis(args, config)
+    _warn(result.graph.diagnostics, quiet=args.quiet)
+    report = find_gaps(result.graph, result.tree, config=config)
+    if args.format == "json":
+        output = report.to_json()
+    else:
+        render = report.to_markdown if args.format == "markdown" else report.to_text
+        output = render(args.labels)
+    _write(output, args.output)
+    return 3 if args.exit_code and report.count(Severity(args.fail_on)) else 0
 
 
 def _trees(args: argparse.Namespace) -> int:

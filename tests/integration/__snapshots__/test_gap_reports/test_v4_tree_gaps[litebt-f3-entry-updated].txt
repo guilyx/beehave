@@ -1,0 +1,4 @@
+info: 2 of 2 actions end the tree when they fail, with nothing else tried: ActOnUpdate and ActAfterUpdate [unhandled-failure BH201]
+    edge: ActOnUpdate --[failure]--> FAILURE  (Sequence/SkipUnlessUpdated/ActOnUpdate, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/f3-entry-updated.xml:10)
+    edge: ActAfterUpdate --[failure]--> FAILURE  (Sequence/ActAfterUpdate, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/f3-entry-updated.xml:12)
+1 finding: 1 info

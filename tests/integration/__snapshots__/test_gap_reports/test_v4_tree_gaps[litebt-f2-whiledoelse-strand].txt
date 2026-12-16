@@ -1,0 +1,8 @@
+v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/f2-whiledoelse-strand.xml:15: warning (under approximation): when ActDo fails, ActRescue runs next, although it otherwise starts only when !(gate == true) [fall-through BH204]
+    node: Fallback/WhileDoElse/ActDo
+    edge: ActDo --[failure]--> ActRescue
+    edge: START --[!(gate == true)]--> ActRescue
+    approximated: Fallback/WhileDoElse
+info: 1 of 2 actions end the tree when they fail, with nothing else tried: ActRescue [unhandled-failure BH201]
+    edge: ActRescue --[failure]--> FAILURE  (Fallback/ActRescue, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/f2-whiledoelse-strand.xml:17)
+2 findings: 1 warning, 1 info

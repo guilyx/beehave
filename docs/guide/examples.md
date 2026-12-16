@@ -35,7 +35,8 @@ What to look for:
   before anything else.
 - **A gap:** `LandNow` fails over to `Arm`. If the emergency landing fails,
   the fallback moves on to the mission and the drone would start again. The
-  XML hides this; the graph shows it as one arrow.
+  XML hides this; the graph shows it as one arrow, and
+  [`beehave lint`](lint.md) reports it (`fall-through`).
 - When `IsBatteryOK` does not hold, the drone skips the survey and flies home.
 - The failsafe is reactive. Phase 1 walks it like a plain fallback and says
   so in a warning; preemption edges come in Phase 2.

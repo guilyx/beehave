@@ -1,0 +1,10 @@
+v4/auto-apms/auto_apms_examples/behavior/simple_skill_tree.xml:6: info: ForceSuccess hides the failure of HasParameter#1: the tree goes on as if it worked [masked-failure BH101]
+    node: Sequence/ForceSuccess
+    edge: HasParameter#1 --[failure]--> HasParameter#2  (Sequence/ForceSuccess/HasParameter, v4/auto-apms/auto_apms_examples/behavior/simple_skill_tree.xml:7)
+v4/auto-apms/auto_apms_examples/behavior/simple_skill_tree.xml:12: info: ForceSuccess hides the failure of HasParameter#2: the tree goes on as if it worked [masked-failure BH101]
+    node: Sequence/ForceSuccess#2
+    edge: HasParameter#2 --[failure]--> SimpleSkillActionNode#1  (Sequence/ForceSuccess#2/HasParameter, v4/auto-apms/auto_apms_examples/behavior/simple_skill_tree.xml:13)
+info: 2 of 4 actions end the tree when they fail, with nothing else tried: SimpleSkillActionNode#1 and SimpleSkillActionNode#2 [unhandled-failure BH201]
+    edge: SimpleSkillActionNode#1 --[failure]--> FAILURE  (Sequence/SimpleSkillActionNode, v4/auto-apms/auto_apms_examples/behavior/simple_skill_tree.xml:18)
+    edge: SimpleSkillActionNode#2 --[failure]--> FAILURE  (Sequence/SimpleSkillActionNode#2, v4/auto-apms/auto_apms_examples/behavior/simple_skill_tree.xml:20)
+3 findings: 3 info

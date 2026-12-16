@@ -1,0 +1,17 @@
+v4/litebt/tools/btcpp-oracle/samples/tier-a-controls.xml:67: info: Inverter turns the failure of ActFailFast into a success; if ActFailFast only checks something, list it under 'conditions' in beehave.yaml [masked-failure BH101]
+    node: Sequence/Inverter#2
+    edge: ActFailFast --[failure]--> ActK  (Sequence/Inverter#2/ActFailFast, v4/litebt/tools/btcpp-oracle/samples/tier-a-controls.xml:68)
+info (under approximation): 11 of 16 actions end the tree when they fail, with nothing else tried: ActM1, ActM2, ActR, ActThen, ActElse, ActCase0 and 5 more [unhandled-failure BH201]
+    edge: ActM1 --[failure]--> FAILURE  (Sequence/SequenceWithMemory/ActM1, v4/litebt/tools/btcpp-oracle/samples/tier-a-controls.xml:20)
+    edge: ActM2 --[failure]--> FAILURE  (Sequence/SequenceWithMemory/ActM2, v4/litebt/tools/btcpp-oracle/samples/tier-a-controls.xml:21)
+    edge: ActR --[failure]--> FAILURE  (Sequence/ReactiveFallback/ActR, v4/litebt/tools/btcpp-oracle/samples/tier-a-controls.xml:39)
+    edge: ActThen --[failure]--> FAILURE  (Sequence/IfThenElse/ActThen, v4/litebt/tools/btcpp-oracle/samples/tier-a-controls.xml:45)
+    edge: ActElse --[failure]--> FAILURE  (Sequence/IfThenElse/ActElse, v4/litebt/tools/btcpp-oracle/samples/tier-a-controls.xml:46)
+    edge: ActCase0 --[failure]--> FAILURE  (Sequence/Switch2/ActCase0, v4/litebt/tools/btcpp-oracle/samples/tier-a-controls.xml:51)
+    edge: ActCase1 --[failure]--> FAILURE  (Sequence/Switch2/ActCase1, v4/litebt/tools/btcpp-oracle/samples/tier-a-controls.xml:52)
+    edge: ActDefault --[failure]--> FAILURE  (Sequence/Switch2/ActDefault, v4/litebt/tools/btcpp-oracle/samples/tier-a-controls.xml:53)
+    edge: ActDo --[failure]--> FAILURE  (Sequence/WhileDoElse/ActDo, v4/litebt/tools/btcpp-oracle/samples/tier-a-controls.xml:59)
+    edge: ActElseW --[failure]--> FAILURE  (Sequence/WhileDoElse/ActElseW, v4/litebt/tools/btcpp-oracle/samples/tier-a-controls.xml:60)
+    edge: ActSkipped --[failure]--> FAILURE  (Sequence/ActSkipped, v4/litebt/tools/btcpp-oracle/samples/tier-a-controls.xml:64)
+    approximated: Sequence/ReactiveFallback, Sequence/WhileDoElse
+2 findings: 2 info

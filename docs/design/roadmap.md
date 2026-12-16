@@ -142,7 +142,10 @@ Details: [Phase 1 specification](phase-1.md).
 - A model with cycles and named outcomes (FD5), which Nav2's `RecoveryNode`
   and state machines need.
 - Gap report: actions with no failure path, unreachable actions, loops with
-  no exit.
+  no exit. Done as [`beehave lint`](../guide/lint.md)
+  ([ADR 0020](adr/0020-gap-report-and-lint-rules.md),
+  [results](gap-report-results.md)), except loops with no exit, which wait
+  for loop edges.
 - Run on many real trees and record the metrics: the corpus study (QM6) for
   breadth, and conformance on real Nav2 logs (RT6) as the regression test.
   Today, Nav2's default Jazzy tree (28 nodes, 16 actions) has 7 approximated
@@ -310,7 +313,7 @@ done: see [Node ids and paths](../guide/node-ids.md),
 | **FD3** | **Graph hash** (done). A hash of the action graph and of the inlined XML, in the JSON and with `--print-hash`, so a robot, a review and a log can name the tree they mean. | S | | M1 |
 | **FD4** | **JSON Schema** (done). Published and versioned, with the source format, provenance per vertex, the guard language and approximation flags: an exchange format for analysis tools. `beehave schema` prints the schema of `graph -f json` (draft-07); it ships in the package and the docs serve it. Within one `version` fields are only added. The other documents (`ids --json`, `stats --json`, `diff -f json`) have no schema yet. | S–M | FD2, FD3 | M2 |
 | **FD5** | **Cycles and named outcomes.** Edges with outcomes other than success and failure, loops that every algorithm and metric handles, parallel regions. | M | Phase 2 | M3 |
-| **FD6** | **Rule registry.** A stable ID, a short and a long description and a help link for every diagnostic and lint rule, reused by SARIF, lint and assurance cases. | S | | M1 |
+| **FD6** | **Rule registry** (partly done: the lint rules are in `beehave.rules` and in the JSON gap report; the walk's diagnostics are not yet). A stable ID, a short and a long description and a help link for every diagnostic and lint rule, reused by SARIF, lint and assurance cases. | S | | M1 |
 | **FD7** | **Bookkeeping actions** (done). A config list of actions that do not act on the world (logging, blackboard helpers), collapsed out of the graph with their edges rewired, so "what runs after this action" names a real action. | S | | M2 |
 
 ## Runs track
@@ -405,8 +408,8 @@ across formats.
 | | Item | Effort | Needs | Milestone |
 | --- | --- | --- | --- | --- |
 | **QM1** | **Quality report** (`beehave stats --quality`): depth, branching, share of custom nodes, subtree reuse, elements per action, cyclomatic number, paths to `SUCCESS`, share of actions with failure handling. | S | | M1 |
-| **QM2** | **`beehave lint`, tree rules.** Several async children in a `ReactiveSequence` ([#875](https://github.com/BehaviorTree/BehaviorTree.CPP/issues/875)), failure masked by `ForceSuccess` or `Inverter` over an action, dead alternatives, a blackboard key read before any write. Each rule can be turned off in `beehave.yaml`. | S–M | FD6; the async rule needs F4a | M1, async rule M3 |
-| **QM3** | **Graph rules.** The Phase 2 gap report, plus: fall-through after a failed safety action, an unguarded way back to the mission start (`LandNow → Arm` in our drone example), guards that never hold or that overlap, conditions checked twice. | M | Phase 2; `safety:` tags in `beehave.yaml` | M4 |
+| **QM2** | **`beehave lint`, tree rules** (partly done: masked failures, dead alternatives and the per-rule switch; the async rule waits for F4a, and the blackboard rule was left out as too noisy without port directions, see [ADR 0020](adr/0020-gap-report-and-lint-rules.md)). Several async children in a `ReactiveSequence` ([#875](https://github.com/BehaviorTree/BehaviorTree.CPP/issues/875)), failure masked by `ForceSuccess` or `Inverter` over an action, dead alternatives, a blackboard key read before any write. Each rule can be turned off in `beehave.yaml`. | S–M | FD6; the async rule needs F4a | M1, async rule M3 |
+| **QM3** | **Graph rules** (partly done: the gap report, both fall-through rules, `safety:` tags and repeated checks; guards that overlap cannot occur in raw guards, and loops with no exit wait for FD5). The Phase 2 gap report, plus: fall-through after a failed safety action, an unguarded way back to the mission start (`LandNow → Arm` in our drone example), guards that never hold or that overlap, conditions checked twice. | M | Phase 2; `safety:` tags in `beehave.yaml` | M4 |
 | **QM4** | **`beehave diff old new`** (done). Actions and edges added and removed, changed guards, ends that became reachable or unreachable, and a score: transition precision, recall and F1. Markdown and JSON. | S–M | FD2 | M2 |
 | **QM5** | **`beehave eval`.** Grade generated trees against a reference, in steps: it parses; it fits the node palette; nothing is approximated; it is lint-clean; its transitions match (F1). Reads BTGenBot's JSON too. | M | QM2, QM4, F4b | M4 |
 | **QM6** | **Corpus study.** The XML trees of the [Ghzouli et al. dataset](https://github.com/RazanGhzouli/Behavior-Trees-in-Action) (fetched at pinned commits, not copied: each project keeps its licence), Nav2 across distros and the BT.CPP examples. Measures breakage, metrics and how often each lint rule fires; the breakage ranks the presets. | M–L | QM1, QM2, F4a | M6 |

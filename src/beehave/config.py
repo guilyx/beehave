@@ -24,6 +24,11 @@ say what a custom control or decorator behaves like::
         Probe: Checking the sensor
       conditions:
         BatteryOK: {label: battery OK, negated: battery low}
+    safety:                # actions the robot relies on to stay safe
+      actions: [LandNow, EmergencyStop]
+    lint:                  # turn a rule off, or change its severity
+      masked-failure: off
+      fall-through: error
 """
 
 from __future__ import annotations
@@ -34,15 +39,19 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
+from beehave.diagnostics import Severity
 from beehave.errors import ConfigError
 from beehave.ontology import Ontology, ontology_from_dict
 from beehave.presets import PRESETS, NodePreset, resolve
+from beehave.rules import RULES, find_rule
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
 DEFAULT_CONFIG_NAMES = ("beehave.yaml", ".beehave.yaml")
-_KNOWN_KEYS = frozenset({"conditions", "actions", "nodes", "bookkeeping", "packages", "ontology"})
+_KNOWN_KEYS = frozenset(
+    {"conditions", "actions", "nodes", "bookkeeping", "packages", "ontology", "safety", "lint"}
+)
 
 
 @dataclass(frozen=True)
@@ -73,6 +82,11 @@ class Config:
             the edges through them are joined up.
         ontology: What actions and conditions mean to an operator: labels,
             task phases and tags (see :mod:`beehave.ontology`).
+        safety: Actions the robot relies on to stay safe (an emergency landing,
+            an emergency stop), by node type or instance name. ``beehave lint``
+            is stricter about what follows their failure.
+        lint: Lint rules whose severity the project changes, by rule ID;
+            ``None`` turns the rule off.
     """
 
     conditions: frozenset[str] = frozenset()
@@ -81,6 +95,8 @@ class Config:
     nodes: Mapping[str, NodePreset] = field(default_factory=dict, hash=False)
     bookkeeping: Mapping[str, Bookkeeping] = field(default_factory=dict, hash=False)
     ontology: Ontology = field(default_factory=Ontology, hash=False)
+    safety: frozenset[str] = frozenset()
+    lint: Mapping[str, Severity | None] = field(default_factory=dict, hash=False)
 
     def __post_init__(self) -> None:
         both = self.conditions & self.actions
@@ -102,7 +118,29 @@ class Config:
             if entry.behaves_like not in PRESETS:
                 msg = f"node {name}: unknown preset '{entry.behaves_like}'"
                 raise ConfigError(msg)
+        unknown = sorted(set(self.lint) - RULES.keys())
+        if unknown:
+            msg = f"unknown lint rule(s): {', '.join(unknown)}"
+            raise ConfigError(msg)
         self._check_ontology()
+        self._check_safety()
+
+    def _check_safety(self) -> None:
+        # A safety action is an action of the graph: the lint rules look for it there.
+        clashes = (
+            (self.conditions, "listed under conditions, so it is a check and not an action"),
+            (self.bookkeeping.keys(), "listed under bookkeeping, so it is left out of the graph"),
+            (self.nodes.keys(), "listed under nodes, so it is a control or a decorator"),
+            (
+                self.ontology.conditions.keys(),
+                "described under ontology.conditions; a safety action is an action",
+            ),
+        )
+        for others, problem in clashes:
+            clash = sorted(self.safety & others)
+            if clash:
+                msg = f"safety.actions.{clash[0]}: {clash[0]} is {problem}"
+                raise ConfigError(msg)
 
     def _check_ontology(self) -> None:
         actions, conditions = self.ontology.actions.keys(), self.ontology.conditions.keys()
@@ -187,6 +225,8 @@ def config_from_dict(
         nodes=_nodes(data.get("nodes"), source),
         bookkeeping=_bookkeeping(data.get("bookkeeping"), source),
         ontology=ontology_from_dict(data.get("ontology"), source=source),
+        safety=_safety(data.get("safety"), source),
+        lint=_lint(data.get("lint"), source),
     )
 
 
@@ -277,3 +317,39 @@ def _bookkeeping(value: Any, source: str) -> dict[str, Bookkeeping]:
             raise ConfigError(usage)
         entries[name] = Bookkeeping(never_fails=options.get("never_fails", False))
     return entries
+
+
+def _safety(value: Any, source: str) -> frozenset[str]:
+    if value is None:
+        return frozenset()
+    if not isinstance(value, dict) or set(value) - {"actions"}:
+        msg = f"{source}: 'safety' must be a mapping with the key 'actions'"
+        raise ConfigError(msg)
+    return _names(value.get("actions"), "safety.actions", source)
+
+
+def _lint(value: Any, source: str) -> dict[str, Severity | None]:
+    if value is None:
+        return {}
+    levels = ", ".join(s.value for s in Severity)
+    if not isinstance(value, dict):
+        msg = f"{source}: 'lint' must map rule names to off, {levels}"
+        raise ConfigError(msg)
+    rules: dict[str, Severity | None] = {}
+    for key, level in value.items():
+        rule = find_rule(key) if isinstance(key, str) else None
+        if rule is None:
+            known = ", ".join(r.name for r in RULES.values())
+            msg = f"{source}: lint: unknown rule '{key}'; one of: {known}"
+            raise ConfigError(msg)
+        # YAML reads a bare `off` as false and `on` as true.
+        if level is False or level == "off":
+            rules[rule.id] = None
+        elif level is True or level == "on":
+            rules[rule.id] = rule.severity
+        elif isinstance(level, str) and level in {s.value for s in Severity}:
+            rules[rule.id] = Severity(level)
+        else:
+            msg = f"{source}: lint: {key} must be off, on, {levels}"
+            raise ConfigError(msg)
+    return rules

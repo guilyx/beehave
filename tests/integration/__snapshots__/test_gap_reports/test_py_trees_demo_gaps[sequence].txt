@@ -1,0 +1,5 @@
+info: 3 of 3 actions end the tree when they fail, with nothing else tried: Action 1, Action 2 and Action 3 [unhandled-failure BH201]
+    edge: Action 1 --[failure]--> FAILURE  (Sequence/Action 1)
+    edge: Action 2 --[failure]--> FAILURE  (Sequence/Action 2)
+    edge: Action 3 --[failure]--> FAILURE  (Sequence/Action 3)
+1 finding: 1 info

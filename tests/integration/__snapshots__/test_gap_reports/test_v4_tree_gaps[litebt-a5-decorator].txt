@@ -1,0 +1,16 @@
+v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a5-decorator.xml:20: info: ForceSuccess hides the failure of ActFS: the tree goes on as if it worked [masked-failure BH101]
+    node: Sequence/ForceSuccess
+    edge: ActFS --[failure]--> ActFF  (Sequence/ForceSuccess/ActFS, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a5-decorator.xml:21)
+v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a5-decorator.xml:39: info: ForceSuccess hides the failure of ActPre1: the tree goes on as if it worked [masked-failure BH101]
+    node: Sequence/ForceSuccess#2
+    edge: ActPre1 --[failure and tokens > 5]--> ActPre2  (Sequence/ForceSuccess#2/Precondition/ActPre1, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a5-decorator.xml:41)
+    edge: ActPre1 --[failure and !(tokens > 5) and tokens > 99]--> ActPre3  (Sequence/ForceSuccess#2/Precondition/ActPre1, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a5-decorator.xml:41)
+    edge: ActPre1 --[failure and !(tokens > 5) and !(tokens > 99)]--> ActDecEnd  (Sequence/ForceSuccess#2/Precondition/ActPre1, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a5-decorator.xml:41)
+v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a5-decorator.xml:15: info: Inverter turns the failure of ActInv into a success; if ActInv only checks something, list it under 'conditions' in beehave.yaml [masked-failure BH101]
+    node: Sequence/Inverter
+    edge: ActInv --[failure]--> ActFS  (Sequence/Inverter/ActInv, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a5-decorator.xml:16)
+info: 3 of 8 actions end the tree when they fail, with nothing else tried: ActPre2, ActPre3 and ActDecEnd [unhandled-failure BH201]
+    edge: ActPre2 --[failure]--> FAILURE  (Sequence/Precondition/ActPre2, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a5-decorator.xml:47)
+    edge: ActPre3 --[failure]--> FAILURE  (Sequence/Precondition#2/ActPre3, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a5-decorator.xml:52)
+    edge: ActDecEnd --[failure]--> FAILURE  (Sequence/ActDecEnd, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a5-decorator.xml:56)
+4 findings: 4 info

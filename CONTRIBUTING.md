@@ -115,6 +115,8 @@ src/beehave/
 ├── ids.py            # node paths and runtime ids (BT.CPP v4 UIDs, pre-order)
 ├── hashing.py        # content hashes of the graph and of the inlined tree
 ├── diff.py           # what changed between two action graphs
+├── gaps.py           # the gap report: lint rules on the tree and the graph
+├── rules.py          # the registry of lint rules: stable ids and descriptions
 ├── live/             # follow a run as actions: no transport
 │   ├── tracker.py    #    node status changes -> action status events, with conformance
 │   ├── wire.py       #    the Beehave Action Status wire format: Encoder, Decoder
@@ -132,7 +134,7 @@ src/beehave/
 ├── presets.py        # what a custom control or decorator behaves like
 ├── api.py            # beehave.analyze(): parse + flatten + walk + simplify in one call
 ├── errors.py         # the exception hierarchy
-└── cli.py            # the `beehave` command (graph, stats, ids, diff, replay, trees)
+└── cli.py            # the `beehave` command (graph, stats, ids, diff, replay, lint, trees, schema)
 
 tests/
 ├── unit/             # one file per step, small trees written inline

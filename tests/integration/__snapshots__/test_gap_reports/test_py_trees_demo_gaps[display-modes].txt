@@ -1,0 +1,6 @@
+info: 4 of 4 actions end the tree when they fail, with nothing else tried: RS#1, RS#2, RS#3 and RS#4 [unhandled-failure BH201]
+    edge: RS#1 --[failure]--> FAILURE  (root/child1/RS)
+    edge: RS#2 --[failure]--> FAILURE  (root/child2/RS)
+    edge: RS#3 --[failure]--> FAILURE  (root/child2/Child2_child1/RS)
+    edge: RS#4 --[failure]--> FAILURE  (root/child3/RS)
+1 finding: 1 info

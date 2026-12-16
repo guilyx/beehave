@@ -10,6 +10,40 @@ listed here under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Added
+
+- Gap report: `beehave lint` and `beehave.find_gaps(graph, tree)` report what
+  a reviewer would want to be told about a tree. Tree rules: a failure hidden
+  by `ForceSuccess` or `Inverter` (`masked-failure`), a child that can never
+  run (`dead-branch`), a condition checked twice in a row (`repeated-check`).
+  Graph rules: failures nothing handles (`unhandled-failure`, one finding per
+  tree), actions and a `SUCCESS` end no path reaches (`unreachable-action`,
+  `unreachable-end`), and a failed action that starts another branch of the
+  nominal path (`fall-through`): the drone example's `LandNow → Arm`. Every
+  finding names its node by stable path and source location and lists its
+  witness edges; one that rests on an approximated node says "under
+  approximation". Text, Markdown and JSON (schema `beehave.gap-report`), and
+  `--exit-code` with `--fail-on` for CI. The findings are the same with
+  simplified guards and with `--raw-guards`; the witness edges are the ones
+  `beehave graph` prints with the same flags
+  ([ADR 0020](docs/design/adr/0020-gap-report-and-lint-rules.md)).
+- `beehave lint --labels operator` (and `GapReport.to_text(labels=...)`,
+  `to_markdown(labels=...)`) writes the witness edges with the operator
+  labels of the ontology. A finding always names its node the way the tree
+  does and gives its stable path, an ontology changes no finding, and the
+  JSON report has both names (`operator_label`).
+- Safety actions: `safety: actions:` in `beehave.yaml` tags the actions the
+  robot relies on to stay safe. For them, a failure followed by the nominal
+  path or by `SUCCESS` is an error (`safety-fall-through`), and one with
+  nothing else tried is a warning (`unhandled-safety-failure`). A safety
+  action that `conditions`, `bookkeeping`, `nodes` or `ontology.conditions`
+  says is not an action is a config error that names both sections.
+- A rule registry (`beehave.RULES`): every lint rule has a stable ID
+  (`BH101`…), a name, a default severity, a short and a long description and
+  a help link. `lint:` in `beehave.yaml` turns a rule off or changes its
+  severity, by ID or by name.
+- `beehave.Severity` is exported.
+
 ## [0.9.0] - 2026-12-16
 
 ### Added

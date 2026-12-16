@@ -1,0 +1,12 @@
+v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a1-sequence.xml:23: info: ForceSuccess hides the failure of ActS1, ActS2 and ActS3: the tree goes on as if it worked [masked-failure BH101]
+    node: Sequence/ForceSuccess
+    edge: ActS1 --[failure]--> ActM1  (Sequence/ForceSuccess/Sequence/ActS1, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a1-sequence.xml:25)
+    edge: ActS2 --[failure]--> ActM1  (Sequence/ForceSuccess/Sequence/ActS2, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a1-sequence.xml:26)
+    edge: ActS3 --[failure]--> ActM1  (Sequence/ForceSuccess/Sequence/ActS3, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a1-sequence.xml:27)
+info: 5 of 10 actions end the tree when they fail, with nothing else tried: ActF3, ActM1, ActM2, ActM3 and ActDone [unhandled-failure BH201]
+    edge: ActF3 --[failure]--> FAILURE  (Sequence/Fallback/ActF3, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a1-sequence.xml:19)
+    edge: ActM1 --[failure]--> FAILURE  (Sequence/SequenceWithMemory/ActM1, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a1-sequence.xml:33)
+    edge: ActM2 --[failure]--> FAILURE  (Sequence/SequenceWithMemory/ActM2, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a1-sequence.xml:34)
+    edge: ActM3 --[failure]--> FAILURE  (Sequence/SequenceWithMemory/ActM3, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a1-sequence.xml:35)
+    edge: ActDone --[failure]--> FAILURE  (Sequence/ActDone, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a1-sequence.xml:39)
+2 findings: 2 info

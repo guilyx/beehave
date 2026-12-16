@@ -18,6 +18,7 @@ from importlib.metadata import PackageNotFoundError, version
 from beehave import live
 from beehave.api import Analysis, analyze, analyze_py_trees
 from beehave.config import Bookkeeping, Config, load_config
+from beehave.diagnostics import Severity
 from beehave.diff import GraphDiff, diff_graphs
 from beehave.errors import (
     BeehaveError,
@@ -28,6 +29,7 @@ from beehave.errors import (
     UnsupportedFormatError,
 )
 from beehave.flatten import FlatTree, flatten
+from beehave.gaps import Finding, GapReport, find_gaps
 from beehave.graph import (
     ActionGraph,
     Condition,
@@ -47,6 +49,7 @@ from beehave.parsers.pytrees import from_py_trees, load_py_trees
 from beehave.phases import Phase, PhaseEdge, PhaseView, phase_view, require_phase_view
 from beehave.presets import PRESETS, NodePreset
 from beehave.render import Labels, View, to_dot, to_html, to_json, to_mermaid, to_text
+from beehave.rules import RULES, Rule
 from beehave.schema import json_schema
 from beehave.simplify import simplify_guards
 from beehave.stats import Stats, compute_stats
@@ -59,6 +62,7 @@ except PackageNotFoundError:  # pragma: no cover - running from a source tree
 
 __all__ = [
     "PRESETS",
+    "RULES",
     "ActionGraph",
     "Analysis",
     "BeehaveError",
@@ -67,8 +71,10 @@ __all__ = [
     "Config",
     "ConfigError",
     "Edge",
+    "Finding",
     "FlatTree",
     "FlattenError",
+    "GapReport",
     "GraphDiff",
     "Guard",
     "IdScheme",
@@ -85,7 +91,9 @@ __all__ = [
     "Phase",
     "PhaseEdge",
     "PhaseView",
+    "Rule",
     "RuntimeNode",
+    "Severity",
     "Stats",
     "TreeSelectionError",
     "UnsupportedFormatError",
@@ -100,6 +108,7 @@ __all__ = [
     "canonical_xml",
     "compute_stats",
     "diff_graphs",
+    "find_gaps",
     "flatten",
     "from_py_trees",
     "graph_hash",
