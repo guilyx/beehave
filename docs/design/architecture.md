@@ -32,10 +32,12 @@ consume.
 | Adapt | `beehave.parsers.pytrees` | a py_trees root | `Document` | Read a live py_trees tree without running it. |
 | Flatten | `beehave.flatten` | `Document` | `FlatTree` | Inline every subtree, apply port remapping. |
 | Walk | `beehave.walk` | `FlatTree` | `ActionGraph` | For each action: what runs next on success, on failure, and under which guard. |
+| Label | `beehave.ontology` | `ActionGraph` + `FlatTree` + `Ontology` | `ActionGraph` | Add operator labels, phases and tags from the config. Optional; changes no name, edge or hash. |
 | Render | `beehave.render` | `ActionGraph` | `str` | Text, Mermaid, Graphviz DOT, JSON. |
 | Stats | `beehave.stats` | `FlatTree` + `ActionGraph` | `Stats` | Size, reduction, longest guard, breakage. |
 
-`beehave.analyze()` runs parse, flatten and walk in one call, and
+`beehave.analyze()` runs parse, flatten and walk in one call (and labels the
+graph when the config has an ontology), and
 `beehave.analyze_py_trees()` does the same from a py_trees tree. The CLI
 (`beehave graph | stats | trees`) is a thin layer over those functions.
 
@@ -124,6 +126,11 @@ and review the diff in a pull request.
 
 Failure edges are always dashed, so the graph still reads in greyscale and for
 colour-blind readers.
+
+Text, Mermaid and DOT show the tree's names, or the operator labels of the
+project's ontology with `labels="operator"`. The labels are an annotation on
+the graph, outside its hash; JSON always carries both
+([ADR 0016](adr/0016-operator-labels-from-an-ontology.md)).
 
 ## Errors and diagnostics
 

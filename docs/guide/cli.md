@@ -1,8 +1,8 @@
 # Command line
 
 ```text
-beehave graph FILE... [-t TREE] [-f FORMAT] [-o OUTPUT] [--print-hash] [-c CONFIG] [--package NAME=DIR] [-q]
-beehave graph --py-trees SPEC [--kwargs JSON] [-f FORMAT] [-o OUTPUT] [-c CONFIG] [-q]
+beehave graph FILE... [-t TREE] [-f FORMAT] [--labels LABELS] [-o OUTPUT] [--print-hash] [-c CONFIG] [--package NAME=DIR] [-q]
+beehave graph --py-trees SPEC [--kwargs JSON] [-f FORMAT] [--labels LABELS] [-o OUTPUT] [-c CONFIG] [-q]
 beehave stats FILE... [-t TREE] [--json] [-c CONFIG] [-q]
 beehave stats --py-trees SPEC [--kwargs JSON] [--json] [-c CONFIG] [-q]
 beehave ids FILE... [-t TREE] [--scheme SCHEME] [--json] [-c CONFIG] [-q]
@@ -33,6 +33,7 @@ Builds the action graph of one tree.
 | `--py-trees SPEC` | Read a py_trees tree: `package.module:function` or `path/to/file.py:function`. The function is called, and must return a `Behaviour` or a `BehaviourTree`; `SPEC` may also name such an object. |
 | `--kwargs JSON` | Arguments for the `--py-trees` function, as a JSON object, e.g. `'{"level": "all"}'`. |
 | `-f`, `--format FORMAT` | `text` (default), `mermaid`, `dot` or `json`. |
+| `--labels LABELS` | `node` (default): the names the tree uses. `operator`: the labels of the [ontology](configuration.md#operator-labels) in the config, where it has one. JSON always has both. |
 | `-o`, `--output FILE` | Write to a file instead of stdout. |
 | `--print-hash` | Print the graph hash and the tree hash instead of the graph ([Hashes](output-formats.md#hashes)). |
 | `-c`, `--config FILE` | Project config. Defaults to `./beehave.yaml` or `./.beehave.yaml` if present. |
@@ -42,7 +43,10 @@ Builds the action graph of one tree.
 ## `beehave stats`
 
 Prints the Phase 1 metrics for one tree: node counts, actions, reduction,
-transitions, longest guard and the approximated node types. `--json` prints
+transitions, longest guard and the approximated node types. When the config
+has an [ontology](configuration.md#operator-labels), it also says how many
+actions and conditions have an operator label, and which node types have
+none. `--json` prints
 the same numbers as JSON.
 
 ## `beehave ids`
