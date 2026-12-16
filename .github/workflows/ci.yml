@@ -14,6 +14,9 @@ concurrency:
 
 env:
   FORCE_COLOR: "1"
+  # The same examples on every run (tests/conftest.py). The weekly
+  # "Property tests (random)" workflow is the one that looks for new ones.
+  HYPOTHESIS_PROFILE: ci
 
 jobs:
   lint:

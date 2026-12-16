@@ -1,0 +1,71 @@
+name: Property tests (random)
+
+# CI runs the property tests with the same examples every time, so a red run
+# always means the code changed. This workflow is where new counterexamples
+# are looked for: once a week it runs the suite with random examples, five
+# times as many (the "nightly" Hypothesis profile of tests/conftest.py).
+# A failure here is a real bug in Beehave or in the reference interpreter:
+# the log prints the smallest failing example and a line to reproduce it.
+on:
+  schedule:
+    - cron: "23 4 * * 1" # Mondays, 04:23 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: property-random
+  cancel-in-progress: false
+
+env:
+  FORCE_COLOR: "1"
+  HYPOTHESIS_PROFILE: nightly
+
+jobs:
+  random:
+    name: Random examples
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: uv sync --locked --group dev
+
+      - name: Run the tests with random examples
+        run: uv run pytest
+
+  # Only for the scheduled run: someone who starts it by hand is watching it.
+  report:
+    name: Report a failure
+    needs: random
+    if: ${{ failure() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write # open the issue, or comment on the one already open
+    steps:
+      - name: Open an issue, or comment on the open one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TITLE: "Property tests: the weekly random run found a failure"
+        run: |
+          body="The weekly run of the property tests with random examples failed on \`${GITHUB_SHA}\`: ${RUN_URL}
+
+          The log prints the smallest failing example and a \`@reproduce_failure\` line. Turn the example into a unit test (or an \`@example\`) before fixing it; see \"Property tests\" in CONTRIBUTING.md."
+          existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+            --search "in:title \"$TITLE\"" --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$body"
+          fi

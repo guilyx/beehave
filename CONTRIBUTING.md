@@ -248,6 +248,27 @@ does", so keep it small and obviously correct.
 If Hypothesis finds a failure, it prints the smallest example it could find.
 Turn that example into a unit test before you fix the bug.
 
+The property tests run under one of three Hypothesis profiles, registered in
+`tests/conftest.py` and picked with the `HYPOTHESIS_PROFILE` environment
+variable:
+
+| Profile | Examples | Used for |
+| --- | --- | --- |
+| `ci` (the default) | the same on every run, as many as each test asks for | CI, and a plain `uv run pytest` |
+| `dev` | the same on every run, a tenth of them | a fast local run while you work |
+| `nightly` | random, five times as many | the weekly [random run](.github/workflows/property-random.yml) |
+
+```sh
+HYPOTHESIS_PROFILE=dev uv run pytest        # quick
+HYPOTHESIS_PROFILE=nightly uv run pytest    # look for new counterexamples
+```
+
+CI is deterministic on purpose: a red run there means the change broke
+something, and a release is never skipped because of an unlucky draw. New
+counterexamples are looked for by the weekly run, which opens an issue when it
+finds one. Run the `nightly` profile yourself when you change the walk, the
+tracker or the reference interpreter.
+
 ### Snapshot tests
 
 The rendered text, Mermaid, DOT and JSON for reference trees are pinned with
