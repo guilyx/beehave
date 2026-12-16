@@ -28,6 +28,11 @@ label (its instance name, or its type when it has none), its stable path or
 its vertex id; ``type:FollowPath`` names every action of that node type;
 ``SUCCESS``, ``FAILURE`` and ``SKIPPED`` name the ends of the tree. The pattern
 names follow Dwyer's specification patterns with the global scope.
+
+In a free-form formula, ``at(X)``, ``ok(X)`` and ``failed(X)`` are events and
+``cond(C)`` is a condition a guard checks, by key or label. When the tree
+reads ``C`` again after a blackboard write, the two reads are two atoms:
+``cond(C@0)`` is the read before the write and ``cond(C@1)`` the one after.
 """
 
 from __future__ import annotations

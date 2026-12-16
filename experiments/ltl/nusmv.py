@@ -20,7 +20,7 @@ from experiments.ltl.model import HOLDS, NOT_APPLICABLE, VIOLATED, Step, Verdict
 from experiments.ltl.smv import OUTCOMES, TOTAL
 
 if TYPE_CHECKING:
-    from beehave.graph import ActionGraph
+    from beehave.graph import ActionGraph, Condition
     from experiments.ltl.rules import Rule
     from experiments.ltl.smv import SmvModel
 
@@ -43,12 +43,12 @@ def find_nusmv() -> str | None:
     return os.environ.get(ENV) or shutil.which("NuSMV") or shutil.which("nusmv")
 
 
-def parse_output(text: str, conditions: dict[str, str]) -> tuple[bool, Witness | None]:
+def parse_output(text: str, conditions: dict[str, Condition]) -> tuple[bool, Witness | None]:
     """Read NuSMV's answer for one specification.
 
     Args:
         text: What NuSMV printed.
-        conditions: For each SMV variable, the condition key it stands for.
+        conditions: For each SMV variable, the check it stands for.
 
     Returns:
         Whether the specification holds and, if not, the counterexample.
@@ -68,7 +68,7 @@ def parse_output(text: str, conditions: dict[str, str]) -> tuple[bool, Witness |
     pending = False
 
     def flush() -> None:
-        values = {key: current.get(var) == "TRUE" for var, key in conditions.items()}
+        values = {atom: current.get(var) == "TRUE" for var, atom in conditions.items()}
         steps.append(Step(current["state"], _OUTCOMES.get(current.get("outcome", "")), values))
 
     for line in text[verdict.end() :].splitlines():

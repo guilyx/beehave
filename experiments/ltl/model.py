@@ -5,12 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from beehave.graph import START, VertexKind
+from beehave.graph import VertexKind
+from beehave.render._common import edge_label
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from beehave.graph import ActionGraph, Edge, Outcome
+    from beehave.graph import ActionGraph, Condition, Edge, Guard, Outcome
     from experiments.ltl.rules import Rule
 
 NO_EDGE = "no_edge"
@@ -31,13 +32,14 @@ class Step:
     Attributes:
         vertex: The id of the vertex the tree is in, or :data:`NO_EDGE`.
         outcome: How that action ends on this path.
-        conditions: The value of each condition (by key) when the action ends,
-            if the back end reports them.
+        conditions: The value of each check when the action ends, if the back
+            end reports them. A check is a condition key at an epoch, so one
+            condition read before and after a blackboard write has two values.
     """
 
     vertex: str
     outcome: Outcome | None = None
-    conditions: Mapping[str, bool] | None = None
+    conditions: Mapping[Condition, bool] | None = None
 
 
 @dataclass(frozen=True)
@@ -84,13 +86,28 @@ def assumptions(graph: ActionGraph) -> tuple[str, ...]:
     return tuple(str(d) for d in graph.diagnostics if d.code in _APPROXIMATION_CODES)
 
 
-def guard_holds(edge: Edge, conditions: Mapping[str, bool] | None) -> bool:
-    """Tell whether the guard of ``edge`` holds, or can hold if values are unknown."""
+def satisfiable(guard: Guard) -> bool:
+    """Tell whether some values of the checks make ``guard`` hold.
+
+    A guard is a disjunction of conjunctions, so it can hold when one
+    alternative does not ask for a check and its opposite. Two literals are
+    about the same check only when their conditions are equal: same key and
+    same epoch.
+    """
+    return not guard.alternatives or any(
+        all(lit.negate() not in alternative for lit in alternative)
+        for alternative in guard.alternatives
+    )
+
+
+def guard_holds(edge: Edge, conditions: Mapping[Condition, bool] | None) -> bool:
+    """Tell whether the guard of ``edge`` holds, or can hold if values are unknown.
+
+    A check with no value counts as false.
+    """
     if conditions is None:
-        chosen: dict[str, bool] = {}
-        return all(chosen.setdefault(lit.condition.key, lit.positive) == lit.positive
-                   for lit in edge.guard)  # fmt: skip
-    return all(conditions.get(lit.condition.key) == lit.positive for lit in edge.guard)
+        return satisfiable(edge.guard)
+    return edge.guard.holds(lambda condition: conditions.get(condition, False))
 
 
 def _where(graph: ActionGraph, vertex_id: str) -> str:
@@ -124,10 +141,12 @@ def render_witness(graph: ActionGraph, witness: Witness) -> list[str]:
             and e.outcome in (None, step.outcome)
             and guard_holds(e, step.conditions)
         ]
-        how = [step.outcome.value] if step.outcome and step.vertex != START else []
         if edges:
-            how += [str(lit) for lit in edges[0].guard]
-        arrow = f"--[{' and '.join(how)}]-->" if how else "-->"
+            how = edge_label(edges[0])
+        else:  # into the sink: no edge was taken, only the outcome is known
+            ends = step.outcome and graph.vertex(step.vertex).kind is VertexKind.ACTION
+            how = step.outcome.value if step.outcome and ends else ""
+        arrow = f"--[{how}]-->" if how else "-->"
         lines.append(f"  {arrow} {_where(graph, after.vertex)}")
     if _rests(graph, steps[-1].vertex):
         lines.append("  (and stays there)")

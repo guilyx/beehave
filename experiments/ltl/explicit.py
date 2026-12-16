@@ -2,9 +2,14 @@
 
 The action graph is read as a small transition system. A state is "the tree
 is in vertex ``v`` and that action will end with outcome ``o``". Conditions
-are free: an edge can be taken when its guard is satisfiable. That is the same
+are free: an edge can be taken when its guard is satisfiable, that is, when
+one of its alternatives does not contradict itself. That is the same
 abstraction as the SMV export, so both back ends must agree; the tests compare
 them when NuSMV is installed.
+
+The graph may be simplified or raw (``beehave.analyze(..., simplify=False)``).
+Merging the edges between two vertices keeps the set of values under which
+each target is reached, so both give the same states and the same verdicts.
 
 The three patterns need no temporal-logic machinery:
 
@@ -35,6 +40,7 @@ from experiments.ltl.model import (
     Verdict,
     Witness,
     guard_holds,
+    satisfiable,
 )
 from experiments.ltl.rules import LTL
 
@@ -48,7 +54,7 @@ if TYPE_CHECKING:
 State = tuple[str, Outcome]
 
 MAX_GAP_ATOMS = 16
-"""Guard coverage is checked by enumeration up to this many conditions."""
+"""Guard coverage is checked by enumeration up to this many checks."""
 
 
 @dataclass(frozen=True)
@@ -68,11 +74,11 @@ class Kripke:
 
 def _covered(edges: list[Edge]) -> bool:
     """Tell whether, whatever the conditions are, one of ``edges`` can be taken."""
-    keys = sorted({lit.condition.key for e in edges for lit in e.guard})
-    if len(keys) > MAX_GAP_ATOMS:
-        return True  # not checked: too many conditions to enumerate
-    for values in itertools.product((False, True), repeat=len(keys)):
-        valuation = dict(zip(keys, values, strict=True))
+    atoms = list(dict.fromkeys(c for e in edges for c in e.guard.conditions))
+    if len(atoms) > MAX_GAP_ATOMS:
+        return True  # not checked: too many checks to enumerate
+    for values in itertools.product((False, True), repeat=len(atoms)):
+        valuation = dict(zip(atoms, values, strict=True))
         if not any(guard_holds(e, valuation) for e in edges):
             return False
     return True
@@ -96,7 +102,7 @@ def kripke(graph: ActionGraph) -> Kripke:
         else:
             wanted = None if vertex == START else outcome
             edges = [e for e in graph.outgoing(vertex) if e.outcome is wanted]
-            targets = list(dict.fromkeys(e.target for e in edges if guard_holds(e, None)))
+            targets = list(dict.fromkeys(e.target for e in edges if satisfiable(e.guard)))
             if not _covered(edges):
                 gaps.add((vertex, wanted))
                 targets.append(NO_EDGE)
