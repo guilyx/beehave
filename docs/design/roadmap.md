@@ -102,7 +102,7 @@ ADR before the items it blocks start.
 | **D2** | Keep the name? The Godot addon [bitbrain/beehave](https://github.com/bitbrain/beehave) has over 3,000 stars, and rosdep keys, registries and marketplaces freeze a name for good. | Decide before the first registry entry; [ADR 0006](adr/0006-distribution-name.md) notes that renaming before 1.0 is cheap. If the name stays, Beehave never reads Godot trees. | IN8, IN11, IN13, IN16, F15 |
 | **D3** | Where does live data come from? | [btview](https://pypi.org/project/btview/), a separate project, already connects to running trees (Groot2 ZMQ, v3 ZMQ, ROS 2) and records them. It carries, records and shows live data; Beehave reads its recordings and stream through a versioned trace line, and owns the mapping from runtime IDs to actions. Beehave does not ship its own ZMQ client. | RT1, RT7, RT8, Phase 3 |
 | **D4** | Does replaying runs cross "Replacing Groot2: not planned"? | No. Replaying runs as actions and transitions is in scope; a node-level editor, monitoring UI and breakpoints are not. | RT1 to RT9 |
-| **D5** | Which verifiers must work for commercial users? | Write text models only, call verifiers as optional subprocesses, never import GPL code into the core. nuXmv is [non-commercial](https://nuxmv.fbk.eu/license.html), UPPAAL is [free for academia only](https://uppaal.org/downloads), Storm's Python bindings are [GPL-3.0](https://pypi.org/project/stormpy/). | SV8, SV9, SV13, SV15 |
+| **D5** | Which verifiers must work for commercial users? | Write text models only, call verifiers as optional subprocesses, never import GPL code into the core. nuXmv is [non-commercial](https://nuxmv.fbk.eu/license.html), UPPAAL is [free for academia only](https://uppaal.org/downloads), Storm's Python bindings are [GPL-3.0](https://pypi.org/project/stormpy/). The [LTL spike](../research/ltl-model-checking.md) tried this with NuSMV (LGPL) as a subprocess, and NuSMV was enough for every model it checked. | SV8, SV9, SV13, SV15 |
 | **D6** | Read state machines too? | Build FD5 anyway, since Nav2 needs cycles. Add state-machine readers when users ask, YASMIN first. | F10 to F13 |
 | **D7** | Split Phase 4? | Yes: 4a, graph rules, scheduled; 4b, model checking, still optional. Beehave is documented as a review aid and never claims to be certified. | SV2, SV9, SV12 |
 | **D8** | How many optional dependencies? | New dependencies are extras only; the core stays the standard library plus PyYAML ([ADR 0005](adr/0005-python-minimal-dependencies.md)). The MCP extra needs Python 3.11 or newer. | RT2, QM9, IN8, IN15, RT10 |
@@ -168,6 +168,10 @@ Details: [Phase 1 specification](phase-1.md).
 - Every verdict comes with a witness path to file and line, and says "holds
   under assumptions" where an approximated node is involved.
 - No model checker needed. Scheduled in M4, after Phase 2 makes edges exact.
+- The [LTL spike](../research/ltl-model-checking.md) supports this plan: a plain-Python check of the three
+  patterns agreed with NuSMV on every case tried. It also shows a rule that
+  "holds" on today's graph and is false on the tree, because preemption edges
+  are missing: until Phase 2, only violations can be trusted.
 
 ### Phase 4b: model checking (optional)
 
@@ -176,6 +180,10 @@ Details: [Phase 1 specification](phase-1.md).
 - Export the abstracted tree to a model checker, through BehaVerify first
   (SV9); other back ends on demand (SV13 to SV15).
 - Starts only if a customer or a certification needs proofs.
+- The [LTL spike](../research/ltl-model-checking.md) recommends: export the action graph to SMV early and
+  cheaply (SV13), as a second opinion on the Phase 4a check and for free-form
+  LTL; keep the BehaVerify export (SV9) on demand and look again after
+  Phase 2, since it needs a model of every leaf.
 
 ## Formats track
 
@@ -375,18 +383,18 @@ trees.
 | | Item | Effort | Needs | Milestone |
 | --- | --- | --- | --- | --- |
 | **SV1** | **Evidence manifest.** Input hashes, Beehave version, config, every approximation, and the output: what a reviewer needs to reproduce a result. | S | FD3 | M1 |
-| **SV2** | **Graph safety rules (Phase 4a).** Rules in YAML named after the Dwyer and [PsALM](https://orbilu.uni.lu/handle/10993/41561) patterns: precedence, absence after, response to failure, guarded entry, safe end. A witness path for each verdict. Starter packs for drones, mobile bases and arms. | M | Phase 2, Phase 3, F4a, D7 | M4 |
+| **SV2** | **Graph safety rules (Phase 4a).** Rules in YAML named after the Dwyer and [PsALM](https://orbilu.uni.lu/handle/10993/41561) patterns: precedence, absence after, response to failure, guarded entry, safe end. A witness path for each verdict. Starter packs for drones, mobile bases and arms. Prototyped in the [LTL spike](../research/ltl-model-checking.md): go, in plain Python. | M | Phase 2, Phase 3, F4a, D7 | M4 |
 | **SV3** | **Traceability.** Hazard → action → file:line → guard → rule result. | S–M | Phase 2 | M5 |
 | **SV4** | **FMEA worksheet.** One row per action failure, with its local and end effect and the fallbacks that catch it; severity, occurrence and detection are left to engineers. | S | | M5 |
 | **SV5** | **Triggering conditions.** Condition → fallback → end, a start for SOTIF and UL 4600 hazard lists. | S | Phase 2, Phase 3 | M5 |
 | **SV6** | **HAZOP aid.** For each action, what comes before, retries, preemptions and guards, laid out against the guide words. | S | Phase 2 | M5 |
 | **SV7** | **Assurance cases.** GSN fragments for [gsn2x](https://github.com/jonasthewolf/gsn2x): a goal per rule, an assumption per approximation, the manifest as evidence. CI marks them stale when the graph hash changes. | S | SV1, SV2, SV3 | M5 |
 | **SV8** | **Success probability.** From a probability per action, the chance of `SUCCESS` and of reaching a hazard, computed in Python ([stochastic BTs](https://www.csc.kth.se/~miccol/Michele_Colledanchise/Publications_files/ICRA14_cmo_final.pdf)); plus a PRISM export for Storm. | S–M | Phase 2, D5 | M5 |
-| **SV9** | **BehaVerify export (Phase 4b).** The flattened tree as a [BehaVerify](https://github.com/verivital/behaverify) model, rules as LTL and CTL, counterexamples mapped back to file and line. | M | Phase 2, F4a, SV2, D5 | M6 |
+| **SV9** | **BehaVerify export (Phase 4b).** The flattened tree as a [BehaVerify](https://github.com/verivital/behaverify) model, rules as LTL and CTL, counterexamples mapped back to file and line. The [LTL spike](../research/ltl-model-checking.md) checked a hand-written model of the drone example: feasible with NuSMV, but every leaf needs a model; not before Phase 2. | M | Phase 2, F4a, SV2, D5 | M6 |
 | **SV10** | **Fault tree** for "the mission fails", with minimal cut sets: a Sequence is an OR gate, a Fallback an AND gate. | M | Phase 2 | M6 |
 | **SV11** | **STPA skeleton.** Unsafe-control-action rows from actions and their guard contexts. | M | Phase 2, Phase 3, SV2 | M6 |
 | **SV12** | **Qualification kit.** Tool requirements, known limits ([ADR 0004](adr/0004-approximate-and-report.md)), the reference-interpreter suite ([ADR 0007](adr/0007-test-driven-with-a-reference-interpreter.md)), and how they map to the tool classes. | M | SV1 | M6 |
-| **SV13** | **SMV export** for NuSMV, whose licence allows commercial use. | M | SV2, D5 | On demand |
+| **SV13** | **SMV export** for NuSMV, whose licence allows commercial use. Prototyped in the [LTL spike](../research/ltl-model-checking.md), which suggests building it next to SV2 as a test oracle. | M | SV2, D5 | On demand |
 | **SV14** | **AS2FM input.** Flattened XML plus leaf stubs for [AS2FM](https://github.com/convince-project/AS2FM), which already checks BT.CPP trees statistically. | M | | On demand |
 | **SV15** | **Timed export** to Fiacre and Tina. | L | Phase 2 | On demand |
 | **SV16** | **SACM export** of the assurance-case fragments. | M | SV7 | On demand |

@@ -60,6 +60,7 @@ nav:
       - py_trees reference: research/py-trees.md
       - Prior art: research/prior-art.md
       - Literature: research/literature.md
+      - Temporal rules and model checkers: research/ltl-model-checking.md
   - Community:
       - Contributing: https://github.com/guilyx/beehave/blob/main/CONTRIBUTING.md
       - Code of conduct: https://github.com/guilyx/beehave/blob/main/CODE_OF_CONDUCT.md

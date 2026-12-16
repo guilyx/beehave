@@ -10,6 +10,12 @@ listed here under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Added
+
+- Docs: a research note on checking temporal safety rules, with or without a
+  model checker (`docs/research/ltl-model-checking.md`), and its prototype
+  under `experiments/ltl`. Nothing changes in the package.
+
 ## [0.5.0] - 2026-12-16
 
 ### Added
