@@ -398,7 +398,10 @@ We use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
 
 Common scopes: `parser`, `flatten`, `walk`, `render`, `stats`, `cli`, `api`,
 `config`. Mark breaking changes with `!` (`feat(cli)!: ...`) and explain them
-in a `BREAKING CHANGE:` footer. Examples from our history:
+in a `BREAKING CHANGE:` footer. Breaking means breaking for someone who uses
+the last release: reshaping something that only exists on your branch, or
+that `main` has not released yet, is not a breaking change, so leave the `!`
+out. Examples from our history:
 
 ```text
 feat(flatten): inline SubTree and SubTreePlus with port remapping
