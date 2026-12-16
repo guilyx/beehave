@@ -446,6 +446,28 @@ Conventional Commits made since the last `vX.Y.Z` tag and picks the version:
 | at least one `fix` or `perf` | patch | 1.4.2 → 1.4.3 |
 | only `docs`, `test`, `ci`, `build`, `chore`, `refactor`, `style` | none | |
 
+**Only a commit that changes what ships can release.** A `feat`, `fix`, `perf`
+or breaking commit counts only if it changes a file under `src/`, or the
+tables of `pyproject.toml` that describe the package (`[project]`,
+`[build-system]`, `[tool.uv.build-backend]`). The dependency groups and the
+settings of pytest, ruff, mypy and coverage do not count, and neither does
+anything else in the repository: docs, tests, examples, experiments,
+workflows, scripts, `uv.lock`. The rule looks at the files, not at the scope
+you typed, so `feat(experiments): ...` or a `fix:` to a guide never publishes
+a package that is the same as the last one, and a `fix(docs): ...` that
+corrects a docstring under `src/` does release. Still, pick the honest type:
+a change to the docs is `docs:`, not `fix:`.
+
+**A breaking change must be written down.** When the commits that ship
+include a breaking change, the release stops unless the `## [Unreleased]`
+section has a `### Changed` or a `### Removed` heading, which is where the
+changelog promises to describe them. Say there what breaks and what to do
+instead. CI runs the same check on every pull request:
+
+```sh
+python3 scripts/release.py check
+```
+
 The first release is the version in `pyproject.toml` without its `.devN`
 suffix. When a release is due, the workflow:
 
@@ -455,7 +477,7 @@ suffix. When a release is due, the workflow:
 3. renames `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD`,
    adds a fresh `## [Unreleased]` above it and updates the links at the
    bottom. If nobody wrote anything under Unreleased, the notes are written
-   from the `feat`, `fix`, `perf` and breaking commits;
+   from the `feat`, `fix`, `perf` and breaking commits that ship;
 4. commits this as `chore(release): X.Y.Z`, tags it `vX.Y.Z` and pushes both;
 5. builds the sdist and wheel from the tag, and installs and runs the wheel
    in a separate job;
@@ -491,6 +513,9 @@ title does. Check them before merging. To see what would be released:
 ```sh
 python3 scripts/release.py next   # prints the next version, or nothing
 ```
+
+It also says, on standard error, which `feat`, `fix` or `perf` commits it left
+out because they change nothing that ships.
 
 Versions follow [PEP 440](https://peps.python.org/pep-0440/) and
 [Semantic Versioning](https://semver.org/). While we are at 0.x, a minor
