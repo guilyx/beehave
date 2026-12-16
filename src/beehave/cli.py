@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -219,7 +220,7 @@ def _replay_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]
     )
     run.add_argument(
         "--sync-period",
-        type=float,
+        type=_seconds,
         default=DEFAULT_SYNC_PERIOD,
         metavar="SECONDS",
         help="frames: send HELLO and STATE again this often, in trace time "
@@ -235,6 +236,16 @@ def _replay_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]
     )
     _raw_guards(run)
     run.set_defaults(run=_replay)
+
+
+def _seconds(value: str) -> float:
+    try:
+        seconds = float(value)
+    except ValueError:
+        seconds = math.nan
+    if not math.isfinite(seconds) or seconds < 0:
+        raise argparse.ArgumentTypeError("must be a finite number of seconds, 0 or more")
+    return seconds
 
 
 def _lint_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:

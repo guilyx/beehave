@@ -132,7 +132,7 @@ START -> Arm ok -> TakeOff ok -> FlyToWaypoint ok -> CaptureImage ok -> FlyHome 
 | `--labels LABELS` | `node` (default) or `operator`, as for `beehave graph`. |
 | `--no-next` | `text`: do not list what can run after each action. |
 | `--raw-guards` | Follow the run on the graph as the walk finds it: one next action per way through the tree. The events and the deviations are the same; the hash in HELLO is that graph's ([Which graph](live-status.md#which-graph)). |
-| `--sync-period SECONDS` | `frames`, `binary`: send HELLO and STATE again this often, in trace time. Default 10; 0 sends them only at the start. |
+| `--sync-period SECONDS` | `frames`, `binary`: send HELLO and STATE again this often, in trace time. Default 10; 0 sends them only at the start. A finite number, 0 or more. A replay has at most 10,000 of these periodic pairs: a gap in the trace that asks for more than what is left gets one pair. |
 | `--timestamps` | `frames`, `binary`: put the time of each change in its frame. |
 | `--exit-code` | Exit with 3 when a step is neither an edge of the graph nor a known approximation. |
 | `-o`, `--output FILE` | Write to a file instead of stdout. |

@@ -23,6 +23,22 @@ listed here under **Changed** or **Removed**.
   largest public tree in the test corpus has 62 nodes and takes about 1,000
   steps. A chain of thousands of checks is no longer a `RecursionError` in
   the walk.
+- `beehave replay -f frames` and `-f binary` no longer loop on a jump in the
+  trace's clock. A trace that went from 0 to a Unix time asked for a hundred
+  million HELLO and STATE pairs, and a time of `Infinity` never ended. The
+  number of pairs in a gap is now worked out, a replay has at most 10,000
+  periodic pairs (`beehave.live.replay.MAX_PERIODIC_SYNCS`), and a gap that
+  asks for more than what is left gets one pair, at the last time the timer
+  would have fired. A trace within that number gives the same frames as
+  before.
+
+### Fixed
+
+- A trace line whose `t` is `NaN`, `Infinity` or a number too large for a
+  float is a `TraceError` with its line number, not a `ValueError` further
+  on.
+- `beehave replay --sync-period` refuses `nan`, `inf` and negative numbers
+  as a usage error.
 
 ## [0.11.0] - 2026-12-16
 

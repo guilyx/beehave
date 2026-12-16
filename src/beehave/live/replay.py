@@ -9,6 +9,7 @@ events for a viewer, and as the frames a robot would have sent.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -34,6 +35,9 @@ if TYPE_CHECKING:
 
 DEFAULT_SYNC_PERIOD = 10.0
 """Seconds between two HELLO and STATE pairs in the frames of a replay."""
+MAX_PERIODIC_SYNCS = 10_000
+"""The most periodic HELLO and STATE pairs in the frames of one replay: a day
+of trace at the default period. See :meth:`Replay.frames`."""
 
 _WORDS = {"running": "running", "success": "ok", "failure": "FAILED", "idle": "halted"}
 _ARROWS = {
@@ -204,6 +208,12 @@ class Replay:
         ``sync_period`` seconds of the trace went by (never, if it is 0 or
         the trace has no times). Each event that changes something is a DELTA.
 
+        A replay holds at most :data:`MAX_PERIODIC_SYNCS` of these periodic
+        pairs. A gap between two events that asks for more than what is left
+        of that number (a jump from 0 to a Unix time, say) gets one pair, at
+        the last time the timer would have fired: the pairs before it would
+        say the same.
+
         Args:
             sync_period: Seconds between two HELLO and STATE pairs.
             timestamps: Put the time of each event in its frame.
@@ -216,13 +226,27 @@ class Replay:
             SentFrame("STATE", encoder.state(start), start),
         ]
         synced = start
+        allowance = MAX_PERIODIC_SYNCS
         for event in self.events:
             if sync_period > 0 and event.t is not None and synced is not None:
-                # The sender's timer fires whether or not anything changed.
-                while event.t - synced >= sync_period:
-                    synced += sync_period
-                    frames.append(SentFrame("HELLO", encoder.hello(), synced))
-                    frames.append(SentFrame("STATE", encoder.state(synced), synced))
+                # The sender's timer fires whether or not anything changed. How
+                # often it fired in a gap is worked out, not counted, so a
+                # jump of years in the trace's clock costs one step.
+                gap = event.t - synced
+                periods = gap // sync_period if gap >= sync_period else 0.0
+                if periods <= allowance:
+                    allowance -= int(periods)
+                    times = []
+                    for _ in range(int(periods)):
+                        synced += sync_period
+                        times.append(synced)
+                else:
+                    synced += periods * sync_period
+                    synced = synced if math.isfinite(synced) else event.t
+                    times = [synced]
+                for fired in times:
+                    frames.append(SentFrame("HELLO", encoder.hello(), fired))
+                    frames.append(SentFrame("STATE", encoder.state(fired), fired))
             data = encoder.encode(event)
             if data:
                 frames.append(SentFrame("DELTA", data, event.t, event))
@@ -326,4 +350,11 @@ def _graph_hashes(graph: ActionGraph, tree: FlatTree | None) -> Iterator[str]:
         yield graph_hash(build_graph(tree))
 
 
-__all__ = ["DEFAULT_SYNC_PERIOD", "Replay", "SentFrame", "frame_summary", "replay"]
+__all__ = [
+    "DEFAULT_SYNC_PERIOD",
+    "MAX_PERIODIC_SYNCS",
+    "Replay",
+    "SentFrame",
+    "frame_summary",
+    "replay",
+]

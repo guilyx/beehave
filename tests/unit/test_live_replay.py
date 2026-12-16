@@ -787,3 +787,96 @@ def test_a_graph_hash_made_in_the_other_guard_mode_is_not_another_tree(tmp_path:
     trace = parse_trace(GPS_LOST.replace(HEADER, header))
     assert replay(merged.graph, None, trace).different_tree
     assert not replay(walked.graph, None, trace).different_tree
+
+
+# ------------------------------------------------------- hostile traces ---
+
+TWO_ACTIONS = (
+    '<root BTCPP_format="3"><BehaviorTree ID="Main"><Sequence><Action ID="Takeoff"/>'
+    '<Action ID="Land"/></Sequence></BehaviorTree></root>'
+)
+NAMES = '{"beehave-trace": 1, "scheme": "name"}\n'
+
+
+@pytest.mark.parametrize("t", ["NaN", "Infinity", "-Infinity", "1e999"])
+def test_a_time_that_is_not_a_finite_number_is_refused(t: str) -> None:
+    text = HEADER + f'{{"t": {t}, "node": 6, "status": "RUNNING"}}\n'
+
+    with pytest.raises(TraceError, match="trace:2: t must be a finite number of seconds"):
+        parse_trace(text)
+
+
+def _two_action_run(*times: float) -> Replay:
+    graph = beehave.build_graph(beehave.flatten(beehave.parse_string(TWO_ACTIONS)))
+    steps = [("Takeoff", "RUNNING"), ("Takeoff", "SUCCESS"), ("Land", "RUNNING")]
+    lines = [
+        json.dumps({"node": node, "status": status, "t": t})
+        for (node, status), t in zip(steps, times, strict=True)
+    ]
+    return replay(graph, None, parse_trace(NAMES + "\n".join(lines) + "\n"))
+
+
+def test_a_long_gap_in_the_trace_is_one_sync_not_one_per_period() -> None:
+    # From 0 to a Unix time: 170 million sync periods went by.
+    run = _two_action_run(0.0, 1.7e9, 1.7e9 + 1)
+
+    frames = run.frames(sync_period=10.0)
+
+    assert [frame.kind for frame in frames] == [
+        "HELLO",
+        "STATE",
+        "DELTA",
+        "HELLO",
+        "STATE",
+        "DELTA",
+        "DELTA",
+    ]
+    assert frames[3].t == frames[4].t == 1.7e9  # the last time the timer fired
+
+
+def test_the_one_sync_of_a_long_gap_is_at_the_last_time_the_timer_fired() -> None:
+    run = _two_action_run(0.0, 1e9 + 25.0, 1e9 + 29.0)
+
+    frames = run.frames(sync_period=10.0)
+
+    assert [frame.t for frame in frames if frame.kind == "HELLO"] == [0.0, 1e9 + 20.0]
+
+
+def test_an_ordinary_gap_has_one_sync_per_period() -> None:
+    run = _two_action_run(0.0, 25.0, 29.0)
+
+    frames = run.frames(sync_period=10.0)
+
+    assert [frame.t for frame in frames if frame.kind == "HELLO"] == [0.0, 10.0, 20.0]
+
+
+def test_a_replay_has_a_bounded_number_of_periodic_syncs() -> None:
+    # Two gaps of 6,000 periods: the first is sent in full, the second is one pair.
+    run = _two_action_run(0.0, 60_000.0, 120_000.0)
+
+    frames = run.frames(sync_period=10.0)
+
+    assert sum(frame.kind == "HELLO" for frame in frames) == 1 + 6_000 + 1
+    assert frames[-2].t == 120_000.0
+
+
+def test_times_at_the_ends_of_the_float_range_do_not_loop_or_overflow() -> None:
+    run = _two_action_run(0.0, 1e308, -1e308)
+
+    frames = run.frames(sync_period=10.0, timestamps=True)
+
+    assert len(frames) <= 9
+    assert Decoder(run.graph).feed(b"".join(frame.data for frame in frames))
+
+
+@pytest.mark.parametrize("period", ["nan", "inf", "-1"])
+def test_replay_refuses_a_sync_period_that_is_not_a_finite_positive_number(
+    period: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = ["replay", DRONE, "--trace", NOMINAL, "-f", "frames", f"--sync-period={period}"]
+
+    with pytest.raises(SystemExit) as info:
+        main(args)
+
+    assert info.value.code == 2
+    assert "--sync-period: must be a finite number of seconds, 0 or more" in capsys.readouterr().err

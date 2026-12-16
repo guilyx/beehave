@@ -22,6 +22,7 @@ reads it and never writes one during a mission.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -183,6 +184,8 @@ def _transition(line: dict[str, Any], default: Scheme, where: str) -> Transition
     t = line.get("t")
     if t is not None and (isinstance(t, bool) or not isinstance(t, (int, float))):
         raise TraceError(f"{where}: t must be a number of seconds")
+    if t is not None and not math.isfinite(t):
+        raise TraceError(f"{where}: t must be a finite number of seconds")
     return Transition(node, status, None if t is None else float(t), scheme)
 
 
