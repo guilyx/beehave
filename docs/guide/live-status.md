@@ -414,6 +414,17 @@ matches checks made before any blackboard write. Inside a region it reads no
 check at all once a write was seen there: it cannot tell which branch a
 write belongs to. Such checks are "not shown".
 
+Inside a region the last answer is not always the one a step was decided on.
+A branch can end, and its region with it, on a check alone: no status change
+says when. The tracker works that step out when the next action starts,
+which can be ticks later, after another node (in another branch, or a
+reactive node above) asked the same question and got another answer. So for
+the edges of a region, and for halted steps while the run is in a region, a
+term is ruled out only when **no answer seen since the run entered the
+region agrees with it**. One that held earlier and does not hold now is
+shown as seen, and does not make the step a `guard` deviation. A term that
+never held still does.
+
 **What is not evaluated.** The count is only as good as the feed. When the
 tracker cannot know how many writes there were, it stops reading conditions
 until the next action finishes: their checks are "not shown", which can hide

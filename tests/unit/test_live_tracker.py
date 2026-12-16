@@ -651,6 +651,82 @@ def test_several_running_actions_are_all_in_the_state() -> None:
     ]
 
 
+WATCHED_BESIDE_A_LOOP = """
+<Parallel success_threshold="-1" failure_threshold="1">
+  <ReactiveFallback>
+    <Inverter><IsReady/></Inverter>
+    <Hold/>
+  </ReactiveFallback>
+  <KeepRunningUntilFailure>
+    <Parallel success_threshold="1" failure_threshold="1">
+      <Scan/>
+      <IsReady/>
+    </Parallel>
+  </KeepRunningUntilFailure>
+</Parallel>
+"""
+# uid: 1 Parallel, 2 ReactiveFallback, 3 Inverter, 4 IsReady, 5 Hold,
+#      6 KeepRunningUntilFailure, 7 Parallel, 8 Scan, 9 IsReady
+
+
+@BOTH
+@pytest.mark.parametrize("resets", [False, True], ids=["v3", "v4"])
+def test_a_branch_that_ended_unseen_is_not_judged_on_a_later_answer(
+    raw: bool, resets: bool
+) -> None:
+    # Found by the property test. Tick 1: IsReady holds, so the inner region
+    # succeeds on its second branch (a check: no status change says so) and
+    # halts Scan. Tick 2: IsReady no longer holds; the other branch of the
+    # outer region sees it first and halts Hold. Then the loop starts Scan
+    # again. The way there is "branch 2 and IsReady": true when it was taken,
+    # one tick ago, and false by the last answer.
+    track = tracker(WATCHED_BESIDE_A_LOOP, raw=raw)
+    assert not track.graph.diagnostics
+    idle = [(4, IDLE), (9, IDLE)] if resets else []
+
+    events = feed(
+        track,
+        (4, S),
+        (5, R),
+        (8, R),
+        (9, S),
+        (8, IDLE),
+        *idle,
+        (4, F),
+        (5, IDLE),
+        (8, R),
+        (9, F),
+        (8, IDLE),
+        (1, F),
+    )
+
+    assert not track.deviations
+    assert [(e.action, e.status) for e in events if e.action] == [
+        ("a1", "running"),
+        ("a2", "running"),
+        ("a2", "idle"),
+        ("a1", "idle"),
+        ("a2", "running"),
+        ("a2", "idle"),
+    ]
+    assert track.terminal == "FAILURE"
+    # The check is shown as it is: seen, with an answer that does not decide the step.
+    again = [e for e in events if e.action == "a2" and e.status == "running"][1]
+    assert [(check.label, check.seen) for check in again.checks] == [("IsReady", True)]
+
+
+def test_an_answer_that_never_agreed_still_rules_a_branch_out() -> None:
+    track = tracker(WATCHED_BESIDE_A_LOOP)
+
+    # As above, but IsReady never held: the inner region cannot have
+    # succeeded, so Scan cannot have been started again.
+    feed(track, (4, F), (8, R), (9, F), (8, IDLE), (8, R))
+
+    (deviation,) = track.deviations
+    assert deviation.reason is Reason.GUARD
+    assert deviation.message == "Parallel#2 -> Scan: the run shows that IsReady did not hold"
+
+
 def test_a_region_that_fails_halts_what_still_runs_in_it() -> None:
     track = tracker(f"<Fallback>{PARALLEL}<Land/></Fallback>")
     # uid: 1 Fallback, 2 Parallel, 3 Scan, 4 Fly, 5 Land

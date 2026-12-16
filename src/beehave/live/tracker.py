@@ -558,6 +558,8 @@ class Tracker:
         """The parallel regions the run is in, with the branches that started."""
         self._last: tuple[str, Outcome] | None = None
         self._observed: dict[tuple[str, int], bool] = {}
+        # Every answer a check gave while the run was in a region (see _seen).
+        self._answered: dict[str, set[bool]] = {}
         """What the run showed last since an action ended, by condition key and epoch."""
         self._writes: int | None = 0
         """How many blackboard writes were seen since an action ended: the
@@ -706,6 +708,7 @@ class Tracker:
             if found.check is not None and new in _RESULTS and self._writes is not None:
                 # The same answer again, on a later tick: it is the last one.
                 self._observed[found.check, self._writes] = new is Status.SUCCESS
+                self._answered.setdefault(found.check, set()).add(new is Status.SUCCESS)
             return []
         events: list[StatusEvent] = []
         if self._ended and new in _ACTIVE:
@@ -740,6 +743,7 @@ class Tracker:
             # A tree that waits, or watches a running action, checks again on
             # every tick: the last answer is the one a step was decided on.
             self._observed[node.check, self._writes] = succeeded
+            self._answered.setdefault(node.check, set()).add(succeeded)
 
     def _forget(self) -> None:
         """An action ended: what was seen before decides nothing after it."""
@@ -748,6 +752,7 @@ class Tracker:
         self._writes = 0
         if not self._active:
             self._blind = False
+            self._answered.clear()
 
     def _resolve(self, node: int | str, scheme: Scheme) -> _Tracked | None:
         candidates = self._index.by_key[scheme].get(node, [])
@@ -1108,6 +1113,14 @@ class Tracker:
         the graph. Anywhere else (a halted edge, an edge of a region) only a
         check before any write can be matched, and inside a region none once
         a write was seen there.
+
+        Inside a region there is one more limit. A branch can end, and the
+        region with it, on a check alone: no status change says when. The
+        step is only worked out when the next action starts, which can be
+        ticks later, after another node asked the same question and got
+        another answer. So there, a term is ruled out only when no answer
+        seen since the run entered the region agrees with it: the last
+        answer alone does not say what held when the step was taken.
         """
         condition = literal.condition
         if self._blind and self._active:
@@ -1115,7 +1128,13 @@ class Tracker:
         if not exact and (self._writes != 0 or condition.epoch != 0):
             return None
         seen = self._observed.get((condition.key, condition.epoch))
-        return None if seen is None else seen == literal.positive
+        if seen is None:
+            return None
+        holds = seen == literal.positive
+        agreed_before = literal.positive in self._answered.get(condition.key, ())
+        if not holds and not exact and self._active and agreed_before:
+            return None
+        return holds
 
     def _deviation(
         self, reason: Reason, source: str, outcome: str | None, target: str, message: str

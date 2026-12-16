@@ -58,6 +58,17 @@ listed here under **Changed** or **Removed**.
 - The phase view example in the Python API guide showed three transitions out
   of the drone's `Takeoff`; there are four since 0.11.0 (the fourth is the
   halted edge to the failsafe). A test now keeps that example in step.
+- Live status: the tracker no longer flags a `guard` deviation for a run the
+  graph allows, in one case a property test found. Inside a parallel region
+  a branch can end on a check alone, with no status change; the tracker
+  works that step out when the next action starts, and it judged it on the
+  last answer of the condition, which another node may have asked again on a
+  later tick. Example: a `ReactiveFallback` watching `C0` beside a
+  `KeepRunningUntilFailure` over a `Parallel` whose second branch is `C0`.
+  For the edges of a region, a guard term is now ruled out only when no
+  answer seen since the run entered the region agrees with it. A check that
+  never held is still a deviation. The graph and the reference interpreter
+  were right; nothing changes outside regions.
 - Version 2 documents were written by Beehave 0.5 to 0.10, not "0.5 to 0.9"
   as the 0.11.0 notes, the guides and `beehave.schema` said: 0.10.0 also
   writes `"version": 2`.

@@ -249,11 +249,14 @@ flag.
   only possible when no action still runs inside. The tracker does not count
   thresholds (a branch can end without running an action, unseen); it
   requires the region to end the way the branch that ended last did.
-- Guards: the last answer of a check counts. For halted edges and edges of a
-  region, only checks before any blackboard write are matched, and none
-  inside a region once a write was seen there. A check that cannot be
-  matched is "not shown": it can hide a `guard` deviation and never invents
-  one.
+- Guards: the last answer of a check counts, except inside a region, where
+  a step that ended unseen (a branch that ends on a check) is only worked out
+  when the next action starts: there a term is ruled out only when no answer
+  seen since the run entered the region agrees with it. For halted edges
+  and edges of a region, only checks before any blackboard write are
+  matched, and none inside a region once a write was seen there. A check
+  that cannot be matched is "not shown": it can hide a `guard` deviation and
+  never invents one.
 - Classification is unchanged in form and narrower in effect: only nodes the
   walk reported account for a step. A deviation around a drawn loop, reactive
   node or Parallel is `unexplained`.

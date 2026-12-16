@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from hypothesis import HealthCheck, assume, given, settings
+from hypothesis import HealthCheck, assume, example, given, settings
 from hypothesis import strategies as st
 
 from beehave.flatten import flatten
@@ -36,7 +36,9 @@ from tests.property.test_hard_cases_match_execution import (
     FAILED,
     LOOPS,
     RUNNING,
+    SAME_TICK,
     Machine,
+    World,
     action_paths,
     graph_for,
     worlds,
@@ -401,24 +403,62 @@ def hard_story(log: Sequence[tuple[Any, ...]]) -> tuple[list[tuple[int, str]], s
     return told_by_log, {DONE: "SUCCESS", FAILED: "FAILURE"}.get(result)
 
 
+HardRun = tuple[HardSpec, str, World, bool, bool]
+"""A tree, how its loops go round, the world it runs in, whether conditions
+are reset every tick, and whether the tracker is given the tree."""
+
+
+@st.composite
+def hard_runs(draw: st.DrawFn) -> HardRun:
+    """A run of a tree the walk draws exactly, with everything the tree does not decide."""
+    spec = draw(HARD_TREES)
+    loops = draw(st.sampled_from(LOOPS))
+    graph = graph_for(hard_flat_tree(spec), loops)
+    # Only what the walk says is exact: a diagnostic is the graph saying that
+    # a step may be missing, and the unit tests pin how such a step is classed.
+    assume(not graph.diagnostics)
+    assume(graph.actions)
+    world = draw(worlds(len(graph.actions), loops))
+    resets = draw(st.booleans())
+    with_tree = draw(st.booleans())
+    return spec, loops, world, resets, with_tree
+
+
+# A branch of a region ends on a check, unseen, and the same condition gives
+# another answer to another node before the next action starts: the tracker
+# judged the step on that later answer and flagged a run the graph allows.
+_INNER: HardSpec = (
+    'Parallel success_threshold="1" failure_threshold="1"',
+    (("Act", ()), ("C0", ())),
+)
+ENDED_UNSEEN: HardSpec = (
+    'Parallel success_threshold="-1" failure_threshold="1"',
+    (
+        ("ReactiveFallback", (("Inverter", (("C0", ()),)), ("Act", ()))),
+        ("KeepRunningUntilFailure", (_INNER,)),
+    ),
+)
+_C0_THEN_NOT = (
+    {"C0": True, "C1": False, "C2": False},
+    {"C0": False, "C1": False, "C2": False},
+)
+_FAIL_AT_ONCE = (((1, False),), ((1, False),))
+
+
 @settings(
     max_examples=1200,
     deadline=None,
     suppress_health_check=[HealthCheck.filter_too_much, HealthCheck.too_slow],
 )
-@given(spec=HARD_TREES, loops=st.sampled_from(LOOPS), data=st.data())
-def test_the_tracker_follows_loops_halts_and_parallel_regions(
-    spec: HardSpec, loops: str, data: st.DataObject
-) -> None:
+@given(run=hard_runs())
+@example(run=(ENDED_UNSEEN, SAME_TICK, World(_C0_THEN_NOT, _FAIL_AT_ONCE, SAME_TICK), False, True))
+@example(run=(ENDED_UNSEEN, SAME_TICK, World(_C0_THEN_NOT, _FAIL_AT_ONCE, SAME_TICK), True, False))
+def test_the_tracker_follows_loops_halts_and_parallel_regions(run: HardRun) -> None:
+    spec, loops, world, resets, with_tree = run
     flat = hard_flat_tree(spec)
     graph = graph_for(flat, loops)
-    # Only what the walk says is exact: a diagnostic is the graph saying that
-    # a step may be missing, and the unit tests pin how such a step is classed.
-    assume(not graph.diagnostics)
-    assume(graph.actions)
-    world = data.draw(worlds(len(graph.actions), loops))
-    resets = data.draw(st.booleans(), label="conditions are reset every tick")
-    with_tree = data.draw(st.booleans(), label="with the tree")
+    # A pinned example must be a tree the walk draws exactly, like a drawn one.
+    assert not graph.diagnostics
     log = Machine(flat, world).run()
     transitions = hard_transitions(flat, log, resets=resets)
     index = {vertex.id: position for position, vertex in enumerate(graph.actions)}
