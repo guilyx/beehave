@@ -23,6 +23,7 @@ import pytest
 import beehave
 from beehave.config import load_config
 from tests.conftest import EXAMPLES, FIXTURES
+from tests.unit.test_schema import HARD_TREES
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -626,7 +627,8 @@ def test_a_region_inside_a_phase_is_a_group(show: Callable[[beehave.ActionGraph]
     frame = tab.locator("#bh-svg .region").bounding_box()
     for vertex in ("r1", "a2", "a3", "r1_success", "r1_failure"):
         box = tab.locator(f'.row[data-id="{vertex}"] .shape').bounding_box()
-        assert frame["y"] <= box["y"] and box["y"] + box["height"] <= frame["y"] + frame["height"]
+        assert frame["y"] <= box["y"]
+        assert box["y"] + box["height"] <= frame["y"] + frame["height"]
     assert "branch 1" in _arcs(tab)
     assert "branch 2 if door open" in _arcs(tab)
 
@@ -686,22 +688,18 @@ def test_a_region_over_two_phases_is_a_box_of_its_own(
 def test_pages_of_generated_hard_trees_draw_without_an_error(
     show: Callable[[beehave.ActionGraph], Any],
 ) -> None:
-    from tests.unit.test_schema import HARD_TREES
-
-    for body in HARD_TREES.values():
-        body = body.replace("BatteryCritical", "C").replace("Ready", "E").replace("Seen", "G")
-        ontology = beehave.Ontology(
-            actions={
-                name: beehave.OntologyEntry(phase=phase)
-                for name, phase in (
-                    ("TakeOff", "Takeoff"),
-                    ("Scan", "Search"),
-                    ("Track", "Land"),
-                    ("Land", "Land"),
-                    ("LandNow", "Land"),
-                )  # fmt: skip
-            }
-        )
+    phases = {
+        "TakeOff": "Takeoff",
+        "Scan": "Search",
+        "Track": "Land",
+        "Land": "Land",
+        "LandNow": "Land",
+    }
+    ontology = beehave.Ontology(
+        actions={name: beehave.OntologyEntry(phase=phase) for name, phase in phases.items()}
+    )
+    for tree in HARD_TREES.values():
+        body = tree.replace("BatteryCritical", "C").replace("Ready", "E").replace("Seen", "G")
         graph = _hard(body, ontology)
         tab = show(graph)
         view = beehave.phase_view(graph)
