@@ -6,14 +6,14 @@ from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import TYPE_CHECKING
 
-from beehave.flatten import FlatTree, flatten
+from beehave.flatten import DEFAULT_MAX_NODES, FlatTree, flatten
 from beehave.ontology import apply_ontology
 from beehave.parsers import parse_file
 from beehave.parsers.pytrees import from_py_trees
 from beehave.phases import PhaseView, phase_view
 from beehave.simplify import DEFAULT_MAX_GUARD_ATOMS, simplify_guards
 from beehave.stats import Stats, compute_stats
-from beehave.walk import DEFAULT_MAX_PATHS, build_graph
+from beehave.walk import DEFAULT_MAX_PATHS, DEFAULT_MAX_STEPS, build_graph
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -53,13 +53,15 @@ class Analysis:
         return phase_view(self.graph)
 
 
-def analyze(
+def analyze(  # noqa: PLR0913
     *paths: str | Path,
     tree: str | None = None,
     config: Config | None = None,
     max_paths: int = DEFAULT_MAX_PATHS,
     simplify: bool = True,
     max_guard_atoms: int = DEFAULT_MAX_GUARD_ATOMS,
+    max_nodes: int = DEFAULT_MAX_NODES,
+    max_steps: int = DEFAULT_MAX_STEPS,
 ) -> Analysis:
     """Load tree files and build the action graph of one tree.
 
@@ -73,6 +75,11 @@ def analyze(
             guards (:func:`beehave.simplify_guards`). ``False`` keeps one edge
             per way through the tree, with the checks made on that way.
         max_guard_atoms: Cap on the distinct checks of a guard to simplify.
+        max_nodes: Cap on the nodes of the tree once its subtrees are inlined;
+            a larger tree is refused.
+        max_steps: Cap on the steps of the search for transitions, over the
+            whole graph; a tree that needs more is truncated and a
+            ``too-many-paths`` diagnostic says where.
 
     Returns:
         The document, the flattened tree and its action graph.
@@ -86,16 +93,20 @@ def analyze(
         >>> print(beehave.to_mermaid(result.graph))  # doctest: +SKIP
     """
     document = parse_file(*paths, config=config)
-    return _label(_analyze(document, tree, max_paths, simplify, max_guard_atoms), config)
+    return _label(
+        _analyze(document, tree, max_paths, simplify, max_guard_atoms, max_nodes, max_steps), config
+    )
 
 
-def analyze_py_trees(
+def analyze_py_trees(  # noqa: PLR0913
     tree: object,
     *,
     config: Config | None = None,
     max_paths: int = DEFAULT_MAX_PATHS,
     simplify: bool = True,
     max_guard_atoms: int = DEFAULT_MAX_GUARD_ATOMS,
+    max_nodes: int = DEFAULT_MAX_NODES,
+    max_steps: int = DEFAULT_MAX_STEPS,
 ) -> Analysis:
     """Build the action graph of a live py_trees tree.
 
@@ -109,6 +120,11 @@ def analyze_py_trees(
         max_paths: Cap on guarded transitions per action outcome.
         simplify: Merge the edges between two vertices and simplify their guards.
         max_guard_atoms: Cap on the distinct checks of a guard to simplify.
+        max_nodes: Cap on the nodes of the tree once its subtrees are inlined;
+            a larger tree is refused.
+        max_steps: Cap on the steps of the search for transitions, over the
+            whole graph; a tree that needs more is truncated and a
+            ``too-many-paths`` diagnostic says where.
 
     Returns:
         The document, the tree and its action graph.
@@ -122,14 +138,22 @@ def analyze_py_trees(
         >>> print(beehave.to_mermaid(result.graph))  # doctest: +SKIP
     """
     document = from_py_trees(tree, config=config)
-    return _label(_analyze(document, None, max_paths, simplify, max_guard_atoms), config)
+    return _label(
+        _analyze(document, None, max_paths, simplify, max_guard_atoms, max_nodes, max_steps), config
+    )
 
 
-def _analyze(
-    document: Document, tree: str | None, max_paths: int, simplify: bool, max_guard_atoms: int
+def _analyze(  # noqa: PLR0913, PLR0917
+    document: Document,
+    tree: str | None,
+    max_paths: int,
+    simplify: bool,
+    max_guard_atoms: int,
+    max_nodes: int,
+    max_steps: int,
 ) -> Analysis:
-    flat = flatten(document, tree)
-    graph = build_graph(flat, max_paths=max_paths)
+    flat = flatten(document, tree, max_nodes=max_nodes)
+    graph = build_graph(flat, max_paths=max_paths, max_steps=max_steps)
     if simplify:
         graph = simplify_guards(graph, max_atoms=max_guard_atoms)
     graph = replace(graph, diagnostics=document.diagnostics + graph.diagnostics)

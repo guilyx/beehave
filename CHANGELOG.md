@@ -10,6 +10,20 @@ listed here under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Security
+
+- A small tree can no longer make the analysis run for minutes or use up the
+  memory. The search for the transitions of a graph has a budget of steps
+  (`max_steps`, 1,000,000 by default, a parameter of `analyze`,
+  `analyze_py_trees`, `build_graph` and `find_gaps`) that also counts the
+  ways through the checks that lead nowhere; when it runs out, the graph is
+  truncated there and a `too-many-paths` diagnostic says where. A tree that
+  has more than 100,000 nodes once its subtrees are inlined is refused with a
+  `FlattenError` (`max_nodes`, a parameter of `analyze` and `flatten`); the
+  largest public tree in the test corpus has 62 nodes and takes about 1,000
+  steps. A chain of thousands of checks is no longer a `RecursionError` in
+  the walk.
+
 ## [0.11.0] - 2026-12-16
 
 ### Added

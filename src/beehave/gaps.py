@@ -67,7 +67,7 @@ from beehave.rules import (
     UNREACHABLE_ACTION,
     UNREACHABLE_END,
 )
-from beehave.walk import DEFAULT_MAX_PATHS, build_graph
+from beehave.walk import DEFAULT_MAX_PATHS, DEFAULT_MAX_STEPS, build_graph
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
@@ -331,6 +331,7 @@ def find_gaps(
     *,
     config: Config | None = None,
     max_paths: int = DEFAULT_MAX_PATHS,
+    max_steps: int = DEFAULT_MAX_STEPS,
 ) -> GapReport:
     """Run the lint rules on an action graph and the tree it was built from.
 
@@ -347,6 +348,8 @@ def find_gaps(
             off or given another severity.
         max_paths: The cap the graph was built with, if not the default.
             Only used when ``graph`` is not the walk's own.
+        max_steps: The search budget the graph was built with, if not the
+            default. Used like ``max_paths``.
 
     Returns:
         The findings of every enabled rule.
@@ -369,7 +372,7 @@ def find_gaps(
     }
     # One edge of the walk is one way through the tree: one alternative at most.
     merged = graph.simplified or any(len(e.guard.alternatives) > 1 for e in graph.edges)
-    walked = build_graph(tree, max_paths=max_paths) if merged else graph
+    walked = build_graph(tree, max_paths=max_paths, max_steps=max_steps) if merged else graph
     if {_step(e) for e in walked.edges} != {_step(e) for e in graph.edges}:
         raise ValueError(
             f"the graph of '{graph.tree}' does not match the walk of the tree it is checked "

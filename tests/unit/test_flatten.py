@@ -217,3 +217,27 @@ def test_literal_before_autoremap_is_fine() -> None:
     )
 
     assert flatten(doc).diagnostics == ()
+
+
+def _doubling(levels: int) -> str:
+    """``levels`` trees that each use the next one twice: 2**levels copies of the last."""
+    trees = [
+        (f"T{i}", f'<Sequence><SubTree ID="T{i + 1}"/><SubTree ID="T{i + 1}"/></Sequence>')
+        for i in range(levels)
+    ]
+    return _doc('<SubTree ID="T0"/>', *trees, (f"T{levels}", "<A/>"))
+
+
+def test_a_tree_that_inlines_to_too_many_nodes_is_refused() -> None:
+    doc = parse_string(_doubling(40))  # 2**40 actions once inlined
+
+    with pytest.raises(FlattenError, match="more than 100000 nodes once its subtrees are inlined"):
+        flatten(doc)
+
+
+def test_the_node_cap_is_a_parameter() -> None:
+    doc = parse_string(_doubling(3))  # 1 + 2 + 4 + 8 subtrees, 7 sequences, 8 actions
+
+    assert sum(1 for _ in flatten(doc, max_nodes=30).root.walk()) == 30
+    with pytest.raises(FlattenError, match="more than 29 nodes"):
+        flatten(doc, max_nodes=29)
