@@ -1,4 +1,4 @@
-# 0016. Keep operator labels as an annotation on the graph, read from an ontology in the config
+# 0017. Keep operator labels as an annotation on the graph, read from an ontology in the config
 
 - **Status:** Accepted
 - **Date:** 2026-12-16

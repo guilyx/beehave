@@ -148,7 +148,7 @@ colour-blind readers.
 Text, Mermaid and DOT show the tree's names, or the operator labels of the
 project's ontology with `labels="operator"`. The labels are an annotation on
 the graph, outside its hash; JSON always carries both
-([ADR 0016](adr/0016-operator-labels-from-an-ontology.md)).
+([ADR 0017](adr/0017-operator-labels-from-an-ontology.md)).
 
 ## Errors and diagnostics
 
