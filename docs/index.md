@@ -149,6 +149,11 @@ again. The same works for [mobile robots and manipulators](guide/examples.md).
     A drone mission, a mobile robot navigating with recovery, and a
     pick-and-place arm, each in BT.CPP v3, v4 and py_trees.
 
+- **[Where it helps](guide/where-it-helps.md)**
+
+    Change reviews, failure reviews, CI checks, migrations, and how Beehave
+    differs from editors, renderers and model checkers.
+
 - **[Formats](guide/formats.md)**
 
     BehaviorTree.CPP v3 and v4, `SKIPPED` and scripts, and py_trees.

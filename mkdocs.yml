@@ -17,6 +17,7 @@ nav:
   - Guide:
       - Getting started: guide/getting-started.md
       - Examples: guide/examples.md
+      - Where it helps: guide/where-it-helps.md
       - Formats: guide/formats.md
       - Subtrees and includes: guide/subtrees.md
       - Guards: guide/guards.md
