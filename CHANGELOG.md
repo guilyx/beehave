@@ -34,6 +34,18 @@ listed here under **Changed** or **Removed**.
   trees has one, so no pinned output changed. The LTL spike now lists
   unknown custom nodes and run-time errors among its assumptions.
 
+- `examples/beehave.yaml` lists `LandNow` under `safety: actions:`. It had
+  `kind: safety` in the ontology only, which is a tag for operators and does
+  not make a safety action, so with the examples' config the drone's gap was
+  a warning and `beehave lint --exit-code --fail-on error` exited with 0.
+  It is now the `safety-fall-through` error the lint guide shows, and that
+  command exits with 3. Without `-c` nothing changes.
+- A new info diagnostic, `ontology-safety-kind`, says when an action of the
+  tree has an ontology entry with `kind: safety` and is not listed under
+  `safety.actions`. `beehave.apply_ontology` takes the safety actions as an
+  optional `safety=` argument for this; `beehave.analyze` passes the
+  config's.
+
 ### Fixed
 
 - Nested loops of one kind no longer print guards that read as a

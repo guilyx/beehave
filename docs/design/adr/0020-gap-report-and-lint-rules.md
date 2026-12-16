@@ -102,7 +102,11 @@ finding. `--labels operator` shows them on the witness edges of the text and
 Markdown reports, so that they read like `beehave graph --labels operator`;
 the JSON report has both names for every action and guard term. The
 ontology's `kind` stays a free tag: `kind: safety` does not tag a safety
-action.
+action. That is a trap (the examples' own config fell into it: `LandNow` had
+the kind and no safety tag, so the flagship gap was a warning), so an action
+with such an entry that is not under `safety.actions` gets an info
+diagnostic, `ontology-safety-kind`. A diagnostic and not a rule: it is about
+the config, not about the tree.
 
 **Each rule was tuned on the examples and on 61 public trees**, and cut when
 its findings were ones a tree author would call wrong:

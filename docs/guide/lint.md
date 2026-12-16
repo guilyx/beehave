@@ -336,10 +336,13 @@ safety:
     - EmergencyStop
 ```
 
-The drone's gap is then an error:
+The examples' config,
+[`examples/beehave.yaml`](https://github.com/guilyx/beehave/blob/main/examples/beehave.yaml),
+lists `LandNow`. With it the drone's gap is an error, and
+`beehave lint --exit-code --fail-on error` exits with 3:
 
 ```console
-$ beehave lint examples/aerial/drone_mission.xml -q
+$ beehave lint examples/aerial/drone_mission.xml -c examples/beehave.yaml -q
 examples/aerial/drone_mission.xml:14: error: when safety action LandNow fails, Arm runs next: the tree carries on with the nominal path [safety-fall-through BH205]
     node: mission_with_failsafe/failsafe/LandNow
     edge: LandNow --[failure]--> Arm
@@ -399,11 +402,13 @@ A finding is written for whoever maintains the tree, so it always names its
 node the way the tree does and gives its stable path. A project with an
 [ontology](configuration.md#operator-labels) gets exactly the same findings
 as one without. `--labels operator` only changes how the witness edges read,
-to match what `beehave graph --labels operator` prints:
+to match what `beehave graph --labels operator` prints (the finding is the
+error of the section above: the examples' config also lists `LandNow` as a
+safety action):
 
 ```console
 $ beehave lint examples/aerial/drone_mission.xml -c examples/beehave.yaml --labels operator -q
-examples/aerial/drone_mission.xml:14: warning: when LandNow fails, Arm runs next, although it otherwise starts only when not IsBatteryCritical [fall-through BH204]
+examples/aerial/drone_mission.xml:14: error: when safety action LandNow fails, Arm runs next: the tree carries on with the nominal path [safety-fall-through BH205]
     node: mission_with_failsafe/failsafe/LandNow
     edge: Emergency landing --[failure]--> Arming the motors
     edge: START --[battery not critical]--> Arming the motors
@@ -419,6 +424,13 @@ An ontology entry and a safety tag are independent. An action can have both;
 the ontology's `kind` is a free tag for operators, so `kind: safety` does not
 make an action a safety action: only
 [`safety.actions`](configuration.md#lint-rules-and-safety-actions) does.
+Because that is easy to get wrong, Beehave says so in an info line when an
+action of the tree has an ontology entry of kind `safety` and is not a safety
+action (`ontology-safety-kind`):
+
+```text
+beehave: mission.xml:14: info: LandNow: its ontology entry has the kind 'safety', but it is not listed under safety.actions, so the lint safety rules do not apply to it; add it there if the robot relies on it to stay safe [ontology-safety-kind]
+```
 
 ### From Python
 

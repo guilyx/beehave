@@ -1432,15 +1432,14 @@ def test_cli_lint_shows_operator_labels_on_request(capsys: pytest.CaptureFixture
 
     assert main(["lint", DRONE, "-q", "-c", config]) == 0
     plain = capsys.readouterr().out
-    assert main(["lint", DRONE, "-q"]) == 0
-    assert capsys.readouterr().out == plain  # an ontology alone changes nothing
     assert main(["lint", DRONE, "-q", "-c", config, "--labels", "operator"]) == 0
     out = capsys.readouterr().out
 
+    # The example config lists LandNow under safety.actions: the gap is an error.
     # The finding keeps the node's name and path; the witness edges read as the operator's.
     assert (
-        "warning: when LandNow fails, Arm runs next, although it "
-        "otherwise starts only when not IsBatteryCritical [fall-through BH204]\n"
+        "error: when safety action LandNow fails, Arm runs next: the tree carries on "
+        "with the nominal path [safety-fall-through BH205]\n"
         "    node: mission_with_failsafe/failsafe/LandNow\n"
         "    edge: Emergency landing --[failure]--> Arming the motors\n"
         "    edge: START --[battery not critical]--> Arming the motors\n"
@@ -1463,7 +1462,7 @@ def test_cli_lint_reads_py_trees(capsys: pytest.CaptureFixture[str]) -> None:
 
     assert main(["lint", "--py-trees", spec, "-c", config, "-q", "--exit-code"]) == 3
 
-    assert "when LandNow fails, Arm runs next" in capsys.readouterr().out
+    assert "when safety action LandNow fails, Arm runs next" in capsys.readouterr().out
 
 
 def test_cli_lint_reports_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

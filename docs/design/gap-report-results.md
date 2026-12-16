@@ -27,7 +27,10 @@ cannot drift silently.
   Arm runs next, although it otherwise starts only when not
   IsBatteryCritical`. The failsafe sits under reactive nodes, which are drawn
   exactly, so the finding is asserted; with `LandNow` tagged as a safety
-  action it is an error (`safety-fall-through`).
+  action it is an error (`safety-fall-through`). The examples' config
+  (`examples/beehave.yaml`) tags it, so with `-c examples/beehave.yaml` the
+  `fall-through` column of this row is that error instead. The table is
+  without a config.
 - **`NavigateToGoal` in py_trees** has the fall-through its XML twin avoids:
   py_trees has no `IfThenElse`, and a `Selector` lets a failed `PlanToDock`,
   `FollowDockPath` or `DockRobot` start navigation with a low battery. One
