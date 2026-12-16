@@ -263,11 +263,17 @@ can carry both counts. Each is then written with its loop, so that
 count contradicting itself: the loop's `name` when no other such loop of the
 tree has it, its [stable path](node-ids.md) otherwise.
 
-```text
+```console
+$ beehave graph nested.xml --raw-guards -q
+...
 FlyLeg --[failure and leg: fewer than 3 attempts failed]--> FlyLeg
 FlyLeg --[failure and leg: 3 attempts failed and mission: fewer than 3 attempts failed]--> FlyLeg
 FlyLeg --[failure and leg: 3 attempts failed and mission: 3 attempts failed]--> FlyHome
 ```
+
+With [simplified guards](guards.md), the default, the two ways back are one
+edge: `failure and (leg: fewer than 3 attempts failed or mission: fewer than
+3 attempts failed)`.
 
 The count of a loop that is not inside another of its kind reads as above,
 with nothing in front. The guard term's `key` is the same either way, so the
