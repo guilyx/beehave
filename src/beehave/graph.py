@@ -92,6 +92,10 @@ class Condition:
             bookkeeping action) come before the check on the way from the
             edge's source. A write may change what the condition reads, so
             the same key at two epochs is two checks.
+        operator_label: What the condition means to an operator when it holds,
+            from the project's ontology, if it has an entry.
+        operator_negated_label: The same for when it does not hold, if not
+            ``"not <operator_label>"``.
     """
 
     key: str
@@ -99,6 +103,8 @@ class Condition:
     negated_label: str | None = field(default=None, compare=False)
     node: NodeRef | None = field(default=None, compare=False)
     epoch: int = 0
+    operator_label: str | None = field(default=None, compare=False)
+    operator_negated_label: str | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -116,6 +122,14 @@ class Literal:
         if self.positive:
             return self.condition.label
         return self.condition.negated_label or f"not {self.condition.label}"
+
+    @property
+    def operator_label(self) -> str | None:
+        """The literal in the operator's words, if the ontology labels its condition."""
+        label = self.condition.operator_label
+        if label is None or self.positive:
+            return label
+        return self.condition.operator_negated_label or f"not {label}"
 
 
 @dataclass(frozen=True)
@@ -176,18 +190,46 @@ class Guard:
             for alternative in self.alternatives
         )
 
+    def format(self, text: Callable[[Literal], str] = str) -> str:
+        """Return the formula with each literal written by ``text``; ``""`` for no guard.
+
+        Literals that read the same in one alternative (the same condition
+        after a blackboard write) are written once.
+        """
+        texts = [list(dict.fromkeys(text(lit) for lit in alt)) for alt in self.alternatives]
+        if len(texts) == 1:
+            return " and ".join(texts[0])
+        return " or ".join(
+            " and ".join(text) if len(text) == 1 else f"({' and '.join(text)})" for text in texts
+        )
+
     def __str__(self) -> str:
         """Return the formula as text, e.g. ``"A or (B and not C)"``; ``""`` for no guard.
 
         A check repeated in one alternative with the same label (the same
         condition after a blackboard write) is written once.
         """
-        texts = [list(dict.fromkeys(str(lit) for lit in alt)) for alt in self.alternatives]
-        if len(texts) == 1:
-            return " and ".join(texts[0])
-        return " or ".join(
-            " and ".join(text) if len(text) == 1 else f"({' and '.join(text)})" for text in texts
-        )
+        return self.format()
+
+
+@dataclass(frozen=True)
+class Operator:
+    """What an action means to an operator, from the project's ontology.
+
+    It is an annotation: it never replaces the vertex's own label and type,
+    and it is not part of the graph hash.
+
+    Attributes:
+        label: The text to show an operator, e.g. ``"Planning a route"``.
+        phase: The task phase the action belongs to, e.g. ``"Transit"``.
+        kind: A free tag for the sort of action, e.g. ``"motion"``.
+        target: A free tag for what the action acts on, e.g. ``"survey_point"``.
+    """
+
+    label: str | None = None
+    phase: str | None = None
+    kind: str | None = None
+    target: str | None = None
 
 
 @dataclass(frozen=True)
@@ -207,6 +249,9 @@ class Vertex:
         node: For actions and parallel regions, the node's stable path and runtime ids.
         region: The ID of the parallel region the vertex is in, if any (the
             innermost one).
+        node: For actions, the node's stable path and runtime ids.
+        operator: For actions the project's ontology describes, what the
+            action means to an operator.
     """
 
     id: str
@@ -219,6 +264,7 @@ class Vertex:
     location: SourceLocation | None = field(default=None, compare=False)
     node: NodeRef | None = field(default=None, compare=False)
     region: str | None = None
+    operator: Operator | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -287,6 +333,9 @@ class ActionGraph:
         tree_hash: The content hash of the flattened tree the graph was built
             from (:func:`beehave.tree_hash`), if known.
         regions: The parallel regions, in document order.
+        phases: The task phases of the project's ontology, in mission order,
+            if it lists them. An annotation, like the operator labels: it
+            orders the phase view and is not part of the graph hash.
         simplified: Whether the guards were simplified and the edges between
             two vertices merged (:func:`beehave.simplify_guards`).
     """
@@ -299,6 +348,7 @@ class ActionGraph:
     node_count: int = 0
     tree_hash: str | None = field(default=None, compare=False)
     regions: tuple[Region, ...] = ()
+    phases: tuple[str, ...] = field(default=(), compare=False)
     simplified: bool = False
 
     def vertex(self, vertex_id: str) -> Vertex:

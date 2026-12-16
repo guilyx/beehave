@@ -306,6 +306,56 @@ FollowDockPath --[failure]--> ComputePathToPose
 DockRobot --[failure]--> ComputePathToPose
 ```
 
+## In operator words
+
+[`examples/beehave.yaml`](https://github.com/guilyx/beehave/blob/main/examples/beehave.yaml)
+also holds an ontology for the three examples: a label, a task phase and tags
+for each action, and a label for each condition. The graphs above do not
+change; `--labels operator` shows the same graph in the operator's words:
+
+```console
+$ beehave graph examples/aerial/drone_mission.xml -c examples/beehave.yaml --labels operator -q
+START --[battery critical]--> Emergency landing
+START --[battery not critical]--> Arming the motors
+Emergency landing --[success]--> SUCCESS
+Emergency landing --[failure]--> Arming the motors
+Arming the motors --[success]--> Taking off
+Arming the motors --[failure]--> FAILURE
+Taking off --[success and battery OK for the survey]--> Flying to survey_point
+Taking off --[success and battery too low for the survey]--> Flying home
+...
+```
+
+The gap reads the same way: a failed "Emergency landing" leads to "Arming the
+motors". In the mobile example, `ComputePathToPose` reads "Planning a route",
+and "Planning a route to the dock" inside the `Dock` subtree. The JSON output
+carries both names, with each action's phase (`Takeoff`, `Transit`, `Search`,
+`Return`, `Land`). See [Operator labels](https://guilyx.github.io/beehave/guide/configuration/#operator-labels).
+
+One file serves the three robots, so each tree uses only part of it. Without
+`-q`, Beehave says so in one info line (`ontology-unused`).
+
+## Recorded runs
+
+Two examples come with traces: node status changes, one per line, as a
+runtime would report them. `beehave replay` follows a trace on the graph:
+
+```console
+$ beehave replay examples/aerial/drone_mission.xml --trace examples/aerial/traces/divert.jsonl --no-next -q
+START -> Arm ok -> TakeOff ok -> FlyToWaypoint ok -> CaptureImage ok -> FlyHome FAILED -> FindLandingSpot ok -> FlyToLandingSpot ok -> Land ok -> Disarm ok -> SUCCESS
+...
+```
+
+| Trace | Shows |
+| --- | --- |
+| `aerial/traces/nominal.jsonl` | A survey flight where everything works. |
+| `aerial/traces/divert.jsonl` | `FlyHome` fails, and the fallback lands somewhere else. |
+| `aerial/traces/retry.jsonl` | `FlyToWaypoint` fails once and is tried again: a step the graph does not show yet, flagged as a known approximation. |
+| `mobile/traces/recovery.jsonl` | `FollowPath` fails while stuck: back up, plan again. |
+
+The traces were made by Beehave's reference interpreter with chosen outcomes
+and durations, not on a robot. See [Live status](https://guilyx.github.io/beehave/guide/live-status/).
+
 ## Adding an example
 
 Good examples are small (under about 30 nodes), use names any robotics

@@ -22,9 +22,12 @@ nav:
       - Guards: guide/guards.md
       - Node ids and paths: guide/node-ids.md
       - Comparing two trees: guide/diff.md
+      - Live status: guide/live-status.md
+      - Wire format: guide/wire-format.md
       - Command line: guide/cli.md
       - Configuration: guide/configuration.md
       - Output formats: guide/output-formats.md
+      - Phase view, schema and viewer: guide/operator-view.md
       - Python API: guide/python-api.md
   - Design:
       - design/index.md
@@ -33,6 +36,7 @@ nav:
       - Phase 1 results: design/phase-1-results.md
       - Roadmap: design/roadmap.md
       - Key concepts: design/concepts.md
+      - Operator view: design/operator-view.md
       - Decisions (ADRs):
           - design/adr/README.md
           - 0001 Record decisions: design/adr/0001-record-architecture-decisions.md
@@ -51,6 +55,9 @@ nav:
           - 0014 Bookkeeping actions: design/adr/0014-bookkeeping-actions.md
           - 0015 Graph diff: design/adr/0015-graph-diff-by-path.md
           - 0016 Simplified guards: design/adr/0016-simplified-guards.md
+          - 0017 Operator labels: design/adr/0017-operator-labels-from-an-ontology.md
+          - 0018 Phase view, schema, viewer: design/adr/0018-phase-view-schema-and-viewer.md
+          - 0019 Live status: design/adr/0019-live-status-without-a-transport.md
           - 0021 Loops, halted edges, regions: design/adr/0021-loops-halted-edges-and-parallel-regions.md
           - Template: design/adr/template.md
   - Research:
@@ -61,6 +68,7 @@ nav:
       - py_trees reference: research/py-trees.md
       - Prior art: research/prior-art.md
       - Literature: research/literature.md
+      - Temporal rules and model checkers: research/ltl-model-checking.md
   - Community:
       - Contributing: https://github.com/guilyx/beehave/blob/main/CONTRIBUTING.md
       - Code of conduct: https://github.com/guilyx/beehave/blob/main/CODE_OF_CONDUCT.md

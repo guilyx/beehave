@@ -23,6 +23,7 @@ condition change its mind after each write, and the graph must still agree.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, TypeAlias
 
@@ -785,6 +786,43 @@ def test_checks_before_and_after_a_write_are_told_apart(spec: Spec, data: st.Dat
 # ------------------------------------------------------------------- diff ---
 
 
+def _unordered(graph: ActionGraph) -> tuple[object, ...]:
+    """The graph as the hash sees it, without the order of edges and of a guard's checks."""
+    vertices = tuple(
+        (v.id, v.kind, v.label, v.type, tuple(v.ports.items()), v.notes, v.subtrees)
+        for v in graph.vertices
+    )
+    edges = Counter(
+        (
+            e.source,
+            e.target,
+            e.outcome,
+            frozenset(
+                frozenset((lit.condition.key, lit.condition.epoch, lit.positive) for lit in alt)
+                for alt in e.guard.alternatives
+            ),
+        )
+        for e in graph.edges
+    )
+    return vertices, frozenset(edges.items())
+
+
+def test_the_hash_reads_the_order_of_edges_and_checks_and_the_diff_does_not() -> None:
+    def graph(body: str) -> ActionGraph:
+        xml = f'<root><BehaviorTree ID="T">{body}</BehaviorTree></root>'
+        return build_graph(flatten(parse_string(xml, config=CONFIG)))
+
+    tail = "<Sequence><C1/></Sequence><Sequence><Act/></Sequence></Fallback>"
+    a = graph(f"<Fallback><ForceFailure><C0/></ForceFailure>{tail}")
+    b = graph(
+        "<Fallback><ForceFailure><C1/></ForceFailure><ForceFailure><C0/></ForceFailure>" + tail
+    )
+
+    assert graph_hash(a) != graph_hash(b)
+    assert _unordered(a) == _unordered(b)
+    assert not diff_graphs(a, b).changed
+
+
 @settings(max_examples=200, deadline=None)
 @given(spec=TREES, other=TREES)
 def test_diffs_are_empty_on_equal_graphs_and_read_both_ways(spec: Spec, other: Spec) -> None:
@@ -796,7 +834,10 @@ def test_diffs_are_empty_on_equal_graphs_and_read_both_ways(spec: Spec, other: S
     forward, backward = diff_graphs(a, b), diff_graphs(b, a)
 
     assert not diff_graphs(a, a).changed
-    if graph_hash(a) != graph_hash(b) and not forward.moved_actions:
+    # The hash keeps the order of the edges and of the checks in a guard; the diff
+    # does not. Two graphs that differ in that order alone have two hashes and an
+    # empty diff.
+    if _unordered(a) != _unordered(b) and not forward.moved_actions:
         assert forward.changed
     # Moved actions go by their new path, so compare the two directions by size.
     assert forward.moved_actions == tuple(sorted((n, o) for o, n in backward.moved_actions))

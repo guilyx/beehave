@@ -55,6 +55,8 @@ MERMAID_OPTIONAL = frozenset({"skipped", "parallel", "branch_success", "branch_f
 MERMAID_REGION = (
     f"fill:{PAPER},stroke:{MUTED},stroke-width:1.5px,stroke-dasharray:6 4,color:{MUTED}"
 )
+# A phase visit in the phase view: a heavier box on sunken paper.
+MERMAID_PHASE = f"fill:{PAPER_TEXT},stroke:{INK},stroke-width:2.5px,color:{INK}"
 MERMAID_EDGES: dict[Outcome | None, str] = {
     None: f"stroke:{INK},stroke-width:1.75px",
     Outcome.SUCCESS: f"stroke:{LEAF},stroke-width:1.75px",
@@ -89,6 +91,7 @@ DOT_VERTICES = {
     ),
 }
 DOT_REGION = f'style="rounded,dashed"; color="{MUTED}"; fontcolor="{MUTED}"'
+DOT_PHASE = f'shape=box, fillcolor="{PAPER_TEXT}", penwidth=2.5'
 DOT_EDGES: dict[Outcome | None, str] = {
     None: f'color="{INK}"',
     Outcome.SUCCESS: f'color="{LEAF}"',

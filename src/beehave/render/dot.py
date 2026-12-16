@@ -4,32 +4,85 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from beehave.phases import require_phase_view
 from beehave.render import theme
-from beehave.render._common import edge_label, header, nested
+from beehave.render._common import (
+    Labels,
+    View,
+    box_names,
+    display_names,
+    edge_label,
+    header,
+    nested,
+    phase_edge_labels,
+    vertex_label,
+)
 
 if TYPE_CHECKING:
-    from beehave.graph import ActionGraph, Vertex
+    from beehave.graph import ActionGraph, Outcome, Vertex
 
 
-def to_dot(graph: ActionGraph) -> str:
-    """Render the graph as a Graphviz ``digraph``."""
+def to_dot(
+    graph: ActionGraph, *, labels: Labels | str = Labels.NODE, view: View | str = View.ACTIONS
+) -> str:
+    """Render the graph as a Graphviz ``digraph``.
+
+    Args:
+        graph: The action graph.
+        labels: ``"node"`` shows the names the tree uses; ``"operator"`` shows
+            the labels of the project's ontology where it has one.
+        view: ``"actions"`` is the action graph; ``"phases"`` draws one box
+            per phase visit, with its actions listed inside.
+
+    Raises:
+        beehave.BeehaveError: For ``view="phases"``, if no action has a phase.
+    """
+    if View(view) is View.PHASES:
+        return _phases(graph, labels)
     lines = [f"// {header(graph)}", f"digraph {quote(graph.tree)} {{"]
     lines += [f"  {line};" for line in theme.DOT_DEFAULTS]
     for vertex, inside, opens, closes in nested(graph):
         if opens:
+            title = quote(vertex_label(vertex, labels))
             lines.append(f"{'  ' * inside}subgraph {quote('cluster_' + vertex.id)} {{")
-            lines.append(f"{'  ' * (inside + 1)}label={quote(vertex.label)}; {theme.DOT_REGION};")
-        lines.append(f"{'  ' * (inside + 1)}{_vertex(vertex)};")
+            lines.append(f"{'  ' * (inside + 1)}label={title}; {theme.DOT_REGION};")
+        lines.append(f"{'  ' * (inside + 1)}{_vertex(vertex, labels)};")
         lines += [f"{'  ' * level}}}" for level in range(inside, inside - closes, -1)]
-    for edge in graph.edges:
-        attrs = []
-        label = edge_label(edge)
-        if label:
-            attrs.append(f"label={quote(label)}")
-        attrs.append(theme.DOT_EDGES[edge.outcome])
-        lines.append(f"  {quote(edge.source)} -> {quote(edge.target)} [{', '.join(attrs)}];")
+    lines += [
+        _edge(edge.source, edge.target, edge.outcome, edge_label(edge, labels))
+        for edge in graph.edges
+    ]
     lines.append("}")
     return "\n".join(lines) + "\n"
+
+
+def _phases(graph: ActionGraph, labels: Labels | str) -> str:
+    view = require_phase_view(graph)
+    names = box_names(view, graph, labels)
+    actions = display_names(graph, labels)
+    members = {phase.id: phase.actions for phase in view.phases}
+    lines = [f"// {header(graph, View.PHASES)}", f"digraph {quote(graph.tree)} {{"]
+    lines += [f"  {line};" for line in theme.DOT_DEFAULTS]
+    for box in view.boxes:
+        if box in members:
+            label = "\n".join([names[box], *(actions[action] for action in members[box])])
+            style = theme.DOT_PHASE
+        else:
+            label = names[box]
+            style = theme.DOT_VERTICES[graph.vertex(box).kind.value]
+        lines.append(f"  {quote(box)} [label={quote(label)}, {style}];")
+    lines += [
+        _edge(edge.source, edge.target, edge.outcome, label)
+        for edge, label in zip(view.edges, phase_edge_labels(view, graph, labels), strict=True)
+    ]
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+def _edge(source: str, target: str, outcome: Outcome | None, label: str) -> str:
+    attrs = [f"label={quote(label)}"] if label else []
+    attrs.append(theme.DOT_EDGES[outcome])
+    return f"  {quote(source)} -> {quote(target)} [{', '.join(attrs)}];"
 
 
 def quote(text: str) -> str:
@@ -38,8 +91,8 @@ def quote(text: str) -> str:
     return f'"{escaped}"'
 
 
-def _vertex(vertex: Vertex) -> str:
-    label = vertex.label
+def _vertex(vertex: Vertex, labels: Labels | str) -> str:
+    label = vertex_label(vertex, labels)
     if vertex.notes:
         label += "\n" + ", ".join(vertex.notes)
     attrs = [f"label={quote(label)}", theme.DOT_VERTICES[vertex.kind.value]]

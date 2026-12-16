@@ -19,6 +19,11 @@ say what a custom control or decorator behaves like::
       - LogMessage
     packages:              # where <include ros_pkg="..."> finds a package
       my_robot_bt: src/my_robot_bt
+    ontology:              # what nodes mean to an operator (see beehave.ontology)
+      actions:
+        Probe: Checking the sensor
+      conditions:
+        BatteryOK: {label: battery OK, negated: battery low}
 """
 
 from __future__ import annotations
@@ -30,13 +35,14 @@ from typing import TYPE_CHECKING, Any
 import yaml
 
 from beehave.errors import ConfigError
+from beehave.ontology import Ontology, ontology_from_dict
 from beehave.presets import PRESETS, NodePreset, resolve
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
 DEFAULT_CONFIG_NAMES = ("beehave.yaml", ".beehave.yaml")
-_KNOWN_KEYS = frozenset({"conditions", "actions", "nodes", "bookkeeping", "packages"})
+_KNOWN_KEYS = frozenset({"conditions", "actions", "nodes", "bookkeeping", "packages", "ontology"})
 
 
 @dataclass(frozen=True)
@@ -65,6 +71,8 @@ class Config:
         bookkeeping: Actions that do not act on the world (logging, blackboard
             helpers), by node type. They are left out of the action graph and
             the edges through them are joined up.
+        ontology: What actions and conditions mean to an operator: labels,
+            task phases and tags (see :mod:`beehave.ontology`).
     """
 
     conditions: frozenset[str] = frozenset()
@@ -72,6 +80,7 @@ class Config:
     packages: Mapping[str, Path] = field(default_factory=dict, hash=False)
     nodes: Mapping[str, NodePreset] = field(default_factory=dict, hash=False)
     bookkeeping: Mapping[str, Bookkeeping] = field(default_factory=dict, hash=False)
+    ontology: Ontology = field(default_factory=Ontology, hash=False)
 
     def __post_init__(self) -> None:
         both = self.conditions & self.actions
@@ -92,6 +101,22 @@ class Config:
         for name, entry in self.nodes.items():
             if entry.behaves_like not in PRESETS:
                 msg = f"node {name}: unknown preset '{entry.behaves_like}'"
+                raise ConfigError(msg)
+        self._check_ontology()
+
+    def _check_ontology(self) -> None:
+        actions, conditions = self.ontology.actions.keys(), self.ontology.conditions.keys()
+        clashes = (
+            (actions | conditions, self.bookkeeping.keys(), "bookkeeping, so it is never shown"),
+            (actions | conditions, self.nodes.keys(), "nodes, so it is a control or a decorator"),
+            (actions, self.conditions, "conditions; describe it under ontology.conditions"),
+            (conditions, self.actions, "actions; describe it under ontology.actions"),
+        )
+        for described, others, problem in clashes:
+            clash = sorted(described & others)
+            if clash:
+                section = "actions" if clash[0] in actions else "conditions"
+                msg = f"ontology.{section}.{clash[0]}: {clash[0]} is listed under {problem}"
                 raise ConfigError(msg)
 
     @property
@@ -161,6 +186,7 @@ def config_from_dict(
         packages=_packages(data.get("packages"), source, Path(base_dir or ".")),
         nodes=_nodes(data.get("nodes"), source),
         bookkeeping=_bookkeeping(data.get("bookkeeping"), source),
+        ontology=ontology_from_dict(data.get("ontology"), source=source),
     )
 
 

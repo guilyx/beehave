@@ -12,30 +12,6 @@ listed here under **Changed** or **Removed**.
 
 ### Added
 
-- Simplified guards (Phase 2). The edges that join the same two vertices with
-  the same outcome are merged into one, and its guard is simplified:
-  `A and B` plus `A and not B` becomes `A`, `A` plus `not A and B` becomes
-  `A or B`, a check that decides nothing is dropped, and a guard that always
-  holds disappears. A guard is now a formula, written
-  `failure and (BatteryLow or not GpsOK)`. Only checks the walk treats as the
-  same are combined: two scripts, two nodes that keep their own state
-  (`WasEntryUpdated`, a bookkeeping action's result) and a condition read
-  again after a blackboard write stay separate checks. The simplified graph
-  is checked against the reference interpreter like the walk's, and its
-  guards against the walk's by truth table
-  ([ADR 0016](docs/design/adr/0016-simplified-guards.md)).
-- `--raw-guards` on `beehave graph`, `stats` and `diff`, and
-  `beehave.analyze(..., simplify=False)`, give the graph as the walk finds
-  it: one edge per way through the tree. `beehave.simplify_guards(graph)` is
-  the step on its own.
-- A merged guard over more than 16 distinct checks is left as the walk found
-  it, and a `guard-not-simplified` diagnostic (severity `info`) says so;
-  `max_guard_atoms` changes the cap from Python.
-- `Condition.epoch` and, in JSON, `edges[].guard[][].epoch`: how many
-  blackboard writes come before a check. The same condition before and after
-  a write is two checks.
-- `beehave stats` says whether the longest guard is simplified, and its JSON
-  has `simplified_guards`.
 - Loops are drawn: `RetryUntilSuccessful`, `Repeat`,
   `KeepRunningUntilFailure` and the loop presets (`until_success`,
   `poll_until_success`, `loop_until_flag`) are edges back to their child. A
@@ -61,26 +37,6 @@ listed here under **Changed** or **Removed**.
 
 ### Changed
 
-- **Breaking:** `beehave graph`, `stats`, `diff` and `beehave.analyze()` now
-  simplify guards by default. A tree with several ways between two actions
-  gets fewer transitions and other guards than before; pass `--raw-guards` or
-  `simplify=False` for the previous edges.
-- **Breaking:** the JSON output is `beehave.action-graph` version 2.
-  `edges[].guard` is a list of alternatives, each a list of terms (it was a
-  flat list of terms): the guard holds when every term of one alternative
-  does, and `[]` still means no guard. Each term has an `epoch`, and the
-  document has `"guards": "simplified"` or `"raw"`.
-- **Breaking:** the graph hash is version 2: it covers the alternatives of a
-  guard and the epoch of each term. **The graph hash of every tree changes**,
-  including trees whose graph is the same as before; hashes made by earlier
-  versions cannot be compared with new ones. Tree hashes are unchanged.
-- **Breaking:** in Python, `Edge.guard` is a `beehave.Guard` (`alternatives`,
-  `literals`, `conditions`, `holds()`, `str()`), no longer a tuple of
-  `Literal`. Replace `for lit in edge.guard` with
-  `for lit in edge.guard.literals`, or evaluate the guard with
-  `edge.guard.holds(...)`.
-- `beehave diff` compares a guard one alternative at a time; its output
-  format and its JSON are unchanged.
 - **Breaking:** the graph of a tree with a loop, a reactive node or a
   `Parallel` changed: it has edges back, `halted` edges and regions. The
   graph hash stays version 2; it covers regions and branches only where a
@@ -102,6 +58,198 @@ listed here under **Changed** or **Removed**.
   above it is checked in between.
 - `beehave diff` reports halted transitions, edges that start a branch
   (`branch 1`) and parallel regions (matched by path, like actions).
+
+## [0.9.0] - 2026-12-16
+
+### Added
+
+- Live status: `beehave.live` follows a running tree as actions. `Tracker`
+  takes node status changes, named by BT.CPP v4 UID, depth-first index,
+  stable path, BT.CPP runtime path or (as a fallback, with ambiguity
+  reported) by name, and keeps the actions that run, the last one that
+  finished, the terminal, and for each running action what can run next:
+  its outgoing edges with their guards as formulas
+  (`on failure -> FlyHome if battery low or not GPS OK`), with operator
+  labels when the ontology has them. Each change is one status event,
+  `{"action": "a4", "status": "running"}` or `{"terminal": "SUCCESS"}`.
+  Beehave ships no transport: you feed the tracker and carry its output.
+- Conformance: a step of a run that is not an edge of the graph is reported
+  as it happened and flagged as a deviation, classified `known-approximation`
+  (a node the walk approximated accounts for it), `different-tree` or
+  `unexplained`. Beehave never guesses a position in the graph. Guards are
+  checked against the condition results the run reported: a step is flagged
+  only when they rule out every alternative of its guard, a result is read at
+  the number of blackboard writes before it (`Condition.epoch`), and the
+  verdict is the same on the simplified graph and with `--raw-guards`.
+- The Beehave Action Status wire format, version 1 (`Encoder`, `Decoder`):
+  a HELLO frame with 8 bytes of the graph hash, then 3 bytes per change for
+  graphs of up to 31 actions, with a sequence number to detect lost frames
+  and a STATE frame to recover from them. Specified field by field in the
+  docs, for implementations in other languages.
+- Trace lines: a versioned JSON Lines format for recorded runs, one node
+  status change per line. `beehave replay TREE --trace run.jsonl` follows a
+  trace on the graph and prints the timeline
+  (`START -> Arm ok -> TakeOff FAILED -> FAILURE`) with the next actions,
+  the status events (`-f events`) or the frames with their byte total
+  (`-f frames`, `-f binary`); `--exit-code` exits with 3 on a step that is
+  not a known approximation; `--raw-guards` follows the run on the walk's
+  graph.
+- Example traces under `examples/aerial/traces/` and
+  `examples/mobile/traces/`.
+- Python: `Diagnostic.path`, the stable path of the node a diagnostic of the
+  walk is about. It is not in the JSON output.
+
+The graph hash, graph equality and `beehave diff` ignore operator labels, so
+none of them changes when a config gains an ontology.
+
+## [0.8.0] - 2026-12-16
+
+### Added
+
+- JSON Schema: the document `beehave graph -f json` writes is described by a
+  published schema (draft-07). `beehave schema` prints it,
+  `beehave.json_schema()` returns it, it ships in the package
+  (`beehave/schemas/action-graph-2.json`) and the docs site serves it at its
+  `$id`. It describes version 2 of the document: a guard as a list of
+  alternatives of terms, `epoch`, `guards`, `operator`, `operator_label`,
+  `text` and `phase_view`, all required. There is no schema for version 1,
+  which was never published with one. `version` in the document is the major
+  version: within one version fields are only added, and readers must ignore
+  the ones they do not know. Every example and public tree is checked against
+  the schema in the tests, with simplified and with raw guards; Beehave gains
+  no dependency.
+- Phase view: `beehave graph --view phases` (and `view="phases"` on `to_text`,
+  `to_mermaid` and `to_dot`) collapses the action graph into the task phases
+  of the ontology: `Transit --[failure]--> Return`. A box is a phase *visit*:
+  actions of one phase linked by transitions inside it, so a phase reached at
+  two places gives `Land#1` and `Land#2`. Transitions with the same ends and
+  outcome are merged into one arrow. Its guard is a formula like a
+  transition's (`success and (DoorOpen or HasKey)`): the guards one action
+  has into the target box are merged and simplified, and when the actions
+  the arrow leaves from require different things it keeps only what they all
+  require and ends with `and ...`. It never names a condition that does not
+  hold on a transition it stands for. `--raw-guards` gives the same phase
+  view over the raw edges. Actions without a phase stay as themselves and
+  are reported once (`phase-unphased`). Without an ontology or without phases
+  the command says what to add
+  ([ADR 0018](docs/design/adr/0018-phase-view-schema-and-viewer.md)).
+- JSON: `phase_view` holds that view (`order`, `nodes`, `edges`, `unphased`),
+  each phase listing its actions and each edge its `guard` (alternatives of
+  terms, like `edges[].guard`), whether that is the whole condition
+  (`exact`) and the `transitions` it stands for; `null` when no action has a
+  phase. It is part of version 2 and does not bump it.
+- Viewer: `beehave graph -f html` (and `beehave.to_html(graph)`) writes one
+  self-contained HTML page that draws the phase view: no build step, no
+  framework, no network request. A phase opens into its actions, with guards
+  on the arcs, written as formulas (`door open or (has key and not locked)`),
+  and a button switches between operator labels and node names.
+  A host page drives it live through `window.beehaveViewer`:
+  `setStatus({action, status})`, `setTerminal("SUCCESS" | "FAILURE" | null)`
+  and `reset()`, or the same events as JSON lines through `receive(text)` and
+  `window.postMessage`, so it works in an `<iframe>`. The running action, its
+  phase and its ways out are highlighted ("on failure, if battery low →
+  Flying home"), and the path taken stays marked. Strings from the tree are
+  only ever written as text.
+- JSON: every guard term (`edges[].guard[][]`) has `text`, the term as the
+  text output shows it (`not IsBatteryOK`).
+- Python: `beehave.phase_view`, `require_phase_view`, `PhaseView`, `Phase`,
+  `PhaseEdge`, `View` and `to_html`; `Analysis.phase_view` and
+  `ActionGraph.phases`.
+
+The graph hash, graph equality and `beehave diff` ignore operator labels and
+phases, so none of them changes when a config gains an ontology.
+
+## [0.7.0] - 2026-12-16
+
+### Added
+
+- Operator labels: `ontology:` in `beehave.yaml` says what each node means to
+  an operator. Actions get a label, a task phase and the free tags `kind` and
+  `target`; conditions get a label for each polarity (`battery OK` /
+  `battery low`). Labels can use ports (`"Flying to {waypoint}"`, with
+  `{port|fallback}`), and `in:` gives a node another meaning inside a
+  subtree. `beehave graph --labels operator` (and `labels="operator"` on
+  `to_text`, `to_mermaid` and `to_dot`) shows them; the default output is
+  unchanged. A simplified guard is written as the same formula in the
+  operator's words (`failure and (battery low or not GPS OK)`), and
+  `--labels operator` works with `--raw-guards`
+  ([ADR 0017](docs/design/adr/0017-operator-labels-from-an-ontology.md)).
+- JSON: every action has `operator` (`label`, `phase`, `kind`, `target`) and
+  every guard term (`edges[].guard[][]`, in every alternative) has
+  `operator_label`, next to the tree's own names. Both are `null` without an
+  ontology. They are part of schema version 2 and do not bump it.
+- `beehave stats` reports how many actions and conditions the ontology
+  labels and which node types it does not (`ontology` in `--json`).
+- New diagnostics: `ontology-unused` (info), `ontology-kind-mismatch` and
+  `ontology-missing-port`.
+- Python: `beehave.Ontology`, `OntologyEntry`, `OntologyCoverage`, `Operator`,
+  `Labels` and `apply_ontology`; `Vertex.operator`, `Condition.operator_label`,
+  `Literal.operator_label`, `Analysis.ontology` and `Stats.ontology`;
+  `Guard.format(text)` writes a guard's formula with each literal in the
+  caller's words.
+
+The graph hash, graph equality and `beehave diff` ignore operator labels, so
+none of them changes when a config gains an ontology.
+
+## [0.6.0] - 2026-12-16
+
+### Added
+
+- Docs: a research note on checking temporal safety rules, with or without a
+  model checker (`docs/research/ltl-model-checking.md`), and its prototype
+  under `experiments/ltl`. Nothing changes in the package.
+
+## [0.5.0] - 2026-12-16
+
+### Added
+
+- Simplified guards (Phase 2). The edges that join the same two vertices with
+  the same outcome are merged into one, and its guard is simplified:
+  `A and B` plus `A and not B` becomes `A`, `A` plus `not A and B` becomes
+  `A or B`, a check that decides nothing is dropped, and a guard that always
+  holds disappears. A guard is now a formula, written
+  `failure and (BatteryLow or not GpsOK)`. Only checks the walk treats as the
+  same are combined: two scripts, two nodes that keep their own state
+  (`WasEntryUpdated`, a bookkeeping action's result) and a condition read
+  again after a blackboard write stay separate checks. The simplified graph
+  is checked against the reference interpreter like the walk's, and its
+  guards against the walk's by truth table
+  ([ADR 0016](docs/design/adr/0016-simplified-guards.md)).
+- `--raw-guards` on `beehave graph`, `stats` and `diff`, and
+  `beehave.analyze(..., simplify=False)`, give the graph as the walk finds
+  it: one edge per way through the tree. `beehave.simplify_guards(graph)` is
+  the step on its own.
+- A merged guard over more than 16 distinct checks is left as the walk found
+  it, and a `guard-not-simplified` diagnostic (severity `info`) says so;
+  `max_guard_atoms` changes the cap from Python.
+- `Condition.epoch` and, in JSON, `edges[].guard[][].epoch`: how many
+  blackboard writes come before a check. The same condition before and after
+  a write is two checks.
+- `beehave stats` says whether the longest guard is simplified, and its JSON
+  has `simplified_guards`.
+
+### Changed
+
+- **Breaking:** `beehave graph`, `stats`, `diff` and `beehave.analyze()` now
+  simplify guards by default. A tree with several ways between two actions
+  gets fewer transitions and other guards than before; pass `--raw-guards` or
+  `simplify=False` for the previous edges.
+- **Breaking:** the JSON output is `beehave.action-graph` version 2.
+  `edges[].guard` is a list of alternatives, each a list of terms (it was a
+  flat list of terms): the guard holds when every term of one alternative
+  does, and `[]` still means no guard. Each term has an `epoch`, and the
+  document has `"guards": "simplified"` or `"raw"`.
+- **Breaking:** the graph hash is version 2: it covers the alternatives of a
+  guard and the epoch of each term. **The graph hash of every tree changes**,
+  including trees whose graph is the same as before; hashes made by earlier
+  versions cannot be compared with new ones. Tree hashes are unchanged.
+- **Breaking:** in Python, `Edge.guard` is a `beehave.Guard` (`alternatives`,
+  `literals`, `conditions`, `holds()`, `str()`), no longer a tuple of
+  `Literal`. Replace `for lit in edge.guard` with
+  `for lit in edge.guard.literals`, or evaluate the guard with
+  `edge.guard.holds(...)`.
+- `beehave diff` compares a guard one alternative at a time; its output
+  format and its JSON are unchanged.
 
 ### Fixed
 
@@ -240,7 +388,12 @@ BehaviorTree.CPP v3 and v4 and for py_trees.
   metrics recorded in the docs; on 39 public v4 trees, with v3/v4 pairs that
   must give the same graph; and on the py_trees demos.
 
-[Unreleased]: https://github.com/guilyx/beehave/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/guilyx/beehave/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/guilyx/beehave/compare/v0.8.0...v0.9.0
+[0.8.0]: https://github.com/guilyx/beehave/compare/v0.7.0...v0.8.0
+[0.7.0]: https://github.com/guilyx/beehave/compare/v0.6.0...v0.7.0
+[0.6.0]: https://github.com/guilyx/beehave/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/guilyx/beehave/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/guilyx/beehave/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/guilyx/beehave/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/guilyx/beehave/compare/v0.1.0...v0.2.0

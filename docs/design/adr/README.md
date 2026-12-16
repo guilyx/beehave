@@ -22,6 +22,9 @@ new ADR that supersedes the old one.
 | [0014](0014-bookkeeping-actions.md) | Leave bookkeeping actions out of the graph, and keep their results as guards | Accepted |
 | [0015](0015-graph-diff-by-path.md) | Diff action graphs by stable path, and pair moved actions | Accepted |
 | [0016](0016-simplified-guards.md) | Simplify guards after the walk, by default, over the checks the walk tells apart | Accepted |
+| [0017](0017-operator-labels-from-an-ontology.md) | Keep operator labels as an annotation on the graph, read from an ontology in the config | Accepted |
+| [0018](0018-phase-view-schema-and-viewer.md) | Collapse the graph into phase visits, publish the JSON as a schema, and ship a static viewer | Accepted |
+| [0019](0019-live-status-without-a-transport.md) | Track live action status in a pure library, define a wire format, and ship no transport | Accepted |
 | [0021](0021-loops-halted-edges-and-parallel-regions.md) | Draw loops, halted actions and parallel regions | Accepted |
 
 To propose a decision, copy [the template](template.md), take the next number,

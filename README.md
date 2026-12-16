@@ -222,7 +222,15 @@ diagram from the tree and it cannot drift from what the robot runs.
 `-f json` gives every action with its ports and source line, every transition
 with a structured guard, and every warning. Build a test plan from it (one
 simulation scenario per failure transition), check a naming rule, or feed an
-operator UI.
+operator UI. The document has a published JSON Schema (`beehave schema`).
+
+### A view for the operator
+
+Give each action a mission phase in `beehave.yaml`, and `--view phases`
+collapses the graph into them: `Transit --[failure]--> Return`. `-f html`
+writes one self-contained page that draws that view and takes live status
+events from a ground-control UI
+([phase view, schema and viewer](https://guilyx.github.io/beehave/guide/operator-view/)).
 
 ## What it is not
 
@@ -278,6 +286,10 @@ are conditions:
 conditions: [BatteryOK, IsEmergency]
 ```
 
+The same file can say what each node means to an operator, so `ComputePathToPose`
+reads "Planning a route" with `--labels operator`
+([operator labels](https://guilyx.github.io/beehave/guide/configuration/#operator-labels)).
+
 ## Status
 
 Beehave moves along eight tracks, in six milestones
@@ -289,7 +301,7 @@ Beehave moves along eight tracks, in six milestones
 | --- | --- | --- |
 | 1. Action graph | Parse, flatten subtrees, walk, render | **done**, readability gate open |
 | 2. Guards and metrics | Simplified guards, exact Reactive/Retry/Parallel, gap report | planned (M3) |
-| 3. Operator view | Operator labels, phase view, JSON for ground-control UIs, live status | planned (M5) |
+| 3. Operator view | Operator labels, phase view, JSON for ground-control UIs, live status | labels, phase view, JSON Schema, viewer and live status (as a library) done; feeding it from a running robot is left to integrators |
 | 4a. Graph safety rules | Safety rules checked on the graph, with witness paths | planned (M4) |
 | 4b. Model checking | Temporal-logic rules through BehaVerify | optional (M6) |
 

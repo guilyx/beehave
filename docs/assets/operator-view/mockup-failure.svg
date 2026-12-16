@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 858" width="900" height="858" role="img" aria-labelledby="t d">
+  <title id="t">Mockup: a failure and the fallback path that was taken</title>
+  <desc id="d">Flying to the survey point failed, so the drone flew home; that failed too, and it is now looking for a landing spot. The failed actions carry a cross and the dashed path taken is heavy.</desc>
+  <style>
+    .bg { fill: #f5f0e9; }
+    .panel { fill: #fdfbf9; stroke: #d6d0c6; }
+    .phase { fill: #ece6dd; stroke: #1b1813; stroke-width: 2.5; }
+    .action { fill: #fdfbf9; stroke: #1b1813; stroke-width: 1.5; }
+    .running { fill: #fcc50e; stroke: #1b1813; stroke-width: 3; }
+    .live { stroke: #8f5d04; stroke-width: 4; }
+    .start { fill: #1b1813; }
+    .success { fill: #107550; }
+    .failure { fill: #b93917; }
+    .future { fill: #fdfbf9; stroke: #857f77; stroke-width: 1.5; }
+    .edge { fill: none; stroke: #1b1813; stroke-width: 1.75; }
+    .edge.s { stroke: #107550; }
+    .edge.f { stroke: #b93917; stroke-dasharray: 7 4; }
+    .head { fill: #1b1813; }
+    .head.s { fill: #107550; }
+    .head.f { fill: #b93917; }
+    .dim { opacity: 0.25; }
+    .taken .edge { stroke-width: 2.5; }
+    .hot .edge { stroke-width: 3.5; }
+    text { font-family: Archivo, "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #1b1813; }
+    .title { font-size: 15px; font-weight: 700; }
+    .name { font-size: 13px; font-weight: 600; }
+    .sub { font-size: 11px; font-weight: 400; fill: #4b4740; }
+    .guard, .kicker { font-family: "Martian Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace; }
+    .guard { font-size: 11px; fill: #4b4740; }
+    .kicker { font-size: 10px; letter-spacing: 0.08em; fill: #4b4740; }
+    .what { font-size: 20px; font-weight: 700; }
+    .next { font-size: 14px; }
+    .on { font-size: 13px; font-weight: 600; fill: #fdfbf9; }
+    .tick { font-size: 14px; font-weight: 700; fill: #107550; }
+    .cross { font-size: 14px; font-weight: 700; fill: #b93917; }
+    .note { font-size: 12px; fill: #063e7d; }
+    .pin { fill: #063e7d; }
+    .pin-text { font-size: 11px; font-weight: 700; fill: #fdfbf9; }
+    .rule { stroke: #d6d0c6; }
+  </style>
+  <rect class="bg" width="900" height="858"/>
+  <rect class="panel" x="16" y="16" width="868" height="96" rx="4"/>
+  <rect x="16" y="16" width="6" height="96" fill="#fcc50e"/>
+  <text class="kicker" x="34" y="34">NOW</text>
+  <text class="what" x="34" y="56">Looking for a landing spot<tspan class="sub" dx="8">· Return</tspan></text>
+  <line x1="36" y1="65" x2="36" y2="82" stroke="#107550" stroke-width="3"/>
+  <text class="next" x="48" y="78">on success → <tspan font-weight="600">Flying to the landing spot</tspan><tspan class="sub"> · Return</tspan></text>
+  <line x1="36" y1="87" x2="36" y2="104" stroke="#b93917" stroke-width="3" stroke-dasharray="4 3"/>
+  <text class="next" x="48" y="100">on failure → <tspan font-weight="600">FAILURE</tspan></text>
+  <rect class="start" x="150" y="136" width="300" height="34" rx="17"/>
+  <text class="on" x="300" y="157.5" text-anchor="middle">START</text>
+  <rect class="phase" x="150" y="190" width="300" height="50" rx="5"/>
+  <text class="title" x="162" y="211">▸ Takeoff</text>
+  <text class="sub" x="178" y="229">Arming the motors · Taking off</text>
+  <text class="tick" x="436" y="220" text-anchor="end">✓</text>
+  <rect class="phase" x="150" y="260" width="300" height="76" rx="6"/>
+  <text class="title" x="162" y="281">▾ Transit</text>
+  <rect class="action" x="164" y="292" width="272" height="34" rx="5"/>
+  <text class="name" x="176" y="313.5">Flying to survey_point</text>
+  <text class="cross" x="424" y="314" text-anchor="end">✗</text>
+  <rect class="phase" x="150" y="356" width="300" height="50" rx="5"/>
+  <text class="title" x="162" y="377">▸ Search</text>
+  <text class="sub" x="178" y="395">Taking a picture</text>
+  <rect class="phase live" x="150" y="426" width="300" height="160" rx="6"/>
+  <text class="title" x="162" y="447">▾ Return</text>
+  <rect class="action" x="164" y="458" width="272" height="34" rx="5"/>
+  <text class="name" x="176" y="479.5">Flying home</text>
+  <text class="cross" x="424" y="480" text-anchor="end">✗</text>
+  <rect class="running" x="164" y="500" width="272" height="34" rx="5"/>
+  <text class="name" x="176" y="521.5">Looking for a landing spot</text>
+  <text class="name" x="424" y="522" text-anchor="end">●</text>
+  <rect class="action" x="164" y="542" width="272" height="34" rx="5"/>
+  <text class="name" x="176" y="563.5">Flying to the landing spot</text>
+  <rect class="phase" x="150" y="606" width="300" height="50" rx="5"/>
+  <text class="title" x="162" y="627">▸ Land#1</text>
+  <text class="sub" x="178" y="645">Emergency landing</text>
+  <rect class="phase" x="150" y="676" width="300" height="50" rx="5"/>
+  <text class="title" x="162" y="697">▸ Land#2</text>
+  <text class="sub" x="178" y="715">Landing · Disarming the motors</text>
+  <rect class="success" x="150" y="746" width="300" height="34" rx="17"/>
+  <text class="on" x="300" y="767.5" text-anchor="middle">SUCCESS</text>
+  <rect class="failure" x="150" y="800" width="300" height="34" rx="17"/>
+  <text class="on" x="300" y="821.5" text-anchor="middle">FAILURE</text>
+  <g class="dim"><path class="edge" d="M450 160 C560 160 560 624 459 624"/><path class="head" d="M450 624 l10 -5 v10 z"/></g>
+  <text class="guard" x="538.5" y="396" text-anchor="start" opacity="0.3">battery critical</text>
+  <g class="taken"><path class="edge" d="M450 160 C476.56 160 476.56 208 459 208"/><path class="head" d="M450 208 l10 -5 v10 z"/></g>
+  <text class="guard" x="475.92" y="188" text-anchor="start">battery not critical</text>
+  <g class="taken"><path class="edge s" d="M450 222 C483.6 222 483.6 302 445 302"/><path class="head s" d="M436 302 l10 -5 v10 z"/></g>
+  <text class="guard" x="474.2" y="266" text-anchor="start">battery OK for the survey</text>
+  <g class="dim"><path class="edge s" d="M450 222 C520.12 222 520.12 468 445 468"/><path class="head s" d="M436 468 l10 -5 v10 z"/></g>
+  <text class="guard" x="501.59" y="349" text-anchor="start" opacity="0.3">battery too low for the survey</text>
+  <g class="dim"><path class="edge f" d="M150 222 C40 222 40 810 141 810"/><path class="head f" d="M150 810 l-10 -5 v10 z"/></g>
+  <g class="dim"><path class="edge s" d="M436 316 C478.76 316 478.76 374 459 374"/><path class="head s" d="M450 374 l10 -5 v10 z"/></g>
+  <g class="taken"><path class="edge f" d="M164 316 C114.56 316 114.56 468 155 468"/><path class="head f" d="M164 468 l-10 -5 v10 z"/></g>
+  <g class="dim"><path class="edge s" d="M450 388 C483.6 388 483.6 468 445 468"/><path class="head s" d="M436 468 l10 -5 v10 z"/></g>
+  <g class="dim"><path class="edge f" d="M150 388 C116.4 388 116.4 468 155 468"/><path class="head f" d="M164 468 l-10 -5 v10 z"/></g>
+  <g class="dim"><path class="edge s" d="M436 482 C512.64 482 512.64 694 459 694"/><path class="head s" d="M450 694 l10 -5 v10 z"/></g>
+  <g class="taken"><path class="edge f" d="M164 482 C138 482 138 510 155 510"/><path class="head f" d="M164 510 l-10 -5 v10 z"/></g>
+  <g class="hot"><path class="edge s" d="M436 524 C462 524 462 552 445 552"/><path class="head s" d="M436 552 l10 -5 v10 z"/></g>
+  <g class="hot"><path class="edge f" d="M164 524 C71.08 524 71.08 810 141 810"/><path class="head f" d="M150 810 l-10 -5 v10 z"/></g>
+  <g class="dim"><path class="edge s" d="M436 566 C494.16 566 494.16 694 459 694"/><path class="head s" d="M450 694 l10 -5 v10 z"/></g>
+  <g class="dim"><path class="edge f" d="M164 566 C80.32 566 80.32 810 141 810"/><path class="head f" d="M150 810 l-10 -5 v10 z"/></g>
+  <g class="dim"><path class="edge s" d="M450 638 C491.96 638 491.96 756 459 756"/><path class="head s" d="M450 756 l10 -5 v10 z"/></g>
+  <g class="dim"><path class="edge f" d="M150 624 C45.56 624 45.56 222 141 222"/><path class="head f" d="M150 222 l-10 -5 v10 z"/></g>
+  <g class="dim"><path class="edge s" d="M450 708 C476.56 708 476.56 756 459 756"/><path class="head s" d="M450 756 l10 -5 v10 z"/></g>
+  <g class="dim"><path class="edge f" d="M150 708 C111.56 708 111.56 810 141 810"/><path class="head f" d="M150 810 l-10 -5 v10 z"/></g>
+  <circle class="pin" cx="724" cy="304" r="9"/>
+  <text class="pin-text" x="724" y="308" text-anchor="middle">1</text>
+  <text class="note" x="739" y="308" text-anchor="start">What failed: a cross</text>
+  <circle class="pin" cx="724" cy="381" r="9"/>
+  <text class="pin-text" x="724" y="385" text-anchor="middle">2</text>
+  <text class="note" x="739" y="385" text-anchor="start">Search was never</text>
+  <text class="note" x="739" y="400" text-anchor="start">reached: no mark</text>
+  <circle class="pin" cx="724" cy="462" r="9"/>
+  <text class="pin-text" x="724" y="466" text-anchor="middle">3</text>
+  <text class="note" x="739" y="466" text-anchor="start">The fallback that</text>
+  <text class="note" x="739" y="481" text-anchor="start">was taken: heavy</text>
+  <circle class="pin" cx="724" cy="554" r="9"/>
+  <text class="pin-text" x="724" y="558" text-anchor="middle">4</text>
+  <text class="note" x="739" y="558" text-anchor="start">One more failure</text>
+  <text class="note" x="739" y="573" text-anchor="start">ends the mission:</text>
+  <text class="note" x="739" y="588" text-anchor="start">say so before it does</text>
+</svg>
