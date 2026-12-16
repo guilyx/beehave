@@ -2,7 +2,8 @@ name: Release
 
 # Every push to main is released when its Conventional Commits ask for it:
 # feat bumps the minor version, fix and perf the patch version, and a breaking
-# change the major version (the minor version while we are at 0.x). The bot
+# change the major version (the minor version while we are at 0.x). Only
+# commits that change what ships count (scripts/release.py). The bot
 # commits the new version and changelog, tags it and publishes it. Pushing a
 # vX.Y.Z tag by hand still releases that tag. See CONTRIBUTING.md.
 #
@@ -103,7 +104,7 @@ jobs:
           if [ -n "$version" ]; then
             echo "Next release: $version" >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "No feat, fix, perf or breaking change since the last release: nothing to release." >> "$GITHUB_STEP_SUMMARY"
+            echo "No feat, fix, perf or breaking change to what ships since the last release: nothing to release." >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
