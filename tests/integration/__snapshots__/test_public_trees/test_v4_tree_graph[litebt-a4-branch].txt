@@ -42,7 +42,7 @@ nodes          25 (7 control, 2 decorator, 3 condition, 13 action)
 actions        12
 reduction      52% (25 nodes -> 12 actions)
 transitions    38
-longest guard  3 terms (not simplified)
+longest guard  3 terms (simplified)
 approximated   ReactiveSequence ×1, WhileDoElse ×2
 
 v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a4-branch.xml:15: warning: ReactiveSequence: walked like a Sequence; its conditions are re-checked every tick, but preemption edges are not shown yet [approximated]

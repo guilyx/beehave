@@ -100,7 +100,7 @@ print(vertex.label, vertex.node.path)  # Arm mission_with_failsafe/mission/Arm
 
 # The node behind each check of a guard.
 for edge in result.graph.outgoing("start"):
-    for literal in edge.guard:
+    for literal in edge.guard.literals:
         print(literal, literal.condition.node.uid)
 ```
 

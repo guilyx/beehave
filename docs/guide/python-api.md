@@ -10,23 +10,49 @@ print(result.stats.to_text())
 
 for action in result.graph.actions:
     for edge in result.graph.outgoing(action.id):
-        print(action.label, edge.outcome, edge.target, [str(lit) for lit in edge.guard])
+        print(action.label, edge.outcome, edge.target, str(edge.guard))
 ```
 
 ## The pipeline, step by step
 
-`analyze` is a shortcut for the four steps. You can run them yourself:
+`analyze` is a shortcut for the steps. You can run them yourself:
 
 ```python
-from beehave import Config, build_graph, flatten, parse_file, to_mermaid
+from beehave import Config, build_graph, flatten, parse_file, simplify_guards, to_mermaid
 
 document = parse_file(
     "mission.xml", "subtrees.xml", config=Config(conditions=frozenset({"IsBatteryOK"}))
 )
 tree = flatten(document, "MainTree")  # inline subtrees
-graph = build_graph(tree)  # the action graph
+graph = build_graph(tree)  # the action graph: one edge per way through the tree
+graph = simplify_guards(graph)  # one edge between two actions, with a simplified guard
 print(to_mermaid(graph))
 ```
+
+`analyze(..., simplify=False)` stops before the last step, like
+`--raw-guards` on the command line.
+
+## Guards
+
+`Edge.guard` is a `Guard`: a formula over the conditions the tree checks.
+
+```python
+for edge in result.graph.outgoing("start"):
+    guard = edge.guard
+    print(str(guard))  # "IsCharging or IsBatteryOK"; "" when there is no guard
+    for alternative in guard.alternatives:  # any one of them is enough
+        for literal in alternative:  # all of them must be as they say
+            print(literal.condition.key, literal.positive, literal.condition.epoch)
+
+    # Would this edge be taken with these answers?
+    answers = {"IsCharging()": False, "IsBatteryOK()": True}
+    print(guard.holds(lambda condition: answers[condition.key]))
+```
+
+`guard.literals` and `guard.conditions` list what the guard mentions, each
+once. A guard with no alternatives is no guard: it is falsy and always holds.
+Two conditions are the same check when their `key` and their `epoch` are
+equal ([Guards](guards.md#what-counts-as-one-check)).
 
 Use `parse_string(xml)` to parse XML held in memory. Both detect whether the
 XML is BT.CPP v3 or v4; `document.format` says which (`"btcpp-v3"` or
@@ -92,12 +118,27 @@ result.stats.ontology.unlabelled_actions  # node types that still need a label
 ```
 
 `to_text`, `to_mermaid` and `to_dot` take `labels="node"` (the default) or
-`labels="operator"`; `to_json` always writes both. When you run the steps
-yourself, add the labels after the walk:
+`labels="operator"`; `to_json` always writes both. A simplified guard is
+written as the same formula in the operator's words, term by term:
+`failure and (battery low or not GPS OK)`. When you run the steps yourself,
+add the labels once the guards are in the form you want:
 
 ```python
-graph = beehave.apply_ontology(build_graph(tree), tree, config.ontology)
+graph = simplify_guards(build_graph(tree))  # leave this out for the raw guards
+graph = beehave.apply_ontology(graph, tree, config.ontology)
+
+for edge in graph.edges:
+    for alternative in edge.guard.alternatives:
+        for literal in alternative:
+            print(str(literal), "->", literal.operator_label)  # None without an entry
+    # The formula with your own wording for each term:
+    print(edge.guard.format(lambda literal: literal.operator_label or str(literal)))
 ```
+
+Every literal of every alternative gets its label, with either kind of
+guards, and `simplify_guards` keeps the labels of a graph that already has
+them. One condition read before and after a blackboard write is two checks
+(two `epoch`s) with the same label.
 
 An ontology can be built in Python too:
 `beehave.Ontology(actions={"Land": beehave.OntologyEntry(label="Landing", phase="Land")})`.
@@ -182,8 +223,9 @@ logger, visitor or receiver.
 | `ActionGraph` | Vertices (`START`, actions, `SUCCESS`, `FAILURE`, and `SKIPPED` for v4 trees that can skip), edges and diagnostics. |
 | `Vertex` | A box: `id`, `kind`, `label`, `type`, `ports`, `notes`, `subtrees`, `location`, and for actions `node` and `operator`. |
 | `Operator` | What an action means to an operator: `label`, `phase`, `kind`, `target`. |
-| `Edge` | `source`, `target`, `outcome` (`None` from `START`) and `guard`, a tuple of `Literal`s. |
-| `Literal`, `Condition` | One term of a guard: a `Condition` (`key`, `label`, `node`) that must hold or not. `Literal.operator_label` is the term in the operator's words, if the ontology has it. |
+| `Edge` | `source`, `target`, `outcome` (`None` from `START`) and `guard`. |
+| `Guard` | A formula: `alternatives`, a tuple of tuples of `Literal`s. It holds when every literal of one alternative does. Also `literals`, `conditions`, `holds(value)`, `str()` and `format(text)`, the formula with each literal written by `text`. |
+| `Literal`, `Condition` | One term of a guard: a `Condition` (`key`, `label`, `node`, `epoch`) that must hold or not. `Literal.operator_label` is the term in the operator's words, if the ontology has it. |
 | `Ontology`, `OntologyEntry` | The `ontology` section of the config. |
 | `NodeRef` | Where a vertex or a condition comes from: `path`, `uid`, `index`, `runtime_path`, `runtime_id(scheme)`. |
 | `IdScheme` | `BTCPP_V4` (from 1) or `PREORDER` (from 0). |

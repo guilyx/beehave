@@ -1,7 +1,7 @@
 """Pilot metrics for one tree.
 
 These are the Phase 1 numbers from the design plan: how much smaller the graph
-is than the tree (size, reduction), how long the raw guards get, and which
+is than the tree (size, reduction), how long the guards get, and which
 nodes Phase 1 could only approximate (breakage).
 """
 
@@ -36,7 +36,8 @@ class Stats:
         actions: Actions shown in the graph.
         transitions: Edges in the graph.
         reduction: ``1 - actions / nodes``: how much smaller the view is.
-        longest_guard: Literals in the longest guard, before any simplification.
+        longest_guard: Terms in the longest guard, counted over all its alternatives.
+        simplified_guards: Whether the guards were simplified and edges merged.
         approximated: Node types Phase 1 could not model exactly, with counts.
         ontology: How many actions and conditions the project's ontology
             labels, and which types it does not; ``None`` without an ontology.
@@ -51,6 +52,7 @@ class Stats:
     reduction: float
     longest_guard: int
     approximated: Mapping[str, int]
+    simplified_guards: bool = False
     ontology: OntologyCoverage | None = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -72,6 +74,7 @@ class Stats:
     def to_text(self) -> str:
         """Return the metrics as an aligned, human-readable table."""
         terms = "term" if self.longest_guard == 1 else "terms"
+        mode = "simplified" if self.simplified_guards else "not simplified"
         kinds = ", ".join(f"{n} {k}" for k, n in self.nodes_by_kind.items() if n)
         approximated = ", ".join(f"{t} ×{n}" for t, n in self.approximated.items()) or "none"
         rows = [
@@ -80,7 +83,7 @@ class Stats:
             ("actions", str(self.actions)),
             ("reduction", f"{self.reduction:.0%} ({self.nodes} nodes -> {self.actions} actions)"),
             ("transitions", str(self.transitions)),
-            ("longest guard", f"{self.longest_guard} {terms} (not simplified)"),
+            ("longest guard", f"{self.longest_guard} {terms} ({mode})"),
             ("approximated", approximated),
         ]
         if self.ontology is not None:
@@ -122,7 +125,8 @@ def compute_stats(tree: FlatTree, graph: ActionGraph, *, ontology: Ontology | No
         actions=actions,
         transitions=len(graph.edges),
         reduction=1 - actions / nodes if nodes else 0.0,
-        longest_guard=max((len(e.guard) for e in graph.edges), default=0),
+        longest_guard=max((sum(map(len, e.guard.alternatives)) for e in graph.edges), default=0),
         approximated=dict(sorted(breakage.items())),
+        simplified_guards=graph.simplified,
         ontology=ontology_coverage(tree, graph) if ontology else None,
     )

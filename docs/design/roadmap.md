@@ -131,8 +131,12 @@ Details: [Phase 1 specification](phase-1.md).
 
 ### Phase 2: guards and metrics
 
-- Guard formulas as boolean expressions, simplified (BDD or `sympy`).
-- Merge edges that share endpoints.
+- [x] Guard formulas as boolean expressions, simplified with a small BDD in
+      the standard library; a guard over more than 16 checks is left raw and
+      reported ([ADR 0016](adr/0016-simplified-guards.md),
+      [guide](../guide/guards.md)).
+- [x] Merge edges that share source, outcome and target; `--raw-guards`
+      keeps one edge per way through the tree.
 - Exact rules for the hard cases: preemption edges for reactive nodes,
   self-loops for Retry and Repeat, grouped boxes for Parallel.
 - A model with cycles and named outcomes (FD5), which Nav2's `RecoveryNode`
@@ -150,7 +154,7 @@ Details: [Phase 1 specification](phase-1.md).
   target, task phase), so `ComputePathToPose` reads "Planning a route" and
   `PlanGrasp` reads "Choosing how to hold the object". Done:
   `ontology:` in `beehave.yaml`, `--labels operator`, labels and phases in
-  the JSON ([ADR 0016](adr/0016-operator-labels-from-an-ontology.md)).
+  the JSON ([ADR 0017](adr/0017-operator-labels-from-an-ontology.md)).
   Phases are data only until the phase view below.
 - A collapsed phase view (Transit, Search, Return, Land).
 - A JSON export a ground-control (C2) UI can draw once before the mission,

@@ -256,6 +256,21 @@ Taking off --[success and battery too low for the survey]--> Flying home
 A node without an entry keeps its own name, so a half-written ontology still
 gives a complete graph.
 
+Guards are [simplified](guards.md) first and labelled after, so a guard with
+several alternatives reads as the same formula in the operator's words. With
+`IsBatteryOK` labelled as above and `IsGpsOK: GPS OK`:
+
+```text
+Fly --[failure and (not IsBatteryOK or not IsGpsOK)]--> Land          # default
+Flying --[failure and (battery low or not GPS OK)]--> Landing         # --labels operator
+```
+
+Each term gets its own label: the `negated` one when the check must not hold,
+`not <label>` when there is none, and the tree's name when the condition has
+no entry. A condition read again after a blackboard write is another check
+with the same label. `--raw-guards` keeps one edge per way through the tree,
+and `--labels operator` labels those the same way.
+
 Phases are data for now: each action carries its phase in the JSON output and
 on `Vertex.operator.phase`. A view that collapses the graph by phase is on the
 [roadmap](../design/roadmap.md#phase-3-operator-view).

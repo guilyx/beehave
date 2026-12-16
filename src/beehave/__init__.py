@@ -32,6 +32,7 @@ from beehave.graph import (
     ActionGraph,
     Condition,
     Edge,
+    Guard,
     Literal,
     Operator,
     Outcome,
@@ -45,6 +46,7 @@ from beehave.parsers import parse_file, parse_string
 from beehave.parsers.pytrees import from_py_trees, load_py_trees
 from beehave.presets import PRESETS, NodePreset
 from beehave.render import Labels, to_dot, to_json, to_mermaid, to_text
+from beehave.simplify import simplify_guards
 from beehave.stats import Stats, compute_stats
 from beehave.walk import build_graph
 
@@ -66,6 +68,7 @@ __all__ = [
     "FlatTree",
     "FlattenError",
     "GraphDiff",
+    "Guard",
     "IdScheme",
     "Labels",
     "Literal",
@@ -101,6 +104,7 @@ __all__ = [
     "parse_file",
     "parse_string",
     "runtime_ids",
+    "simplify_guards",
     "to_dot",
     "to_json",
     "to_mermaid",
