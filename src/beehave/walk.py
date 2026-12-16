@@ -665,7 +665,9 @@ class _Walker:
         named = node.name and node.name != node.type
         what = f"{node.type} ({node.behaves_like})" if node.behaves_like else node.type
         message = f'{what} "{node.name}": {message}' if named else f"{what}: {message}"
-        diagnostic = Diagnostic(code, message, severity, node.type, node.location)
+        diagnostic = Diagnostic(
+            code, message, severity, node.type, node.location, self.refs[path].path
+        )
         self.node_diagnostics.setdefault((path, code, message), diagnostic)
 
     # ------------------------------------------------------------- expand ---
