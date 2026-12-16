@@ -27,7 +27,16 @@ from beehave.errors import (
     UnsupportedFormatError,
 )
 from beehave.flatten import FlatTree, flatten
-from beehave.graph import ActionGraph, Condition, Edge, Literal, Outcome, Vertex, VertexKind
+from beehave.graph import (
+    ActionGraph,
+    Condition,
+    Edge,
+    Literal,
+    Outcome,
+    Region,
+    Vertex,
+    VertexKind,
+)
 from beehave.hashing import canonical_xml, graph_hash, tree_hash
 from beehave.ids import IdScheme, NodeRef, RuntimeNode, node_refs, runtime_ids
 from beehave.parsers import parse_file, parse_string
@@ -61,6 +70,7 @@ __all__ = [
     "NodeRef",
     "Outcome",
     "ParseError",
+    "Region",
     "RuntimeNode",
     "Stats",
     "TreeSelectionError",
