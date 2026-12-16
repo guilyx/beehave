@@ -10,6 +10,56 @@ listed here under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Added
+
+- Simplified guards (Phase 2). The edges that join the same two vertices with
+  the same outcome are merged into one, and its guard is simplified:
+  `A and B` plus `A and not B` becomes `A`, `A` plus `not A and B` becomes
+  `A or B`, a check that decides nothing is dropped, and a guard that always
+  holds disappears. A guard is now a formula, written
+  `failure and (BatteryLow or not GpsOK)`. Only checks the walk treats as the
+  same are combined: two scripts, two nodes that keep their own state
+  (`WasEntryUpdated`, a bookkeeping action's result) and a condition read
+  again after a blackboard write stay separate checks. The simplified graph
+  is checked against the reference interpreter like the walk's, and its
+  guards against the walk's by truth table
+  ([ADR 0016](docs/design/adr/0016-simplified-guards.md)).
+- `--raw-guards` on `beehave graph`, `stats` and `diff`, and
+  `beehave.analyze(..., simplify=False)`, give the graph as the walk finds
+  it: one edge per way through the tree. `beehave.simplify_guards(graph)` is
+  the step on its own.
+- A merged guard over more than 16 distinct checks is left as the walk found
+  it, and a `guard-not-simplified` diagnostic (severity `info`) says so;
+  `max_guard_atoms` changes the cap from Python.
+- `Condition.epoch` and, in JSON, `edges[].guard[][].epoch`: how many
+  blackboard writes come before a check. The same condition before and after
+  a write is two checks.
+- `beehave stats` says whether the longest guard is simplified, and its JSON
+  has `simplified_guards`.
+
+### Changed
+
+- **Breaking:** `beehave graph`, `stats`, `diff` and `beehave.analyze()` now
+  simplify guards by default. A tree with several ways between two actions
+  gets fewer transitions and other guards than before; pass `--raw-guards` or
+  `simplify=False` for the previous edges.
+- **Breaking:** the JSON output is `beehave.action-graph` version 2.
+  `edges[].guard` is a list of alternatives, each a list of terms (it was a
+  flat list of terms): the guard holds when every term of one alternative
+  does, and `[]` still means no guard. Each term has an `epoch`, and the
+  document has `"guards": "simplified"` or `"raw"`.
+- **Breaking:** the graph hash is version 2: it covers the alternatives of a
+  guard and the epoch of each term. **The graph hash of every tree changes**,
+  including trees whose graph is the same as before; hashes made by earlier
+  versions cannot be compared with new ones. Tree hashes are unchanged.
+- **Breaking:** in Python, `Edge.guard` is a `beehave.Guard` (`alternatives`,
+  `literals`, `conditions`, `holds()`, `str()`), no longer a tuple of
+  `Literal`. Replace `for lit in edge.guard` with
+  `for lit in edge.guard.literals`, or evaluate the guard with
+  `edge.guard.holds(...)`.
+- `beehave diff` compares a guard one alternative at a time; its output
+  format and its JSON are unchanged.
+
 ### Fixed
 
 - An `<include ros_pkg=...>` whose package directory is relative (for example

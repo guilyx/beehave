@@ -27,13 +27,23 @@ from beehave.errors import (
     UnsupportedFormatError,
 )
 from beehave.flatten import FlatTree, flatten
-from beehave.graph import ActionGraph, Condition, Edge, Literal, Outcome, Vertex, VertexKind
+from beehave.graph import (
+    ActionGraph,
+    Condition,
+    Edge,
+    Guard,
+    Literal,
+    Outcome,
+    Vertex,
+    VertexKind,
+)
 from beehave.hashing import canonical_xml, graph_hash, tree_hash
 from beehave.ids import IdScheme, NodeRef, RuntimeNode, node_refs, runtime_ids
 from beehave.parsers import parse_file, parse_string
 from beehave.parsers.pytrees import from_py_trees, load_py_trees
 from beehave.presets import PRESETS, NodePreset
 from beehave.render import to_dot, to_json, to_mermaid, to_text
+from beehave.simplify import simplify_guards
 from beehave.stats import Stats, compute_stats
 from beehave.walk import build_graph
 
@@ -55,6 +65,7 @@ __all__ = [
     "FlatTree",
     "FlattenError",
     "GraphDiff",
+    "Guard",
     "IdScheme",
     "Literal",
     "NodePreset",
@@ -83,6 +94,7 @@ __all__ = [
     "parse_file",
     "parse_string",
     "runtime_ids",
+    "simplify_guards",
     "to_dot",
     "to_json",
     "to_mermaid",
