@@ -1,0 +1,31 @@
+# Safety rules for examples/aerial/drone_mission.* (spike, experimental format).
+rules:
+  - id: arm-before-takeoff
+    pattern: precedence
+    require: { action: Arm, outcome: success }
+    before: TakeOff
+  # The gap the examples README describes: a failed emergency landing falls
+  # through to the mission.
+  - id: no-rearm-after-emergency-landing
+    pattern: absence_after
+    after: LandNow
+    never: Arm
+  # A wrong "holds": true on the graph as drawn, false on the tree. The
+  # failsafe is reactive, so a critical battery interrupts the mission at any
+  # time, and those preemption edges are not in the graph yet.
+  - id: no-emergency-landing-once-armed
+    pattern: absence_after
+    after: Arm
+    never: LandNow
+  - id: waypoint-failure-flies-home
+    pattern: response
+    trigger: { action: FlyToWaypoint, outcome: failure }
+    response: FlyHome
+  - id: flight-failure-lands
+    pattern: response
+    trigger: { action: [FlyToWaypoint, CaptureImage, FlyHome], outcome: failure }
+    response: Land
+  # A rule on a guard, which the three patterns cannot say.
+  - id: survey-needs-battery
+    pattern: ltl
+    formula: G ((at(TakeOff) & X at(FlyToWaypoint)) -> cond(IsBatteryOK))
