@@ -1,4 +1,4 @@
-{"beehave-trace": 1, "scheme": "path", "tree": "NavigateToGoal", "graph_hash": "sha256:bde7fe1ea013361f2d45e884738813b915e68556765b3295ca7e47adc0871170"}
+{"beehave-trace": 1, "scheme": "path", "tree": "NavigateToGoal", "graph_hash": "sha256:a4426c5f8ac8d4fa20dddd442f7e5ab4ae92cc712f7a313f2fc0725301bac75d"}
 {"t": 0.0, "node": "charge_or_navigate", "status": "RUNNING"}
 {"t": 0.0, "node": "charge_or_navigate/IsBatteryLow", "status": "FAILURE"}
 {"t": 0.0, "node": "charge_or_navigate/navigate", "status": "RUNNING"}

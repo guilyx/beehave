@@ -1,4 +1,4 @@
-{"beehave-trace": 1, "scheme": "btcpp-v4", "tree": "DroneMission", "graph_hash": "sha256:e3527ef932c22b8e4269b525f0b715993d09c8041ec7599ac4ec96936b9d192e"}
+{"beehave-trace": 1, "scheme": "btcpp-v4", "tree": "DroneMission", "graph_hash": "sha256:0686e09d2804a97157a5ea2d8e7de651218733624ede63ca3d6c8baa0acaf4cc"}
 {"t": 0.0, "node": 1, "status": "RUNNING"}
 {"t": 0.0, "node": 2, "status": "RUNNING"}
 {"t": 0.0, "node": 3, "status": "FAILURE"}

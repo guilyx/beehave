@@ -350,7 +350,7 @@ def test_the_frames_are_shown_in_hexadecimal_with_the_byte_total() -> None:
     lines = played("nominal").to_frames_text().splitlines()
 
     assert lines[:4] == [
-        "     0.0s  HELLO  b0 01 00 e3 52 7e f9 32 c2 2b 8e 0a",
+        "     0.0s  HELLO  b0 01 00 06 86 e0 9d 28 04 a9 71 0a",
         "     0.0s  STATE  b2 ff 00 00",
         "     0.0s  DELTA  b1 00 09                             Arm running",
         "     2.0s  DELTA  b1 01 0a                             Arm success",
