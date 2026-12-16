@@ -10,6 +10,36 @@ listed here under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Added
+
+- Operator labels: `ontology:` in `beehave.yaml` says what each node means to
+  an operator. Actions get a label, a task phase and the free tags `kind` and
+  `target`; conditions get a label for each polarity (`battery OK` /
+  `battery low`). Labels can use ports (`"Flying to {waypoint}"`, with
+  `{port|fallback}`), and `in:` gives a node another meaning inside a
+  subtree. `beehave graph --labels operator` (and `labels="operator"` on
+  `to_text`, `to_mermaid` and `to_dot`) shows them; the default output is
+  unchanged. A simplified guard is written as the same formula in the
+  operator's words (`failure and (battery low or not GPS OK)`), and
+  `--labels operator` works with `--raw-guards`
+  ([ADR 0017](docs/design/adr/0017-operator-labels-from-an-ontology.md)).
+- JSON: every action has `operator` (`label`, `phase`, `kind`, `target`) and
+  every guard term (`edges[].guard[][]`, in every alternative) has
+  `operator_label`, next to the tree's own names. Both are `null` without an
+  ontology. They are part of schema version 2 and do not bump it.
+- `beehave stats` reports how many actions and conditions the ontology
+  labels and which node types it does not (`ontology` in `--json`).
+- New diagnostics: `ontology-unused` (info), `ontology-kind-mismatch` and
+  `ontology-missing-port`.
+- Python: `beehave.Ontology`, `OntologyEntry`, `OntologyCoverage`, `Operator`,
+  `Labels` and `apply_ontology`; `Vertex.operator`, `Condition.operator_label`,
+  `Literal.operator_label`, `Analysis.ontology` and `Stats.ontology`;
+  `Guard.format(text)` writes a guard's formula with each literal in the
+  caller's words.
+
+The graph hash, graph equality and `beehave diff` ignore operator labels, so
+none of them changes when a config gains an ontology.
+
 ## [0.6.0] - 2026-12-16
 
 ### Added

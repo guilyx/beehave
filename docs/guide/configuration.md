@@ -16,6 +16,11 @@ bookkeeping:
   - LogMessage
 packages:
   my_robot_bt: src/my_robot_bt
+ontology:
+  actions:
+    Probe: Checking the sensor
+  conditions:
+    BatteryOK: {label: battery OK, negated: battery low}
 ```
 
 | Key | Meaning |
@@ -25,6 +30,7 @@ packages:
 | `nodes` | Custom controls and decorators, and the [preset](#presets) each behaves like. |
 | `bookkeeping` | Actions that do not act on the world, left out of the graph ([Bookkeeping actions](#bookkeeping-actions)). |
 | `packages` | Where `<include ros_pkg="…">` finds each ROS package, relative to this file. It wins over a sourced workspace. See [Subtrees and includes](subtrees.md). |
+| `ontology` | What actions and conditions mean to an operator: labels, task phases and tags ([Operator labels](#operator-labels)). |
 
 For py_trees, a node type is a behaviour class, named by `__name__` (`IsAt`)
 or by `module.QualName` (`my_robot.checks.IsAt`). Naming a base class covers
@@ -185,3 +191,171 @@ before it does not decide the same check made after it, as with `Script` and
 just not a vertex. Only leaves can be bookkeeping, and a built-in node listed
 here is ignored with a warning (`bookkeeping-ignored`). For py_trees,
 `bookkeeping` names classes like `conditions` does.
+
+## Operator labels
+
+The graph names actions and checks the way the tree does: `ComputePathToPose`,
+`not IsBatteryOK`. Those are the right names for whoever maintains the tree.
+The `ontology` section says what the nodes mean to the person watching the
+robot:
+
+```yaml
+ontology:
+  phases: [Takeoff, Transit, Search, Return, Land]   # optional
+  actions:
+    ComputePathToPose: Planning a route              # short form: the label
+    FlyToWaypoint:
+      label: "Flying to {waypoint}"
+      phase: Transit
+      kind: motion
+      target: "{waypoint}"
+    FlyHome:
+      label: Flying home
+      phase: Return
+  conditions:
+    IsBatteryOK:
+      label: battery OK
+      negated: battery low
+    IsStuck: stuck                                   # reads "not stuck" when it fails
+```
+
+| Key | Meaning |
+| --- | --- |
+| `actions.<Type>.label` | What the action reads as. A [template](#label-templates). |
+| `actions.<Type>.phase` | The task phase the action belongs to. |
+| `actions.<Type>.kind` | A free tag for the sort of action (`motion`, `sensing`…). |
+| `actions.<Type>.target` | A free tag for what the action acts on. A template too. |
+| `conditions.<Type>.label` | What the check reads as when it holds. A template. Required. |
+| `conditions.<Type>.negated` | What it reads as when it does not hold. Defaults to `not <label>`. A template. |
+| `<Type>.in.<SubtreeID>` | The same keys, for that node [inside a subtree](#one-node-two-meanings). |
+| `phases` | The phases, in mission order. When given, a `phase` outside the list is an error. |
+
+Every key is optional except a condition's `label`; an action can have a phase
+and no label. Entries are keyed by node type, like `conditions` and
+`bookkeeping`. For py_trees that is the behaviour's class name (`__name__`);
+base classes and `module.QualName` are not matched here.
+
+Labels never replace names. The graph, its [hash](output-formats.md#hashes)
+and [`beehave diff`](diff.md) are exactly the same with and without an
+ontology. Text, Mermaid and DOT show the labels when asked, and JSON always
+has both ([Output formats](output-formats.md#operator-labels)):
+
+```console
+$ beehave graph examples/aerial/drone_mission.xml -c examples/beehave.yaml --labels operator -q
+START --[battery critical]--> Emergency landing
+START --[battery not critical]--> Arming the motors
+Emergency landing --[success]--> SUCCESS
+Emergency landing --[failure]--> Arming the motors
+Arming the motors --[success]--> Taking off
+Arming the motors --[failure]--> FAILURE
+Taking off --[success and battery OK for the survey]--> Flying to survey_point
+Taking off --[success and battery too low for the survey]--> Flying home
+...
+```
+
+A node without an entry keeps its own name, so a half-written ontology still
+gives a complete graph.
+
+Guards are [simplified](guards.md) first and labelled after, so a guard with
+several alternatives reads as the same formula in the operator's words. With
+`IsBatteryOK` labelled as above and `IsGpsOK: GPS OK`:
+
+```text
+Fly --[failure and (not IsBatteryOK or not IsGpsOK)]--> Land          # default
+Flying --[failure and (battery low or not GPS OK)]--> Landing         # --labels operator
+```
+
+Each term gets its own label: the `negated` one when the check must not hold,
+`not <label>` when there is none, and the tree's name when the condition has
+no entry. A condition read again after a blackboard write is another check
+with the same label. `--raw-guards` keeps one edge per way through the tree,
+and `--labels operator` labels those the same way.
+
+Phases are data for now: each action carries its phase in the JSON output and
+on `Vertex.operator.phase`. A view that collapses the graph by phase is on the
+[roadmap](../design/roadmap.md#phase-3-operator-view).
+
+### Label templates
+
+`label`, `negated` and `target` can use the node's ports:
+
+| In a template | Becomes |
+| --- | --- |
+| `{port}` | The port's value, after subtree remapping. A blackboard entry `{survey_point}` reads `survey_point`: Beehave reads the tree, not the blackboard. |
+| `{port\|text}` | The same, or `text` when the node does not set the port. |
+| `{{`, `}}` | A literal brace. |
+
+A node may leave a port to its default, and one config serves many trees. So
+a missing port is not an error. When a template needs a port the node does
+not set and gives no fallback, Beehave drops that label, shows the node's own
+name instead, and reports it:
+
+```text
+mission.xml:7: warning: FlyToWaypoint: the operator label "Flying to {waypoint}" needs the port 'waypoint', which this node does not set; the label is left out [ontology-missing-port]
+```
+
+The phase and the kind do not depend on ports, so they stay. A template that
+cannot be read (`"Flying to {waypoint"`) is a config error.
+
+### One node, two meanings
+
+The same node type can mean different things in different places. `in` gives
+overrides by subtree ID; what an override does not give comes from the entry
+itself, and the innermost subtree wins:
+
+```yaml
+ontology:
+  actions:
+    ComputePathToPose:
+      label: Planning a route
+      phase: Transit
+      in:
+        Dock:
+          label: Planning a route to the dock
+          phase: Dock
+```
+
+```console
+$ beehave graph examples/mobile/navigate_to_goal.xml -c examples/beehave.yaml --labels operator -q
+START --[battery low]--> Planning a route to the dock
+START --[battery OK]--> Planning a route#1
+...
+```
+
+Matching one node by its [stable path](node-ids.md#paths) is not supported.
+
+### What is checked
+
+Mistakes in the file are errors: an unknown key, a value that is not a
+string, a template that cannot be read, a phase that `phases` does not list,
+a type listed as both an action and a condition. So is an entry that the rest
+of the config contradicts:
+
+```text
+ontology.actions.LogMessage: LogMessage is listed under bookkeeping, so it is never shown
+ontology.actions.IsReady: IsReady is listed under conditions; describe it under ontology.conditions
+```
+
+What depends on the tree is a diagnostic, since one config serves many trees:
+
+| Code | Severity | Meaning |
+| --- | --- | --- |
+| `ontology-unused` | info | Entries that match no node in this tree, in one line. Look for typos here. |
+| `ontology-kind-mismatch` | warning | An entry under `actions` for a node that is a condition in this tree (or is not drawn, like `AlwaysSuccess`), or an entry under `conditions` for a node that is not one. |
+| `ontology-missing-port` | warning | A template needs a port the node does not set. |
+
+`beehave stats` says how much of a tree is labelled:
+
+```console
+$ beehave stats examples/aerial/drone_mission.xml -c examples/beehave.yaml -q
+...
+labelled       10 of 10 actions, 2 of 2 conditions
+unlabelled     none
+```
+
+`unlabelled` lists the node types that still need an entry. Only custom
+condition nodes count as conditions here; a script such as `battery < 20`
+already reads as what it checks.
+
+Only the check a condition node makes gets its label. A script attached to it
+(`_skipIf`) is another check and keeps its own text.

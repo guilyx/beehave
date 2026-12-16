@@ -17,6 +17,33 @@ SOURCE --[outcome and guard]--> TARGET
 - Actions that share a label get a suffix: `FlyToZone#1`, `FlyToZone#2`.
 - Notes such as `retry ×3` are listed at the end.
 
+## Operator labels
+
+Text, Mermaid and DOT show the names the tree uses. With `--labels operator`
+(`labels="operator"` in Python) they show the labels of the project's
+[ontology](configuration.md#operator-labels) instead, where it has one; a
+node without a label keeps its own name:
+
+```console
+$ beehave graph examples/aerial/drone_mission.xml -c examples/beehave.yaml --labels operator -q
+START --[battery critical]--> Emergency landing
+START --[battery not critical]--> Arming the motors
+...
+```
+
+A guard keeps its shape: each term is written in the operator's words, with
+its `negated` label when it must not hold, and a term without a label keeps
+the tree's name. Where the default view has
+`Fly --[failure and (not IsBatteryOK or not IsGpsOK)]--> Land`, the operator
+view has `Flying --[failure and (battery low or not GPS OK)]--> Landing`.
+`--labels operator` works with `--raw-guards` too: the same labels, on one
+edge per way through the tree.
+
+The default is `node`, so adding an ontology to a config never changes a
+graph that is committed or compared in CI, and the default view is the one
+that can be matched against the tree. JSON does not take sides: it always
+carries both.
+
 ## Mermaid
 
 A `flowchart TD`. Actions are boxes, `START` is a circle, `SUCCESS` and
@@ -35,6 +62,8 @@ it with `dot -Tsvg` or `dot -Tpng`.
 ## JSON
 
 A versioned document meant for other tools, including a future operator view.
+The example is the drone mission read with `-c examples/beehave.yaml`; without
+an ontology, `operator` and `operator_label` are `null`.
 
 ```json
 {
@@ -61,6 +90,12 @@ A versioned document meant for other tools, including a future operator view.
         "uid": 12,
         "index": 11,
         "runtime_path": "FlyToWaypoint::12"
+      },
+      "operator": {
+        "label": "Flying to survey_point",
+        "phase": "Transit",
+        "kind": "motion",
+        "target": "survey_point"
       }
     },
     {"id": "success", "kind": "success", "label": "SUCCESS"},
@@ -83,7 +118,8 @@ A versioned document meant for other tools, including a future operator view.
               "uid": 10,
               "index": 9,
               "runtime_path": "IsBatteryOK::10"
-            }
+            },
+            "operator_label": "battery OK for the survey"
           }
         ]
       ]
@@ -116,12 +152,15 @@ A versioned document meant for other tools, including a future operator view.
 | `edges[].guard[][].key` | The condition's identity: its type and port values, or the script. A check that belongs to one node (`WasEntryUpdated`, a bookkeeping action's result) is keyed by its type and [stable path](node-ids.md#paths), `Type@path`. |
 | `edges[].guard[][].epoch` | How many blackboard writes (a script, `SetBlackboard`, a bookkeeping action) come before the check on the way from the edge's source. The same `key` at two epochs is two checks: the write may have changed the answer. |
 | `nodes[].tree_node`, `edges[].guard[][].tree_node` | The node the action or the check comes from: its stable `path`, its BT.CPP v4 `uid` (from 1), its `index` (from 0) and its BT.CPP v4 `runtime_path` (`null` for py_trees). See [Node ids and paths](node-ids.md). |
+| `nodes[].operator` | What the action means to an operator, from the [ontology](configuration.md#operator-labels): `label`, `phase`, `kind` and `target`, each `null` when not given. `null` when the action has no entry. `label` and `type` are always the tree's own names. |
+| `edges[].guard[][].operator_label` | The term in the operator's words, for the polarity in `holds`; `null` when the condition has no entry. Every term of every alternative has it, with simplified and with raw guards, and the same `key` at two epochs has the same label. `condition` and `key` are always the tree's own. |
 | `diagnostics` | What could not be modelled exactly, and where. |
 
 The `version` field changes only when a change would break a consumer.
 Adding fields does not bump it. Version 2 made `edges[].guard` a list of
 alternatives (in version 1 it was one flat list of terms, all of which had to
-hold) and added `guards` and `epoch`.
+hold) and added `guards` and `epoch`. `operator` and `operator_label` were
+added without a bump.
 
 ## Hashes
 
@@ -147,6 +186,7 @@ The graph depends on Beehave's walk rules, on `beehave.yaml` (which nodes
 are conditions) and on whether guards are simplified, so compare graph hashes
 made with the same Beehave version, config and guard mode. The graph hash
 covers each guard as written: its alternatives, and each term's key, epoch
-and polarity. In Python: `beehave.graph_hash(graph)`, `beehave.tree_hash(tree)`
+and polarity. Operator labels, phases and tags are not hashed: an ontology
+never changes either hash. In Python: `beehave.graph_hash(graph)`, `beehave.tree_hash(tree)`
 and `beehave.canonical_xml(tree)`, the text the tree hash is computed over
 ([ADR 0012](../design/adr/0012-graph-and-tree-hashes.md)).

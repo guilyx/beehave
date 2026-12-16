@@ -150,9 +150,12 @@ Details: [Phase 1 specification](phase-1.md).
 
 ### Phase 3: operator view
 
-- Operator labels from a config file (an ontology: action, condition,
+- [x] Operator labels from a config file (an ontology: action, condition,
   target, task phase), so `ComputePathToPose` reads "Planning a route" and
-  `PlanGrasp` reads "Choosing how to hold the object".
+  `PlanGrasp` reads "Choosing how to hold the object". Done:
+  `ontology:` in `beehave.yaml`, `--labels operator`, labels and phases in
+  the JSON ([ADR 0017](adr/0017-operator-labels-from-an-ontology.md)).
+  Phases are data only until the phase view below.
 - A collapsed phase view (Transit, Search, Return, Land).
 - A JSON export a ground-control (C2) UI can draw once before the mission,
   with a JSON Schema and an embeddable viewer (IN17).

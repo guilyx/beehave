@@ -119,6 +119,7 @@ src/beehave/
 ├── stats.py          # Phase 1 metrics: size, reduction, longest guard, breakage
 ├── diagnostics.py    # warnings about approximations, with source locations
 ├── config.py         # beehave.yaml
+├── ontology.py       # operator labels, phases and tags from the config
 ├── presets.py        # what a custom control or decorator behaves like
 ├── api.py            # beehave.analyze(): parse + flatten + walk + simplify in one call
 ├── errors.py         # the exception hierarchy

@@ -3,21 +3,43 @@
 from __future__ import annotations
 
 from collections import Counter
+from enum import Enum
 from typing import TYPE_CHECKING
 
 from beehave.graph import VertexKind
 
 if TYPE_CHECKING:
-    from beehave.graph import ActionGraph, Edge
+    from beehave.graph import ActionGraph, Edge, Vertex
 
 
-def edge_label(edge: Edge) -> str:
+class Labels(str, Enum):
+    """Which names a renderer shows."""
+
+    NODE = "node"
+    """The names the tree uses: ``ComputePathToPose``, ``not IsBatteryOK``."""
+    OPERATOR = "operator"
+    """The labels of the project's ontology, where it has one: ``Planning a route``."""
+
+
+def vertex_label(vertex: Vertex, labels: Labels | str = Labels.NODE) -> str:
+    """Return the text to show for a vertex: its operator label if asked for and known."""
+    if Labels(labels) is Labels.OPERATOR and vertex.operator and vertex.operator.label:
+        return vertex.operator.label
+    return vertex.label
+
+
+def edge_label(edge: Edge, labels: Labels | str = Labels.NODE) -> str:
     """Return an edge's label: its outcome and guard, e.g. ``failure and not BatteryOK``.
 
     A guard with several alternatives goes in parentheses after an outcome:
-    ``failure and (BatteryLow or not GpsOK)``.
+    ``failure and (BatteryLow or not GpsOK)``. With ``labels="operator"`` every
+    term the ontology labels is written in the operator's words, in the same
+    formula: ``failure and (battery low or not GPS OK)``.
     """
-    guard = str(edge.guard)
+    if Labels(labels) is Labels.OPERATOR:
+        guard = edge.guard.format(lambda literal: literal.operator_label or str(literal))
+    else:
+        guard = str(edge.guard)
     if not edge.outcome:
         return guard
     if len(edge.guard.alternatives) > 1:
@@ -25,17 +47,19 @@ def edge_label(edge: Edge) -> str:
     return f"{edge.outcome.value} and {guard}" if guard else edge.outcome.value
 
 
-def display_names(graph: ActionGraph) -> dict[str, str]:
+def display_names(graph: ActionGraph, labels: Labels | str = Labels.NODE) -> dict[str, str]:
     """Map vertex IDs to labels, suffixing ``#n`` when actions share a label."""
-    counts = Counter(v.label for v in graph.vertices)
+    shown = {v.id: vertex_label(v, labels) for v in graph.vertices}
+    counts = Counter(shown.values())
     seen: Counter[str] = Counter()
     names: dict[str, str] = {}
     for vertex in graph.vertices:
-        if vertex.kind is VertexKind.ACTION and counts[vertex.label] > 1:
-            seen[vertex.label] += 1
-            names[vertex.id] = f"{vertex.label}#{seen[vertex.label]}"
+        label = shown[vertex.id]
+        if vertex.kind is VertexKind.ACTION and counts[label] > 1:
+            seen[label] += 1
+            names[vertex.id] = f"{label}#{seen[label]}"
         else:
-            names[vertex.id] = vertex.label
+            names[vertex.id] = label
     return names
 
 

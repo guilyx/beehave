@@ -99,6 +99,52 @@ config = beehave.Config(
 `beehave.PRESETS` lists every preset, with its kind, number of children and
 options.
 
+## Operator labels
+
+`analyze` applies the config's [ontology](configuration.md#operator-labels).
+Actions get `operator` (label, phase, kind, target) and guard terms get
+`operator_label`; `label` and `type` stay the tree's own names:
+
+```python
+config = beehave.load_config("examples/beehave.yaml")
+result = beehave.analyze("examples/aerial/drone_mission.xml", config=config)
+
+fly = result.graph.vertex("a4")
+fly.label, fly.operator.label, fly.operator.phase
+# ('FlyToWaypoint', 'Flying to survey_point', 'Transit')
+
+print(beehave.to_text(result.graph, labels="operator"))
+result.stats.ontology.unlabelled_actions  # node types that still need a label
+```
+
+`to_text`, `to_mermaid` and `to_dot` take `labels="node"` (the default) or
+`labels="operator"`; `to_json` always writes both. A simplified guard is
+written as the same formula in the operator's words, term by term:
+`failure and (battery low or not GPS OK)`. When you run the steps yourself,
+add the labels once the guards are in the form you want:
+
+```python
+graph = simplify_guards(build_graph(tree))  # leave this out for the raw guards
+graph = beehave.apply_ontology(graph, tree, config.ontology)
+
+for edge in graph.edges:
+    for alternative in edge.guard.alternatives:
+        for literal in alternative:
+            print(str(literal), "->", literal.operator_label)  # None without an entry
+    # The formula with your own wording for each term:
+    print(edge.guard.format(lambda literal: literal.operator_label or str(literal)))
+```
+
+Every literal of every alternative gets its label, with either kind of
+guards, and `simplify_guards` keeps the labels of a graph that already has
+them. One condition read before and after a blackboard write is two checks
+(two `epoch`s) with the same label.
+
+An ontology can be built in Python too:
+`beehave.Ontology(actions={"Land": beehave.OntologyEntry(label="Landing", phase="Land")})`.
+The graph hash, equality between graphs and `diff_graphs` ignore operator
+data.
+
 ## Node ids
 
 Every action and every condition in a guard records the node it comes from:
@@ -140,14 +186,16 @@ See [Comparing two trees](diff.md).
 | `Document` | Every tree loaded from the files, plus load diagnostics. |
 | `FlatTree` | One tree with every subtree inlined. |
 | `ActionGraph` | Vertices (`START`, actions, `SUCCESS`, `FAILURE`, and `SKIPPED` for v4 trees that can skip), edges and diagnostics. |
-| `Vertex` | A box: `id`, `kind`, `label`, `type`, `ports`, `notes`, `subtrees`, `location`, and `node` for actions. |
+| `Vertex` | A box: `id`, `kind`, `label`, `type`, `ports`, `notes`, `subtrees`, `location`, and for actions `node` and `operator`. |
+| `Operator` | What an action means to an operator: `label`, `phase`, `kind`, `target`. |
 | `Edge` | `source`, `target`, `outcome` (`None` from `START`) and `guard`. |
-| `Guard` | A formula: `alternatives`, a tuple of tuples of `Literal`s. It holds when every literal of one alternative does. Also `literals`, `conditions`, `holds(value)` and `str()`. |
-| `Literal`, `Condition` | One term of a guard: a `Condition` (`key`, `label`, `node`, `epoch`) that must hold or not. |
+| `Guard` | A formula: `alternatives`, a tuple of tuples of `Literal`s. It holds when every literal of one alternative does. Also `literals`, `conditions`, `holds(value)`, `str()` and `format(text)`, the formula with each literal written by `text`. |
+| `Literal`, `Condition` | One term of a guard: a `Condition` (`key`, `label`, `node`, `epoch`) that must hold or not. `Literal.operator_label` is the term in the operator's words, if the ontology has it. |
+| `Ontology`, `OntologyEntry` | The `ontology` section of the config. |
 | `NodeRef` | Where a vertex or a condition comes from: `path`, `uid`, `index`, `runtime_path`, `runtime_id(scheme)`. |
 | `IdScheme` | `BTCPP_V4` (from 1) or `PREORDER` (from 0). |
 | `RuntimeNode` | One node as `runtime_ids()` lists it: `id`, `ref`, `parent`, `kind`, `type`, `name`, `subtree`, `location`. |
-| `Stats` | The Phase 1 metrics; `to_text()` and `to_dict()`. |
+| `Stats` | The Phase 1 metrics; `to_text()` and `to_dict()`. `ontology` is an `OntologyCoverage` when the config has an ontology. |
 
 ## Errors
 

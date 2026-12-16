@@ -33,10 +33,12 @@ skips it and renders the walk's graph.
 | Flatten | `beehave.flatten` | `Document` | `FlatTree` | Inline every subtree, apply port remapping. |
 | Walk | `beehave.walk` | `FlatTree` | `ActionGraph` | For each action: what runs next on success, on failure, and under which guard. |
 | Simplify | `beehave.simplify` | `ActionGraph` | `ActionGraph` | Merge the edges between two vertices and minimise their guard (`beehave.logic`). |
+| Label | `beehave.ontology` | `ActionGraph` + `FlatTree` + `Ontology` | `ActionGraph` | Add operator labels, phases and tags from the config. Optional; changes no name, edge or hash. |
 | Render | `beehave.render` | `ActionGraph` | `str` | Text, Mermaid, Graphviz DOT, JSON. |
 | Stats | `beehave.stats` | `FlatTree` + `ActionGraph` | `Stats` | Size, reduction, longest guard, breakage. |
 
-`beehave.analyze()` runs parse, flatten, walk and simplify in one call, and
+`beehave.analyze()` runs parse, flatten, walk and simplify in one call (and
+labels the graph when the config has an ontology), and
 `beehave.analyze_py_trees()` does the same from a py_trees tree. The CLI
 (`beehave graph | stats | trees`) is a thin layer over those functions.
 
@@ -137,11 +139,18 @@ and review the diff in a pull request.
 - **Text**: `A --[failure and not BatteryOK]--> B`, one transition per line.
 - **Mermaid**: renders on GitHub, GitLab and in these docs.
 - **DOT**: for Graphviz, large graphs and image export.
-- **JSON**: a versioned document (`beehave.action-graph`, version 1) for
+- **JSON**: a versioned document (`beehave.action-graph`, version 2) for
   other tools, including the future operator view.
 
 Failure edges are always dashed, so the graph still reads in greyscale and for
 colour-blind readers.
+
+Text, Mermaid and DOT show the tree's names, or the operator labels of the
+project's ontology with `labels="operator"`. The labels are an annotation on
+the graph, outside its hash; JSON always carries both. `analyze()` labels the
+graph after simplifying it, and a guard is written as the same formula either
+way, each term in its own words
+([ADR 0017](adr/0017-operator-labels-from-an-ontology.md)).
 
 ## Errors and diagnostics
 

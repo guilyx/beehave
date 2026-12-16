@@ -31,7 +31,7 @@ from beehave.hashing import graph_hash, tree_hash
 from beehave.ids import IdScheme, runtime_ids
 from beehave.parsers import parse_file
 from beehave.parsers.pytrees import from_py_trees, load_py_trees
-from beehave.render import FORMATS
+from beehave.render import FORMATS, Labels
 from beehave.render.json import node_ref
 
 if TYPE_CHECKING:
@@ -77,6 +77,13 @@ def _parser() -> argparse.ArgumentParser:
         help="output format (default: text)",
     )
     graph.add_argument("-o", "--output", type=Path, help="write to a file instead of stdout")
+    graph.add_argument(
+        "--labels",
+        choices=[labels.value for labels in Labels],
+        default=Labels.NODE.value,
+        help="node: the names the tree uses (default); operator: the labels of the "
+        "ontology in the config, where it has one. JSON always has both",
+    )
     graph.add_argument(
         "--print-hash",
         action="store_true",
@@ -244,7 +251,7 @@ def _graph(args: argparse.Namespace) -> int:
     if args.print_hash:
         output = f"graph {graph_hash(result.graph)}\ntree  {tree_hash(result.tree)}\n"
     else:
-        output = FORMATS[args.format](result.graph)
+        output = FORMATS[args.format](result.graph, labels=args.labels)
     if args.output:
         args.output.write_text(output, encoding="utf-8")
     else:

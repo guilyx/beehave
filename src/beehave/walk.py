@@ -608,7 +608,7 @@ class _Walker:
         elif node.semantics is Semantics.ENTRY_UPDATED:
             condition = _updated(node, self.refs[path].path)
         else:
-            condition = _condition(node)
+            condition = plain_condition(node)
         return self._at(condition, path)
 
     def _at(self, condition: Condition, path: _Path) -> Condition:
@@ -781,7 +781,8 @@ def _runs_actions(node: Node) -> bool:
     )
 
 
-def _condition(node: Node) -> Condition:
+def plain_condition(node: Node) -> Condition:
+    """Return the check a condition node makes, as a guard condition."""
     if node.semantics is Semantics.BLACKBOARD_CONDITION:
         expression = node.ports.get("expression", node.label)
         return Condition(expression, expression)
@@ -837,4 +838,4 @@ def _positive(value: str | None) -> bool:
         return False
 
 
-__all__: Sequence[str] = ["DEFAULT_MAX_PATHS", "build_graph"]
+__all__: Sequence[str] = ["DEFAULT_MAX_PATHS", "build_graph", "plain_condition"]

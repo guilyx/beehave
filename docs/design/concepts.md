@@ -38,6 +38,8 @@ success, one for failure. The walk is built on them.
 **Diagnostic.** A warning that travels with the graph. It says where the graph
 is approximate and why.
 
-**Ontology** (Phase 3). A shared vocabulary for trees: actions, conditions,
-zones, mission phases. Each project maps its node types onto it in a small
-YAML file, so labels read the same in every tree.
+**Ontology** (Phase 3). What a project's nodes mean to an operator: a label
+for each action and condition, the mission phase an action belongs to, what
+it acts on. Each project writes it in `beehave.yaml`, so labels read the same
+in every tree. The labels sit next to the node names; they never replace
+them.

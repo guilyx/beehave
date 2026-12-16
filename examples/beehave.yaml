@@ -1,8 +1,107 @@
-# Beehave settings for the py_trees examples.
+# Beehave settings for the examples.
 #
 # py_trees has no condition type: a check is a behaviour like any other. The
 # examples derive every check from a `Check` class, and this tells Beehave
 # that those behaviours are conditions. The XML examples do not need this
-# file: they declare their conditions in <TreeNodesModel>.
+# part: they declare their conditions in <TreeNodesModel>.
 conditions:
   - Check
+
+# What the nodes mean to an operator. The graph keeps the names above; these
+# labels are shown with `beehave graph --labels operator`, and are always in
+# the JSON output next to the node names, with the phase, kind and target.
+#
+# One file serves the three robots, so each tree uses only some entries:
+# Beehave says how many match nothing (`ontology-unused`, an info line).
+ontology:
+  # The task phases, in mission order. A phase that is not listed is an error.
+  phases: [Takeoff, Transit, Search, Return, Land, Recovery, Dock, Pick, Place, Abort]
+
+  actions:
+    # --- aerial/drone_mission ---
+    LandNow: {label: Emergency landing, phase: Land, kind: safety}
+    Arm: {label: Arming the motors, phase: Takeoff}
+    TakeOff:
+      label: Taking off
+      phase: Takeoff
+      kind: motion
+      target: "{altitude|cruise altitude}"
+    FlyToWaypoint:
+      # {waypoint} is the port's value after subtree remapping; a blackboard
+      # entry reads as its key. The text after | is used when the port is not
+      # set, as in the py_trees version of the example.
+      label: "Flying to {waypoint|the survey point}"
+      phase: Transit
+      kind: motion
+      target: "{waypoint|survey point}"
+    CaptureImage: {label: Taking a picture, phase: Search, kind: sensing}
+    FlyHome:
+      label: Flying home
+      phase: Return
+      kind: motion
+      target: "{home|launch point}"
+    FindLandingSpot: {label: Looking for a landing spot, phase: Return, kind: sensing}
+    FlyToLandingSpot: {label: Flying to the landing spot, phase: Return, kind: motion}
+    Land: {label: Landing, phase: Land, kind: motion}
+    Disarm: {label: Disarming the motors, phase: Land}
+
+    # --- mobile/navigate_to_goal ---
+    ComputePathToPose:
+      label: Planning a route
+      phase: Transit
+      kind: planning
+      target: "{goal|goal}"
+      in:
+        Dock:                 # the same node reads differently in the Dock subtree
+          label: Planning a route to the dock
+          phase: Dock
+    FollowPath:
+      label: Driving along the route
+      phase: Transit
+      kind: motion
+      in:
+        Dock: {label: Driving to the dock, phase: Dock}
+    DockRobot: {label: Docking, phase: Dock, kind: motion}
+    BackUp: {label: Backing up, phase: Recovery, kind: motion}
+    ClearCostmaps: {label: Forgetting old obstacles, phase: Recovery}
+    Spin: {label: Turning on the spot, phase: Recovery, kind: motion}
+    Wait: {label: "Waiting {duration|a few} seconds", phase: Recovery}
+
+    # --- manipulation/pick_and_place ---
+    DetectObject:
+      label: Looking for the object
+      phase: Pick
+      kind: sensing
+      target: "{object|object}"
+    PlanGrasp: {label: Choosing how to hold the object, phase: Pick, kind: planning}
+    MoveToPregrasp: {label: Moving the arm above the object, phase: Pick, kind: motion}
+    OpenGripper:
+      label: Opening the gripper
+      phase: Pick
+      in:
+        Place: {label: Letting go of the object, phase: Place}
+    ApproachObject: {label: Reaching for the object, phase: Pick, kind: motion}
+    CloseGripper: {label: Closing the gripper, phase: Pick}
+    LiftObject: {label: Lifting the object, phase: Pick, kind: motion}
+    MoveToHome:
+      label: Returning the arm to rest
+      phase: Place
+      kind: motion
+      in:
+        Pick: {label: Giving up and returning the arm to rest, phase: Abort}
+    MoveToPlace:
+      label: Carrying the object to its place
+      phase: Place
+      kind: motion
+      target: "{pose|place}"
+    Retreat: {label: Backing the arm away, phase: Place, kind: motion}
+
+  conditions:
+    # `negated` is the label for when the check does not hold; without it the
+    # guard reads "not <label>".
+    IsBatteryCritical: {label: battery critical, negated: battery not critical}
+    IsBatteryOK: {label: battery OK for the survey, negated: battery too low for the survey}
+    IsBatteryLow: {label: battery low, negated: battery OK}
+    IsStuck: stuck
+    IsObjectReachable: {label: object within reach, negated: object out of reach}
+    IsObjectGrasped: {label: object held, negated: object not held}
