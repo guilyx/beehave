@@ -21,7 +21,7 @@ nodes          10 (1 control, 1 decorator, 8 action)
 actions        8
 reduction      20% (10 nodes -> 8 actions)
 transitions    17
-longest guard  0 terms (not simplified)
+longest guard  0 terms (simplified)
 approximated   Repeat ×1
 
 nav2/nav2_bt_navigator/behavior_trees/odometry_calibration.xml:7: warning: Repeat: the repeat loop is folded into a note; the loop edge is not shown yet [approximated]

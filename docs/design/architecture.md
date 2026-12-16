@@ -13,16 +13,16 @@ flowchart LR
     flatten --> flat[("FlatTree")]
     flat --> walk["3. Walk"]
     walk --> graph[("ActionGraph")]
-    graph --> render["5. Render"]
+    graph --> simplify["4. Simplify"]
+    simplify --> simple[("ActionGraph<br/>simplified guards")]
+    simple --> render["5. Render"]
     render --> out[/"text · Mermaid · DOT · JSON"/]
-    graph --> stats["Stats"]
-    simplify["4. Simplify<br/>(Phase 2)"] -.-> graph
+    simple --> stats["Stats"]
 ```
 
 The design plan names five steps: parse, flatten, walk, simplify, render.
-Phase 1 ships four of them. Simplify (shrinking guards with a BDD or
-`sympy`) is Phase 2, and the walk already keeps guards in a form it can
-consume.
+Phase 1 shipped four of them; simplify came with Phase 2. `--raw-guards`
+skips it and renders the walk's graph.
 
 ## The steps
 
@@ -32,12 +32,13 @@ consume.
 | Adapt | `beehave.parsers.pytrees` | a py_trees root | `Document` | Read a live py_trees tree without running it. |
 | Flatten | `beehave.flatten` | `Document` | `FlatTree` | Inline every subtree, apply port remapping. |
 | Walk | `beehave.walk` | `FlatTree` | `ActionGraph` | For each action: what runs next on success, on failure, and under which guard. |
+| Simplify | `beehave.simplify` | `ActionGraph` | `ActionGraph` | Merge the edges between two vertices and minimise their guard (`beehave.logic`). |
 | Label | `beehave.ontology` | `ActionGraph` + `FlatTree` + `Ontology` | `ActionGraph` | Add operator labels, phases and tags from the config. Optional; changes no name, edge or hash. |
 | Render | `beehave.render` | `ActionGraph` | `str` | Text, Mermaid, Graphviz DOT, JSON. |
 | Stats | `beehave.stats` | `FlatTree` + `ActionGraph` | `Stats` | Size, reduction, longest guard, breakage. |
 
-`beehave.analyze()` runs parse, flatten and walk in one call (and labels the
-graph when the config has an ontology), and
+`beehave.analyze()` runs parse, flatten, walk and simplify in one call (and
+labels the graph when the config has an ontology), and
 `beehave.analyze_py_trees()` does the same from a py_trees tree. The CLI
 (`beehave graph | stats | trees`) is a thin layer over those functions.
 
@@ -111,6 +112,23 @@ continuation says where to go when a node is skipped
 Nodes that Phase 1 cannot model exactly are walked with a documented
 approximation and reported as diagnostics
 ([ADR 0004](adr/0004-approximate-and-report.md)).
+
+## Simplify
+
+The walk gives one edge per way through the tree, its guard a conjunction of
+the checks made on that way. Simplify groups the edges by source, outcome and
+target, takes the disjunction of each group's guards and minimises it: a
+small binary decision diagram, read back as an irredundant sum of prime
+implicants. Standard library only
+([ADR 0005](adr/0005-python-minimal-dependencies.md)).
+
+It never decides what one check is. That is the walk's job: a check is a
+condition key at an *epoch*, the number of blackboard writes before it, so
+two scripts, two node-bound checks, and one condition before and after a
+write are different atoms. Over those atoms the simplified guard has the
+truth table of the raw ones, which a property test checks, and the reference
+interpreter is run against both graphs. A group over more than 16 atoms is
+left as it is and reported ([ADR 0016](adr/0016-simplified-guards.md)).
 
 ## Render
 

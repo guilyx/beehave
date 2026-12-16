@@ -4,6 +4,7 @@ Examples::
 
     beehave graph mission.xml                 # transitions as text
     beehave graph mission.xml -f mermaid -o mission.mmd
+    beehave graph mission.xml --raw-guards    # one edge per way through the tree
     beehave stats mission.xml                 # size, reduction, breakage
     beehave trees mission.xml                 # list the trees in the files
     beehave ids mission.xml                   # runtime ids and paths of every node
@@ -66,6 +67,7 @@ def _parser() -> argparse.ArgumentParser:
 
     graph = commands.add_parser("graph", help="build the action graph of a tree")
     _common(graph)
+    _raw_guards(graph)
     graph.set_defaults(parser=graph)
     graph.add_argument(
         "-f",
@@ -91,6 +93,7 @@ def _parser() -> argparse.ArgumentParser:
 
     stats = commands.add_parser("stats", help="print size, reduction and breakage metrics")
     _common(stats)
+    _raw_guards(stats)
     stats.set_defaults(parser=stats)
     stats.add_argument("--json", action="store_true", help="print the metrics as JSON")
     stats.set_defaults(run=_stats)
@@ -131,6 +134,7 @@ def _parser() -> argparse.ArgumentParser:
         help='where <include ros_pkg="NAME"> finds the package; repeat for several',
     )
     diff.add_argument("-q", "--quiet", action="store_true", help="do not print warnings")
+    _raw_guards(diff)
     diff.set_defaults(run=_diff, parser=diff, check=_check_packages)
 
     trees = commands.add_parser("trees", help="list the trees defined in the files")
@@ -173,6 +177,14 @@ def _common(parser: argparse.ArgumentParser) -> None:
     parser.set_defaults(check=_check_inputs)
     parser.add_argument("-t", "--tree", help="tree to analyse (default: the main tree)")
     parser.add_argument("-q", "--quiet", action="store_true", help="do not print warnings")
+
+
+def _raw_guards(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--raw-guards",
+        action="store_true",
+        help="do not merge edges or simplify guards: one edge per way through the tree",
+    )
 
 
 def _check_packages(args: argparse.Namespace) -> None:
@@ -219,10 +231,11 @@ def _config(args: argparse.Namespace) -> Config:
 
 
 def _analysis(args: argparse.Namespace) -> Analysis:
+    simplify = not getattr(args, "raw_guards", False)
     if args.py_trees:
         tree = load_py_trees(args.py_trees, **(args.kwargs or {}))
-        return analyze_py_trees(tree, config=_config(args))
-    return analyze(*args.files, tree=args.tree, config=_config(args))
+        return analyze_py_trees(tree, config=_config(args), simplify=simplify)
+    return analyze(*args.files, tree=args.tree, config=_config(args), simplify=simplify)
 
 
 def _document(args: argparse.Namespace) -> Document:
@@ -308,8 +321,9 @@ def _ids(args: argparse.Namespace) -> int:
 
 def _diff(args: argparse.Namespace) -> int:
     config = _config(args)
-    old = analyze(args.old, tree=args.tree, config=config)
-    new = analyze(args.new, tree=args.tree, config=config)
+    simplify = not args.raw_guards
+    old = analyze(args.old, tree=args.tree, config=config, simplify=simplify)
+    new = analyze(args.new, tree=args.tree, config=config, simplify=simplify)
     _warn(old.graph.diagnostics + new.graph.diagnostics, quiet=args.quiet)
     result = diff_graphs(old.graph, new.graph)
     renderers = {"text": result.to_text, "markdown": result.to_markdown, "json": result.to_json}

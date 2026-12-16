@@ -36,6 +36,7 @@ Builds the action graph of one tree.
 | `--labels LABELS` | `node` (default): the names the tree uses. `operator`: the labels of the [ontology](configuration.md#operator-labels) in the config, where it has one. JSON always has both. |
 | `-o`, `--output FILE` | Write to a file instead of stdout. |
 | `--print-hash` | Print the graph hash and the tree hash instead of the graph ([Hashes](output-formats.md#hashes)). |
+| `--raw-guards` | Do not merge edges or simplify guards: one edge per way through the tree ([Guards](guards.md)). |
 | `-c`, `--config FILE` | Project config. Defaults to `./beehave.yaml` or `./.beehave.yaml` if present. |
 | `--package NAME=DIR` | Where `<include ros_pkg="NAME">` finds the package. Repeat for several; wins over `beehave.yaml` and a sourced workspace. |
 | `-q`, `--quiet` | Do not print warnings. |
@@ -47,7 +48,8 @@ transitions, longest guard and the approximated node types. When the config
 has an [ontology](configuration.md#operator-labels), it also says how many
 actions and conditions have an operator label, and which node types have
 none. `--json` prints
-the same numbers as JSON.
+the same numbers as JSON. The transitions and the longest guard are those of
+the simplified graph; `--raw-guards` counts the walk's edges instead.
 
 ## `beehave ids`
 
@@ -78,6 +80,7 @@ guards, reachability, and a transition score. See
 | `-f`, `--format FORMAT` | `text` (default), `markdown` or `json`. |
 | `-o`, `--output FILE` | Write to a file instead of stdout. |
 | `--exit-code` | Exit with 3 when the graphs differ. |
+| `--raw-guards` | Compare the graphs as the walk finds them, without merging edges or simplifying guards. |
 
 ## `beehave trees`
 

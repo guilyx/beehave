@@ -124,7 +124,7 @@ def test_the_innermost_subtree_wins() -> None:
 def test_a_condition_gets_a_label_for_each_polarity() -> None:
     graph = _labelled()
 
-    holds, fails = (edge.guard[0] for edge in graph.outgoing("start"))
+    holds, fails = (edge.guard.literals[0] for edge in graph.outgoing("start"))
     assert (str(holds), holds.operator_label) == ("IsBatteryOK", "battery OK")
     assert (str(fails), fails.operator_label) == ("not IsBatteryOK", "battery low")
     assert holds.condition.key == "IsBatteryOK()"
@@ -133,14 +133,14 @@ def test_a_condition_gets_a_label_for_each_polarity() -> None:
 def test_a_condition_without_a_negated_label_reads_not_label() -> None:
     graph = _labelled(ontology={"conditions": {"IsBatteryOK": "battery OK"}})
 
-    fails = graph.outgoing("start")[1].guard[0]
+    fails = graph.outgoing("start")[1].guard.literals[0]
     assert fails.operator_label == "not battery OK"
 
 
 def test_a_condition_without_an_entry_has_no_operator_label() -> None:
     graph = _labelled("<Sequence><IsNear/><Land/></Sequence>", MODEL)
 
-    assert [lit.operator_label for e in graph.edges for lit in e.guard] == [None, None]
+    assert [lit.operator_label for e in graph.edges for lit in e.guard.literals] == [None, None]
 
 
 def test_a_condition_label_can_use_ports_and_subtrees() -> None:
@@ -159,9 +159,9 @@ def test_a_condition_label_can_use_ports_and_subtrees() -> None:
         },
     )
 
-    labels = [lit.operator_label for lit in graph.outgoing("start")[0].guard]
+    labels = [lit.operator_label for lit in graph.outgoing("start")[0].guard.literals]
     assert labels == ["near goal", "back at base"]
-    assert graph.outgoing("start")[2].guard[0].operator_label == "far from goal"
+    assert graph.outgoing("start")[2].guard.literals[0].operator_label == "far from goal"
 
 
 def test_a_script_on_a_condition_node_does_not_get_its_label() -> None:
@@ -175,7 +175,7 @@ def test_a_script_on_a_condition_node_does_not_get_its_label() -> None:
 
     graph = apply_ontology(build_graph(flat), flat, config.ontology)
 
-    labels = {str(lit): lit.operator_label for e in graph.edges for lit in e.guard}
+    labels = {str(lit): lit.operator_label for e in graph.edges for lit in e.guard.literals}
     assert labels["docked"] is None
     assert labels["!docked"] is None
     assert labels["IsBatteryOK"] == "battery OK"
@@ -243,7 +243,7 @@ def test_a_condition_with_a_missing_port_keeps_its_own_name() -> None:
         {"conditions": {"IsNear": {"label": "near {to} and {of}", "negated": "far"}}},
     )
 
-    holds, fails = (edge.guard[0] for edge in graph.outgoing("start"))
+    holds, fails = (edge.guard.literals[0] for edge in graph.outgoing("start"))
     assert (holds.operator_label, fails.operator_label) == (None, None)
     # One warning, however many edges check the condition.
     assert _codes(graph).count("ontology-missing-port") == 1
@@ -623,7 +623,7 @@ def test_json_always_carries_both_names() -> None:
         "target": None,
     }
     assert "operator" not in data["nodes"][0]
-    terms = [edge["guard"][0] for edge in data["edges"][:2]]
+    terms = [edge["guard"][0][0] for edge in data["edges"][:2]]
     assert [(t["condition"], t["holds"], t["operator_label"]) for t in terms] == [
         ("IsBatteryOK", True, "battery OK"),
         ("IsBatteryOK", False, "battery low"),
@@ -636,7 +636,7 @@ def test_json_without_an_ontology_has_empty_operator_fields() -> None:
     data = json.loads(to_json(build_graph(flat)))
 
     assert data["nodes"][1]["operator"] is None
-    assert data["edges"][0]["guard"][0]["operator_label"] is None
+    assert data["edges"][0]["guard"][0][0]["operator_label"] is None
 
 
 def test_an_unknown_label_mode_is_refused() -> None:

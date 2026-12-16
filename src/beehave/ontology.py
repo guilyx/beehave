@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Any
 
 from beehave.diagnostics import Diagnostic, Severity
 from beehave.errors import ConfigError
-from beehave.graph import Literal, Operator, Vertex, VertexKind
+from beehave.graph import Guard, Literal, Operator, Vertex, VertexKind
 from beehave.ids import node_refs
 from beehave.model import NodeKind, Semantics
 from beehave.walk import plain_condition
@@ -231,7 +231,15 @@ def apply_ontology(graph: ActionGraph, flat: FlatTree, ontology: Ontology) -> Ac
     labeller = _Labeller(ontology, _placed(flat))
     vertices = tuple(labeller.vertex(vertex) for vertex in graph.vertices)
     edges = tuple(
-        replace(edge, guard=tuple(labeller.literal(literal) for literal in edge.guard))
+        replace(
+            edge,
+            guard=Guard(
+                tuple(
+                    tuple(labeller.literal(literal) for literal in alternative)
+                    for alternative in edge.guard.alternatives
+                )
+            ),
+        )
         for edge in graph.edges
     )
     diagnostics = (*labeller.diagnostics.values(), *labeller.unmatched(vertices))
@@ -250,7 +258,7 @@ def ontology_coverage(flat: FlatTree, graph: ActionGraph) -> OntologyCoverage:
     unlabelled = [v for v in graph.actions if v.operator is None or v.operator.label is None]
     checks: dict[str, Condition] = {}
     for edge in graph.edges:
-        for literal in edge.guard:
+        for literal in edge.guard.literals:
             check = _check(placed, literal.condition)
             if check is not None and check[1].semantics is Semantics.CUSTOM:
                 checks.setdefault(check[0], literal.condition)

@@ -29,11 +29,22 @@ def vertex_label(vertex: Vertex, labels: Labels | str = Labels.NODE) -> str:
 
 
 def edge_label(edge: Edge, labels: Labels | str = Labels.NODE) -> str:
-    """Return an edge's label: its outcome and guard, e.g. ``failure and not BatteryOK``."""
-    operator = Labels(labels) is Labels.OPERATOR
-    parts = [edge.outcome.value] if edge.outcome else []
-    parts += [(operator and literal.operator_label) or str(literal) for literal in edge.guard]
-    return " and ".join(parts)
+    """Return an edge's label: its outcome and guard, e.g. ``failure and not BatteryOK``.
+
+    A guard with several alternatives goes in parentheses after an outcome:
+    ``failure and (BatteryLow or not GpsOK)``. With ``labels="operator"`` every
+    term the ontology labels is written in the operator's words, in the same
+    formula: ``failure and (battery low or not GPS OK)``.
+    """
+    if Labels(labels) is Labels.OPERATOR:
+        guard = edge.guard.format(lambda literal: literal.operator_label or str(literal))
+    else:
+        guard = str(edge.guard)
+    if not edge.outcome:
+        return guard
+    if len(edge.guard.alternatives) > 1:
+        guard = f"({guard})"
+    return f"{edge.outcome.value} and {guard}" if guard else edge.outcome.value
 
 
 def display_names(graph: ActionGraph, labels: Labels | str = Labels.NODE) -> dict[str, str]:

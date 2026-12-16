@@ -15,11 +15,11 @@ if TYPE_CHECKING:
     from beehave.model import SourceLocation
 
 SCHEMA = "beehave.action-graph"
-VERSION = 1
+VERSION = 2
 
 
 def to_json(graph: ActionGraph, *, labels: Labels | str = Labels.NODE) -> str:
-    """Render the graph as a JSON document (schema ``beehave.action-graph``, version 1).
+    """Render the graph as a JSON document (schema ``beehave.action-graph``, version 2).
 
     The document always carries both the tree's names and the operator labels
     of the project's ontology, so ``labels`` changes nothing; it is accepted so
@@ -38,6 +38,7 @@ def to_dict(graph: ActionGraph) -> dict[str, Any]:
         "source_format": graph.format,
         "graph_hash": graph_hash(graph),
         "tree_hash": graph.tree_hash,
+        "guards": "simplified" if graph.simplified else "raw",
         "nodes": [_vertex(v) for v in graph.vertices],
         "edges": [_edge(e) for e in graph.edges],
         "diagnostics": [_diagnostic(d) for d in graph.diagnostics],
@@ -75,15 +76,20 @@ def _edge(edge: Edge) -> dict[str, Any]:
         "from": edge.source,
         "to": edge.target,
         "outcome": edge.outcome.value if edge.outcome else None,
+        # Any one alternative is enough; every term of it must be as "holds" says.
         "guard": [
-            {
-                "condition": lit.condition.label,
-                "key": lit.condition.key,
-                "holds": lit.positive,
-                "tree_node": node_ref(lit.condition.node),
-                "operator_label": lit.operator_label,
-            }
-            for lit in edge.guard
+            [
+                {
+                    "condition": lit.condition.label,
+                    "key": lit.condition.key,
+                    "epoch": lit.condition.epoch,
+                    "holds": lit.positive,
+                    "tree_node": node_ref(lit.condition.node),
+                    "operator_label": lit.operator_label,
+                }
+                for lit in alternative
+            ]
+            for alternative in edge.guard.alternatives
         ],
     }
 

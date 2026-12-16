@@ -12,7 +12,7 @@ nodes          7 (3 control, 1 condition, 3 action)
 actions        3
 reduction      57% (7 nodes -> 3 actions)
 transitions    8
-longest guard  1 term (not simplified)
+longest guard  1 term (simplified)
 approximated   ReactiveSequence ×1
 
 v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/b6-halt.xml:13: warning: ReactiveSequence: walked like a Sequence; its conditions are re-checked every tick, but preemption edges are not shown yet [approximated]
