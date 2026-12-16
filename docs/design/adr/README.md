@@ -22,6 +22,7 @@ new ADR that supersedes the old one.
 | [0014](0014-bookkeeping-actions.md) | Leave bookkeeping actions out of the graph, and keep their results as guards | Accepted |
 | [0015](0015-graph-diff-by-path.md) | Diff action graphs by stable path, and pair moved actions | Accepted |
 | [0016](0016-operator-labels-from-an-ontology.md) | Keep operator labels as an annotation on the graph, read from an ontology in the config | Accepted |
+| [0017](0017-phase-view-schema-and-viewer.md) | Collapse the graph into phase visits, publish the JSON as a schema, and ship a static viewer | Accepted |
 
 To propose a decision, copy [the template](template.md), take the next number,
 and open a pull request. Discussion happens on the pull request.
