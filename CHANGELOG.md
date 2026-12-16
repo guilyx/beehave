@@ -113,6 +113,75 @@ listed here under **Changed** or **Removed**.
 The graph hash, graph equality and `beehave diff` ignore operator labels and
 phases, so none of them changes when a config gains an ontology.
 
+## [0.7.0] - 2026-12-16
+
+### Added
+
+- Operator labels: `ontology:` in `beehave.yaml` says what each node means to
+  an operator. Actions get a label, a task phase and the free tags `kind` and
+  `target`; conditions get a label for each polarity (`battery OK` /
+  `battery low`). Labels can use ports (`"Flying to {waypoint}"`, with
+  `{port|fallback}`), and `in:` gives a node another meaning inside a
+  subtree. `beehave graph --labels operator` (and `labels="operator"` on
+  `to_text`, `to_mermaid` and `to_dot`) shows them; the default output is
+  unchanged. A simplified guard is written as the same formula in the
+  operator's words (`failure and (battery low or not GPS OK)`), and
+  `--labels operator` works with `--raw-guards`
+  ([ADR 0017](docs/design/adr/0017-operator-labels-from-an-ontology.md)).
+- JSON: every action has `operator` (`label`, `phase`, `kind`, `target`) and
+  every guard term (`edges[].guard[][]`, in every alternative) has
+  `operator_label`, next to the tree's own names. Both are `null` without an
+  ontology. They are part of schema version 2 and do not bump it.
+- `beehave stats` reports how many actions and conditions the ontology
+  labels and which node types it does not (`ontology` in `--json`).
+- New diagnostics: `ontology-unused` (info), `ontology-kind-mismatch` and
+  `ontology-missing-port`.
+- Python: `beehave.Ontology`, `OntologyEntry`, `OntologyCoverage`, `Operator`,
+  `Labels` and `apply_ontology`; `Vertex.operator`, `Condition.operator_label`,
+  `Literal.operator_label`, `Analysis.ontology` and `Stats.ontology`;
+  `Guard.format(text)` writes a guard's formula with each literal in the
+  caller's words.
+
+The graph hash, graph equality and `beehave diff` ignore operator labels, so
+none of them changes when a config gains an ontology.
+
+## [0.6.0] - 2026-12-16
+
+### Added
+
+- Docs: a research note on checking temporal safety rules, with or without a
+  model checker (`docs/research/ltl-model-checking.md`), and its prototype
+  under `experiments/ltl`. Nothing changes in the package.
+
+## [0.5.0] - 2026-12-16
+
+### Added
+
+- Simplified guards (Phase 2). The edges that join the same two vertices with
+  the same outcome are merged into one, and its guard is simplified:
+  `A and B` plus `A and not B` becomes `A`, `A` plus `not A and B` becomes
+  `A or B`, a check that decides nothing is dropped, and a guard that always
+  holds disappears. A guard is now a formula, written
+  `failure and (BatteryLow or not GpsOK)`. Only checks the walk treats as the
+  same are combined: two scripts, two nodes that keep their own state
+  (`WasEntryUpdated`, a bookkeeping action's result) and a condition read
+  again after a blackboard write stay separate checks. The simplified graph
+  is checked against the reference interpreter like the walk's, and its
+  guards against the walk's by truth table
+  ([ADR 0016](docs/design/adr/0016-simplified-guards.md)).
+- `--raw-guards` on `beehave graph`, `stats` and `diff`, and
+  `beehave.analyze(..., simplify=False)`, give the graph as the walk finds
+  it: one edge per way through the tree. `beehave.simplify_guards(graph)` is
+  the step on its own.
+- A merged guard over more than 16 distinct checks is left as the walk found
+  it, and a `guard-not-simplified` diagnostic (severity `info`) says so;
+  `max_guard_atoms` changes the cap from Python.
+- `Condition.epoch` and, in JSON, `edges[].guard[][].epoch`: how many
+  blackboard writes come before a check. The same condition before and after
+  a write is two checks.
+- `beehave stats` says whether the longest guard is simplified, and its JSON
+  has `simplified_guards`.
+
 ### Changed
 
 - **Breaking:** `beehave graph`, `stats`, `diff` and `beehave.analyze()` now
@@ -135,6 +204,13 @@ phases, so none of them changes when a config gains an ontology.
   `edge.guard.holds(...)`.
 - `beehave diff` compares a guard one alternative at a time; its output
   format and its JSON are unchanged.
+
+### Fixed
+
+- An `<include ros_pkg=...>` whose package directory is relative (for example
+  `packages: {my_pkg: .}` in `beehave.yaml`) is found again from a tree in a
+  subfolder. The package path was resolved a second time from the including
+  file's folder, so the include was reported as missing.
 
 ## [0.4.0] - 2026-11-13
 
@@ -266,7 +342,10 @@ BehaviorTree.CPP v3 and v4 and for py_trees.
   metrics recorded in the docs; on 39 public v4 trees, with v3/v4 pairs that
   must give the same graph; and on the py_trees demos.
 
-[Unreleased]: https://github.com/guilyx/beehave/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/guilyx/beehave/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/guilyx/beehave/compare/v0.6.0...v0.7.0
+[0.6.0]: https://github.com/guilyx/beehave/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/guilyx/beehave/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/guilyx/beehave/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/guilyx/beehave/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/guilyx/beehave/compare/v0.1.0...v0.2.0
