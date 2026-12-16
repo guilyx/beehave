@@ -11,7 +11,7 @@ nodes          5 (2 control, 3 action)
 actions        3
 reduction      40% (5 nodes -> 3 actions)
 transitions    7
-longest guard  0 terms (not simplified)
+longest guard  0 terms (simplified)
 approximated   Parallel ×1
 
 warning: Parallel: py_trees parallel policies are not drawn as a region yet; children are shown as if they ran one after another [approximated]

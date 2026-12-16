@@ -63,7 +63,7 @@ nodes          32 (7 control, 5 decorator, 3 condition, 17 action)
 actions        16
 reduction      50% (32 nodes -> 16 actions)
 transitions    55
-longest guard  2 terms (not simplified)
+longest guard  2 terms (simplified)
 approximated   WhileDoElse ×1
 
 v4/litebt/tools/btcpp-oracle/samples/tier-a-controls.xml:57: warning: WhileDoElse: walked like IfThenElse; the condition is not re-checked [approximated]

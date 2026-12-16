@@ -3,8 +3,7 @@ BringUpError --[success]--> Parallel
 BringUpError --[failure]--> FAILURE
 Parallel --[branch 1 and !(is_emergency == true) and prev_event_id != event_id and event_id == '']--> ResetEvent
 Parallel --[branch 1 and !(is_emergency == true) and prev_event_id != event_id and !(event_id == '')]--> EmergencyEvent
-Parallel --[branch 2 and event_id == '' && is_emergency == false and contingency_inactive == true]--> Parallel: branch succeeded
-Parallel --[branch 2 and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and contingency_inactive == true]--> Parallel: branch succeeded
+Parallel --[branch 2 and ((event_id == '' && is_emergency == false and contingency_inactive == true) or (!(is_emergency == false) and contingency_inactive == true))]--> Parallel: branch succeeded
 Parallel --[success]--> SUCCESS
 Parallel --[failure]--> FAILURE
 ResetEvent --[success and !(is_emergency == true) and prev_event_id != event_id and event_id == '']--> ResetEvent
@@ -24,15 +23,11 @@ UnknownEventID --[success and !(is_emergency == true) and prev_event_id != event
 UnknownEventID --[failure and !(is_emergency == true) and prev_event_id != event_id and event_id == '']--> ResetEvent
 UnknownEventID --[failure and !(is_emergency == true) and prev_event_id != event_id and !(event_id == '')]--> EmergencyEvent
 MissionError --[success]--> Parallel: branch succeeded
-MissionError --[failure and is_emergency == false and contingency_inactive == true and event_id == '' && is_emergency == false]--> Parallel: branch succeeded
-MissionError --[failure and !(is_emergency == false) and contingency_inactive == true]--> Parallel: branch succeeded
+MissionError --[failure and ((!(is_emergency == false) and contingency_inactive == true) or (contingency_inactive == true and event_id == '' && is_emergency == false))]--> Parallel: branch succeeded
 EmergencyHandlingError --[success]--> Parallel: branch succeeded
-EmergencyHandlingError --[failure and contingency_inactive == true and event_id == '' && is_emergency == false]--> Parallel: branch succeeded
-EmergencyHandlingError --[failure and contingency_inactive == true and !(event_id == '' && is_emergency == false) and !(is_emergency == false)]--> Parallel: branch succeeded
-ContingencyHandlingError --[success and event_id == '' && is_emergency == false and contingency_inactive == true]--> Parallel: branch succeeded
-ContingencyHandlingError --[success and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and contingency_inactive == true]--> Parallel: branch succeeded
-ContingencyHandlingError --[failure and event_id == '' && is_emergency == false and contingency_inactive == true]--> Parallel: branch succeeded
-ContingencyHandlingError --[failure and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and contingency_inactive == true]--> Parallel: branch succeeded
+EmergencyHandlingError --[failure and ((contingency_inactive == true and event_id == '' && is_emergency == false) or (contingency_inactive == true and !(is_emergency == false)))]--> Parallel: branch succeeded
+ContingencyHandlingError --[success and ((event_id == '' && is_emergency == false and contingency_inactive == true) or (!(is_emergency == false) and contingency_inactive == true))]--> Parallel: branch succeeded
+ContingencyHandlingError --[failure and ((event_id == '' && is_emergency == false and contingency_inactive == true) or (!(is_emergency == false) and contingency_inactive == true))]--> Parallel: branch succeeded
 ShutDownError --[success]--> SUCCESS
 ShutDownError --[failure]--> FAILURE
 
@@ -44,8 +39,8 @@ tree           MissionOrchestrator (btcpp-v4)
 nodes          60 (19 control, 10 decorator, 4 condition, 19 action, 8 subtree)
 actions        9
 reduction      85% (60 nodes -> 9 actions)
-transitions    37
-longest guard  3 terms (not simplified)
+transitions    32
+longest guard  4 terms (simplified)
 approximated   Parallel ×1, ReactiveFallback ×1, RetryUntilSuccessful ×3, Sequence ×1
 
 v4/auto-apms/auto_apms_mission/config/orchestrator_base.xml:13: warning: Parallel: a child may be skipped; it is drawn as if a skipped child waited, and the node itself as never skipped [approximated]

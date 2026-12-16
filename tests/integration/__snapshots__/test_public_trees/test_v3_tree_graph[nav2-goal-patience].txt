@@ -33,7 +33,7 @@ nodes          24 (9 control, 3 decorator, 1 condition, 11 action)
 actions        11
 reduction      54% (24 nodes -> 11 actions)
 transitions    29
-longest guard  1 term (not simplified)
+longest guard  1 term (simplified)
 approximated   PathLongerOnApproach ×1, PipelineSequence ×1, RateController ×1, ReactiveSequence ×1, RecoveryNode ×3, RoundRobin ×1
 
 nav2/nav2_bt_navigator/behavior_trees/navigate_to_pose_w_replanning_goal_patience_and_recovery.xml:10: warning: RecoveryNode "NavigateRecovery": custom control node is walked like a Sequence [unknown-control]

@@ -20,13 +20,18 @@ _BRANCH_ENDS = (VertexKind.BRANCH_SUCCESS, VertexKind.BRANCH_FAILURE)
 def edge_label(edge: Edge) -> str:
     """Return an edge's label: its outcome and guard, e.g. ``failure and not BatteryOK``.
 
-    An edge that starts a branch of a parallel region reads ``branch 2``.
+    A guard with several alternatives goes in parentheses after an outcome:
+    ``failure and (BatteryLow or not GpsOK)``.
     """
-    parts = [edge.outcome.value] if edge.outcome else []
+    guard = str(edge.guard)
+    lead = edge.outcome.value if edge.outcome else None
     if edge.branch is not None:
-        parts.append(f"branch {edge.branch + 1}")
-    parts += [str(literal) for literal in edge.guard]
-    return " and ".join(parts)
+        lead = f"branch {edge.branch + 1}"  # the start of a branch of a parallel region
+    if lead is None:
+        return guard
+    if len(edge.guard.alternatives) > 1:
+        guard = f"({guard})"
+    return f"{lead} and {guard}" if guard else lead
 
 
 def display_names(graph: ActionGraph) -> dict[str, str]:

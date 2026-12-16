@@ -16,6 +16,7 @@ from beehave.config import Config
 from beehave.flatten import flatten
 from beehave.hashing import canonical_xml, graph_hash, tree_hash
 from beehave.parsers import parse_string
+from beehave.simplify import simplify_guards
 from beehave.walk import build_graph
 from tests.conftest import EXAMPLES, ROOT
 
@@ -26,7 +27,7 @@ DRONE = EXAMPLES / "aerial" / "drone_mission.xml"
 DRONE_V4 = EXAMPLES / "aerial" / "drone_mission_v4.xml"
 
 # Pinned: a change to either canonical form must be deliberate (and versioned).
-DRONE_GRAPH_HASH = "sha256:c6fc440551632500d58e558d1ffb8e3c0e8a8785f37e11a8dcbe0ad4f2e4b9ff"
+DRONE_GRAPH_HASH = "sha256:f2e3712b7691cf2254e7fdb2771f107dbd6b5d57a2da7a3f1c4951f52b84be53"
 DRONE_TREE_HASH = "sha256:a2a6aac5293fb84efadc5217879b2995bf29c8a1b2b9e33b0694a319d197d6dd"
 
 TREE = """
@@ -203,8 +204,8 @@ PLAIN = (
     "</Sequence><Inverter><Recover/></Inverter></Fallback></BehaviorTree>"
     '<TreeNodesModel><Condition ID="IsReady"/></TreeNodesModel></root>'
 )
-# Computed with Beehave 0.4.0, before graphs had cycles, halted edges or regions.
-PLAIN_GRAPH_HASH = "sha256:d734921621a0e383623d2fd604dcff9f22b588b917e7eb71deeec4b1e2657ad6"
+# Computed before graphs had cycles, halted edges or regions (hash form 2).
+PLAIN_GRAPH_HASH = "sha256:4de7d7e022f430773c031d96e04eba50fc0791671698195b553264cbae6d5353"
 
 
 def _body_hash(body: str) -> str:
@@ -238,3 +239,53 @@ def test_a_graph_without_loops_halts_or_regions_keeps_its_hash() -> None:
 def test_the_graph_hash_sees_loops_halted_edges_and_regions(old: str, new: str) -> None:
     assert _body_hash(old) != _body_hash(new)
     assert _body_hash(old) == _body_hash(old)
+
+
+# ------------------------------------------------------------------ guards ---
+
+_CHECKS = Config(
+    conditions=frozenset({"C", "D"}),
+    bookkeeping={"Note": beehave.Bookkeeping(never_fails=True)},
+)
+
+
+def _graph(body: str) -> beehave.ActionGraph:
+    xml = f'<root><BehaviorTree ID="T">{body}</BehaviorTree></root>'
+    return build_graph(flatten(parse_string(xml, config=_CHECKS)))
+
+
+def test_the_graph_hash_sees_merged_edges() -> None:
+    raw = _graph("<Sequence><Fallback><C/><D/></Fallback><A/></Sequence>")
+
+    assert graph_hash(simplify_guards(raw)) != graph_hash(raw)
+
+
+def test_simplifying_a_graph_with_nothing_to_merge_keeps_its_hash() -> None:
+    raw = _graph("<Sequence><C/><A/><B/></Sequence>")
+
+    assert graph_hash(simplify_guards(raw)) == graph_hash(raw)
+
+
+def test_the_graph_hash_tells_alternatives_from_terms() -> None:
+    either = simplify_guards(_graph("<Sequence><Fallback><C/><D/></Fallback><A/></Sequence>"))
+    both = simplify_guards(_graph("<Sequence><C/><D/><A/></Sequence>"))
+
+    assert [str(e.guard) for e in either.edges[:1] + both.edges[:1]] == ["C or D", "C and D"]
+    assert graph_hash(either) != graph_hash(both)
+
+
+def test_the_graph_hash_sees_the_epoch_of_a_check() -> None:
+    # Both read "START --[C]--> A": C is the check before the write, or the one after.
+    before = simplify_guards(
+        _graph("<Sequence><C/><Note/><ForceSuccess><C/></ForceSuccess><A/></Sequence>")
+    )
+    after = simplify_guards(
+        _graph("<Sequence><ForceSuccess><C/></ForceSuccess><Note/><C/><A/></Sequence>")
+    )
+
+    assert beehave.to_text(before) == beehave.to_text(after)
+    assert graph_hash(before) != graph_hash(after)
+
+
+def test_the_graph_hash_form_is_version_2() -> None:
+    assert beehave.hashing.GRAPH_HASH_VERSION == 2

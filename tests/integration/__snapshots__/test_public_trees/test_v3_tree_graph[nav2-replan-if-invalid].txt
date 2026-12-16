@@ -1,6 +1,5 @@
-START --[GlobalUpdatedGoal]--> ComputePathToPose
+START --[GlobalUpdatedGoal or not IsPathValid(path={path})]--> ComputePathToPose
 START --[not GlobalUpdatedGoal and IsPathValid(path={path})]--> ClearGlobalCostmap-Context
-START --[not GlobalUpdatedGoal and not IsPathValid(path={path})]--> ComputePathToPose
 ComputePathToPose --[success]--> ClearGlobalCostmap-Context
 ComputePathToPose --[failure]--> FAILURE
 ClearGlobalCostmap-Context --[success]--> FollowPath
@@ -30,8 +29,8 @@ tree           MainTree (btcpp-v3)
 nodes          23 (9 control, 2 decorator, 3 condition, 9 action)
 actions        9
 reduction      61% (23 nodes -> 9 actions)
-transitions    27
-longest guard  2 terms (not simplified)
+transitions    26
+longest guard  2 terms (simplified)
 approximated   PipelineSequence ×1, RateController ×1, RecoveryNode ×3, RoundRobin ×1
 
 nav2/nav2_bt_navigator/behavior_trees/navigate_w_recovery_and_replanning_only_if_path_becomes_invalid.xml:9: warning: RecoveryNode "NavigateRecovery": custom control node is walked like a Sequence [unknown-control]

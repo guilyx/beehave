@@ -9,6 +9,6 @@ nodes          7 (2 control, 1 condition, 4 action)
 actions        1
 reduction      86% (7 nodes -> 1 actions)
 transitions    5
-longest guard  1 term (not simplified)
+longest guard  1 term (simplified)
 approximated   none
 

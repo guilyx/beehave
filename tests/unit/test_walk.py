@@ -29,7 +29,7 @@ def edges(g: ActionGraph) -> list[str]:
     for e in g.edges:
         src, dst = g.vertex(e.source).label, g.vertex(e.target).label
         arrow = f"-{e.outcome.value}->" if e.outcome else "->"
-        guard = f" [{' and '.join(map(str, e.guard))}]" if e.guard else ""
+        guard = f" [{e.guard}]" if e.guard else ""
         out.append(f"{src} {arrow} {dst}{guard}")
     return out
 
@@ -372,7 +372,7 @@ def test_blackboard_condition_shows_its_expression() -> None:
         "START -> Dock [battery_level < 20]",
         "START -> FAILURE [not battery_level < 20]",
     ]
-    assert g.edges[0].guard[0].condition.key == "battery_level < 20"
+    assert g.edges[0].guard.conditions[0].key == "battery_level < 20"
 
 
 def test_two_checks_of_one_expression_are_one_condition() -> None:

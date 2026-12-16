@@ -124,12 +124,20 @@ that child.
 - `Vertex.region`, `Edge.branch`, `ActionGraph.regions`, `VertexKind.PARALLEL`,
   `BRANCH_SUCCESS`, `BRANCH_FAILURE`, `Outcome.HALTED`. All have defaults, so
   code that builds graphs keeps working.
-- The JSON document is **version 2**: `region` on nodes, `branch` on edges, a
-  `regions` list, and the new kinds and outcome. Nothing was removed.
-- The graph hash keeps canonical form 1. The new fields are written only where
-  they exist, so a graph without loops, halted edges or regions keeps its
-  hash. Trees with such nodes get a new graph hash, because their graph
-  changed.
+- The JSON document stays **version 2**, the version that made guards lists
+  of alternatives ([ADR 0016](0016-simplified-guards.md)) and that no release
+  has shipped yet: it gains `region` on nodes, `branch` on edges, a `regions`
+  list, and the new kinds and outcome. Nothing is removed.
+- The graph hash stays canonical form 2. The new fields are written only
+  where they exist, so a graph without loops, halted edges or regions hashes
+  as it did. Trees with such nodes get another graph hash, because their
+  graph changed.
+- Guard simplification ([ADR 0016](0016-simplified-guards.md)) merges edges
+  that differ in nothing but their guard: same source, same outcome, same
+  branch, same target. A halted edge is never merged with a success or a
+  failure edge, an edge back to its own source is an edge like any other, and
+  the vertices and regions are untouched. A loop's count is a check bound to
+  its loop, so it is only ever combined with itself.
 
 ### What is still approximated, and reported
 

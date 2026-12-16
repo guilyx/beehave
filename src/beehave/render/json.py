@@ -15,9 +15,6 @@ if TYPE_CHECKING:
 
 SCHEMA = "beehave.action-graph"
 VERSION = 2
-"""Version 2 added to version 1: the ``halted`` outcome, the ``parallel``,
-``branch_success`` and ``branch_failure`` node kinds, ``region`` on every node,
-``branch`` on every edge, and the ``regions`` list. Nothing was removed."""
 
 
 def to_json(graph: ActionGraph) -> str:
@@ -34,6 +31,7 @@ def to_dict(graph: ActionGraph) -> dict[str, Any]:
         "source_format": graph.format,
         "graph_hash": graph_hash(graph),
         "tree_hash": graph.tree_hash,
+        "guards": "simplified" if graph.simplified else "raw",
         "nodes": [_vertex(v) for v in graph.vertices],
         "edges": [_edge(e) for e in graph.edges],
         "regions": [
@@ -77,14 +75,19 @@ def _edge(edge: Edge) -> dict[str, Any]:
         "to": edge.target,
         "outcome": edge.outcome.value if edge.outcome else None,
         "branch": edge.branch,
+        # Any one alternative is enough; every term of it must be as "holds" says.
         "guard": [
-            {
-                "condition": lit.condition.label,
-                "key": lit.condition.key,
-                "holds": lit.positive,
-                "tree_node": node_ref(lit.condition.node),
-            }
-            for lit in edge.guard
+            [
+                {
+                    "condition": lit.condition.label,
+                    "key": lit.condition.key,
+                    "epoch": lit.condition.epoch,
+                    "holds": lit.positive,
+                    "tree_node": node_ref(lit.condition.node),
+                }
+                for lit in alternative
+            ]
+            for alternative in edge.guard.alternatives
         ],
     }
 

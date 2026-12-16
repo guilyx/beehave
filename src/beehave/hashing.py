@@ -16,8 +16,9 @@ alone:
   region a vertex is in, the branch an edge starts, each region's
   thresholds), so a graph without one hashes as it did before regions.
 
-The graph depends on Beehave's walk rules and on the project config, so
-compare graph hashes made by the same Beehave version and config. The tree
+The graph depends on Beehave's walk rules, on the project config and on
+whether guards were simplified, so compare graph hashes made by the same
+Beehave version, config and guard mode. The tree
 hash depends on the tree only. Each hash starts with ``sha256:``; the
 canonical forms are versioned, and a change to them is listed in the changelog.
 """
@@ -37,7 +38,7 @@ if TYPE_CHECKING:
     from beehave.graph import ActionGraph
     from beehave.model import Node
 
-GRAPH_HASH_VERSION = 1
+GRAPH_HASH_VERSION = 2
 """The version of the canonical form :func:`graph_hash` hashes."""
 TREE_HASH_VERSION = 1
 """The version of the canonical form :func:`tree_hash` hashes."""
@@ -50,10 +51,10 @@ def graph_hash(graph: ActionGraph) -> str:
     """Return the content hash of an action graph, e.g. ``"sha256:3f…"``.
 
     It covers the vertices (id, kind, label, type, ports, notes, subtrees,
-    region), the edges (source, target, outcome, each guard term's key and
-    polarity, and the branch a branch-start edge is for) and the parallel
-    regions, not the tree ID, the source format, the diagnostics, source
-    locations or node ids.
+    region), the edges (source, target, outcome, the guard: for each
+    alternative, each term's key, epoch and polarity, and the branch a
+    branch-start edge is for) and the parallel regions, not the tree ID, the
+    source format, the diagnostics, source locations or node ids.
     """
     canonical: dict[str, Any] = {
         "beehave-graph": GRAPH_HASH_VERSION,
@@ -75,7 +76,10 @@ def graph_hash(graph: ActionGraph) -> str:
                 e.source,
                 e.target,
                 e.outcome.value if e.outcome else None,
-                [[lit.condition.key, lit.positive] for lit in e.guard],
+                [
+                    [[lit.condition.key, lit.condition.epoch, lit.positive] for lit in alternative]
+                    for alternative in e.guard.alternatives
+                ],
                 *([e.branch] if e.branch is not None else []),
             ]
             for e in graph.edges

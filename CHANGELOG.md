@@ -12,6 +12,30 @@ listed here under **Changed** or **Removed**.
 
 ### Added
 
+- Simplified guards (Phase 2). The edges that join the same two vertices with
+  the same outcome are merged into one, and its guard is simplified:
+  `A and B` plus `A and not B` becomes `A`, `A` plus `not A and B` becomes
+  `A or B`, a check that decides nothing is dropped, and a guard that always
+  holds disappears. A guard is now a formula, written
+  `failure and (BatteryLow or not GpsOK)`. Only checks the walk treats as the
+  same are combined: two scripts, two nodes that keep their own state
+  (`WasEntryUpdated`, a bookkeeping action's result) and a condition read
+  again after a blackboard write stay separate checks. The simplified graph
+  is checked against the reference interpreter like the walk's, and its
+  guards against the walk's by truth table
+  ([ADR 0016](docs/design/adr/0016-simplified-guards.md)).
+- `--raw-guards` on `beehave graph`, `stats` and `diff`, and
+  `beehave.analyze(..., simplify=False)`, give the graph as the walk finds
+  it: one edge per way through the tree. `beehave.simplify_guards(graph)` is
+  the step on its own.
+- A merged guard over more than 16 distinct checks is left as the walk found
+  it, and a `guard-not-simplified` diagnostic (severity `info`) says so;
+  `max_guard_atoms` changes the cap from Python.
+- `Condition.epoch` and, in JSON, `edges[].guard[][].epoch`: how many
+  blackboard writes come before a check. The same condition before and after
+  a write is two checks.
+- `beehave stats` says whether the longest guard is simplified, and its JSON
+  has `simplified_guards`.
 - Loops are drawn: `RetryUntilSuccessful`, `Repeat`,
   `KeepRunningUntilFailure` and the loop presets (`until_success`,
   `poll_until_success`, `loop_until_flag`) are edges back to their child. A
@@ -37,13 +61,34 @@ listed here under **Changed** or **Removed**.
 
 ### Changed
 
+- **Breaking:** `beehave graph`, `stats`, `diff` and `beehave.analyze()` now
+  simplify guards by default. A tree with several ways between two actions
+  gets fewer transitions and other guards than before; pass `--raw-guards` or
+  `simplify=False` for the previous edges.
+- **Breaking:** the JSON output is `beehave.action-graph` version 2.
+  `edges[].guard` is a list of alternatives, each a list of terms (it was a
+  flat list of terms): the guard holds when every term of one alternative
+  does, and `[]` still means no guard. Each term has an `epoch`, and the
+  document has `"guards": "simplified"` or `"raw"`.
+- **Breaking:** the graph hash is version 2: it covers the alternatives of a
+  guard and the epoch of each term. **The graph hash of every tree changes**,
+  including trees whose graph is the same as before; hashes made by earlier
+  versions cannot be compared with new ones. Tree hashes are unchanged.
+- **Breaking:** in Python, `Edge.guard` is a `beehave.Guard` (`alternatives`,
+  `literals`, `conditions`, `holds()`, `str()`), no longer a tuple of
+  `Literal`. Replace `for lit in edge.guard` with
+  `for lit in edge.guard.literals`, or evaluate the guard with
+  `edge.guard.holds(...)`.
+- `beehave diff` compares a guard one alternative at a time; its output
+  format and its JSON are unchanged.
 - **Breaking:** the graph of a tree with a loop, a reactive node or a
-  `Parallel` changed, and so did its **graph hash**. A graph without them is
-  the same and keeps its hash; the tree hash is unchanged.
-- **Breaking:** the JSON document is `beehave.action-graph` **version 2**:
-  nodes have `region`, edges have `branch`, there is a `regions` list, an
-  edge's `outcome` can be `halted`, and a node's `kind` can be `parallel`,
-  `branch_success` or `branch_failure`. Nothing was removed.
+  `Parallel` changed: it has edges back, `halted` edges and regions. The
+  graph hash stays version 2; it covers regions and branches only where a
+  graph has them.
+- **Breaking:** in the JSON document (still `beehave.action-graph` version 2,
+  with the guards above), nodes have `region`, edges have `branch`, there is
+  a `regions` list, an edge's `outcome` can be `halted`, and a node's `kind`
+  can be `parallel`, `branch_success` or `branch_failure`.
 - These nodes are no longer reported as approximated when the walk can draw
   them exactly, so `beehave stats` counts fewer approximated nodes (none for
   the drone example). They are still reported, with the reason, in the cases

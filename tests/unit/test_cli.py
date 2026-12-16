@@ -192,3 +192,72 @@ def test_graph_reads_bt_cpp_v4(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["graph", drone_v4, "-q"]) == 0
 
     assert capsys.readouterr().out.startswith("START --[IsBatteryCritical]--> LandNow\n")
+
+
+_MERGEABLE = (
+    '<root><BehaviorTree ID="T"><Sequence><Fallback><Ok/><Fine/></Fallback><A/></Sequence>'
+    "</BehaviorTree></root>"
+)
+
+
+@pytest.fixture
+def mergeable(tmp_path: Path) -> list[str]:
+    tree = tmp_path / "t.xml"
+    tree.write_text(_MERGEABLE, encoding="utf-8")
+    config = tmp_path / "beehave.yaml"
+    config.write_text("conditions: [Ok, Fine]\n", encoding="utf-8")
+    return [str(tree), "-c", str(config), "-q"]
+
+
+def test_graph_simplifies_guards_by_default(
+    mergeable: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["graph", *mergeable]) == 0
+
+    assert capsys.readouterr().out.splitlines()[:2] == [
+        "START --[Ok or Fine]--> A",
+        "START --[not Ok and not Fine]--> FAILURE",
+    ]
+
+
+def test_raw_guards_keeps_one_edge_per_way_through_the_tree(
+    mergeable: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["graph", *mergeable, "--raw-guards"]) == 0
+
+    assert capsys.readouterr().out.splitlines()[:3] == [
+        "START --[Ok]--> A",
+        "START --[not Ok and Fine]--> A",
+        "START --[not Ok and not Fine]--> FAILURE",
+    ]
+
+
+def test_raw_guards_changes_the_json_mode_and_the_graph_hash(
+    mergeable: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    main(["graph", *mergeable, "-f", "json"])
+    simplified = json.loads(capsys.readouterr().out)
+    main(["graph", *mergeable, "-f", "json", "--raw-guards"])
+    raw = json.loads(capsys.readouterr().out)
+
+    assert (simplified["guards"], raw["guards"]) == ("simplified", "raw")
+    assert (len(simplified["edges"]), len(raw["edges"])) == (4, 5)
+    assert simplified["graph_hash"] != raw["graph_hash"]
+    assert simplified["tree_hash"] == raw["tree_hash"]
+
+
+def test_stats_take_raw_guards_too(
+    mergeable: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["stats", *mergeable]) == 0
+    assert "transitions    4\nlongest guard  2 terms (simplified)\n" in capsys.readouterr().out
+
+    assert main(["stats", *mergeable, "--raw-guards"]) == 0
+    assert "transitions    5\nlongest guard  2 terms (not simplified)\n" in capsys.readouterr().out
+
+
+def test_ids_do_not_take_raw_guards(mergeable: list[str]) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        main(["ids", *mergeable, "--raw-guards"])
+
+    assert exit_info.value.code == 2

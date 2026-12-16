@@ -33,6 +33,6 @@ nodes          16 (4 control, 3 decorator, 1 condition, 8 action)
 actions        7
 reduction      56% (16 nodes -> 7 actions)
 transitions    25
-longest guard  2 terms (not simplified)
+longest guard  2 terms (simplified)
 approximated   none
 

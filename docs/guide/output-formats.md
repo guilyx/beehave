@@ -11,6 +11,9 @@ SOURCE --[outcome and guard]--> TARGET
 ```
 
 - Edges leaving `START` have no outcome: `START --[IsBatteryCritical]--> LandNow`.
+- A guard with several alternatives is written with `or`, in parentheses
+  after an outcome: `Drive --[failure and (IsObstacle or (IsLost and not IsGpsOK))]--> Stop`.
+  See [Guards](guards.md).
 - Actions that share a label get a suffix: `FlyToZone#1`, `FlyToZone#2`.
 - An action stopped while it runs ends with `halted`:
   `TakeOff --[halted and IsBatteryCritical]--> LandNow`.
@@ -48,8 +51,9 @@ A versioned document meant for other tools, including a future operator view.
   "version": 2,
   "tree": "DroneMission",
   "source_format": "btcpp-v3",
-  "graph_hash": "sha256:c6fc440551632500d58e558d1ffb8e3c0e8a8785f37e11a8dcbe0ad4f2e4b9ff",
+  "graph_hash": "sha256:f2e3712b7691cf2254e7fdb2771f107dbd6b5d57a2da7a3f1c4951f52b84be53",
   "tree_hash": "sha256:a2a6aac5293fb84efadc5217879b2995bf29c8a1b2b9e33b0694a319d197d6dd",
+  "guards": "simplified",
   "nodes": [
     {"id": "start", "kind": "start", "label": "START", "region": null},
     {
@@ -79,17 +83,20 @@ A versioned document meant for other tools, including a future operator view.
       "outcome": "success",
       "branch": null,
       "guard": [
-        {
-          "condition": "IsBatteryOK",
-          "key": "IsBatteryOK()",
-          "holds": true,
-          "tree_node": {
-            "path": "mission_with_failsafe/mission/ForceSuccess/survey/IsBatteryOK",
-            "uid": 10,
-            "index": 9,
-            "runtime_path": "IsBatteryOK::10"
+        [
+          {
+            "condition": "IsBatteryOK",
+            "key": "IsBatteryOK()",
+            "epoch": 0,
+            "holds": true,
+            "tree_node": {
+              "path": "mission_with_failsafe/mission/ForceSuccess/survey/IsBatteryOK",
+              "uid": 10,
+              "index": 9,
+              "runtime_path": "IsBatteryOK::10"
+            }
           }
-        }
+        ]
       ]
     }
   ],
@@ -124,15 +131,22 @@ parallel region is listed under `regions`:
 | `nodes[].subtrees` | The subtrees the action was inlined from, outermost first. |
 | `edges[].outcome` | `success`, `failure`, `halted`, or `null` for edges leaving `start` and for edges that start a branch. More outcomes may be added: do not assume these are the only ones. |
 | `edges[].branch` | For an edge that starts a branch of a parallel region: the branch, from 0. Otherwise `null`. |
-| `edges[].guard` | A conjunction. Each term names a condition and whether it must hold. |
-| `edges[].guard[].key` | The condition's identity: its type and port values, or the script. A check that belongs to one node (`WasEntryUpdated`, a bookkeeping action's result) is keyed by its type and [stable path](node-ids.md#paths), `Type@path`. |
-| `nodes[].tree_node`, `edges[].guard[].tree_node` | The node the action or the check comes from: its stable `path`, its BT.CPP v4 `uid` (from 1), its `index` (from 0) and its BT.CPP v4 `runtime_path` (`null` for py_trees). See [Node ids and paths](node-ids.md). |
+| `guards` | `simplified` (the default) or `raw` (`--raw-guards`): whether edges were merged and their guards simplified. |
+| `edges[].guard` | A list of alternatives; the guard holds when one of them does. `[]` is no guard. With `"guards": "raw"` there is at most one alternative. See [Guards](guards.md). |
+| `edges[].guard[]` | One alternative: a list of terms that must all be as they say. |
+| `edges[].guard[][].condition`, `.holds` | The condition's label, and whether it must hold or must not. |
+| `edges[].guard[][].key` | The condition's identity: its type and port values, or the script. A check that belongs to one node (`WasEntryUpdated`, a bookkeeping action's result) is keyed by its type and [stable path](node-ids.md#paths), `Type@path`. |
+| `edges[].guard[][].epoch` | How many blackboard writes (a script, `SetBlackboard`, a bookkeeping action) come before the check on the way from the edge's source. The same `key` at two epochs is two checks: the write may have changed the answer. |
+| `nodes[].tree_node`, `edges[].guard[][].tree_node` | The node the action or the check comes from: its stable `path`, its BT.CPP v4 `uid` (from 1), its `index` (from 0) and its BT.CPP v4 `runtime_path` (`null` for py_trees). See [Node ids and paths](node-ids.md). |
 | `regions[]` | The parallel regions: how many `branches`, how many must succeed (`success`) or fail (`failure`) for the region to end, whether it `waits_for_all`, and the `nodes` directly inside it. |
 | `diagnostics` | What could not be modelled exactly, and where. |
 
 The `version` field changes only when a change would break a consumer.
-Version 2 added the `halted` outcome, the `parallel`, `branch_success` and
-`branch_failure` kinds, `region`, `branch` and `regions`; it removed nothing.
+Adding fields does not bump it. Version 2 made `edges[].guard` a list of
+alternatives (in version 1 it was one flat list of terms, all of which had to
+hold) and added `guards` and `epoch`. It also has the `halted` outcome, the
+`parallel`, `branch_success` and `branch_failure` kinds, `region`, `branch`
+and `regions`.
 A loop's count is a guard term keyed `Type@path#count`, such as
 `RetryUntilSuccessful@mission/retry#3`.
 
@@ -190,7 +204,6 @@ notes:
 The branches start in order. The region ends as soon as enough branches
 succeeded or failed, and what still runs in it is halted. A `Parallel` whose
 children only check something is not a region: it is a guard.
-Adding fields does not bump it.
 
 ## Hashes
 
@@ -205,15 +218,17 @@ config alone.
 
 ```console
 $ beehave graph examples/aerial/drone_mission.xml --print-hash -q
-graph sha256:e3527ef932c22b8e4269b525f0b715993d09c8041ec7599ac4ec96936b9d192e
+graph sha256:f2e3712b7691cf2254e7fdb2771f107dbd6b5d57a2da7a3f1c4951f52b84be53
 tree  sha256:a2a6aac5293fb84efadc5217879b2995bf29c8a1b2b9e33b0694a319d197d6dd
 $ beehave graph examples/aerial/drone_mission_v4.xml --print-hash -q
-graph sha256:e3527ef932c22b8e4269b525f0b715993d09c8041ec7599ac4ec96936b9d192e
+graph sha256:f2e3712b7691cf2254e7fdb2771f107dbd6b5d57a2da7a3f1c4951f52b84be53
 tree  sha256:5756624c76d745dc717e65369f1ea1aa40b1116e8de46354bddf93b6a9e241cd
 ```
 
-The graph depends on Beehave's walk rules and on `beehave.yaml` (which nodes
-are conditions), so compare graph hashes made with the same Beehave version
-and config. In Python: `beehave.graph_hash(graph)`, `beehave.tree_hash(tree)`
+The graph depends on Beehave's walk rules, on `beehave.yaml` (which nodes
+are conditions) and on whether guards are simplified, so compare graph hashes
+made with the same Beehave version, config and guard mode. The graph hash
+covers each guard as written: its alternatives, and each term's key, epoch
+and polarity. In Python: `beehave.graph_hash(graph)`, `beehave.tree_hash(tree)`
 and `beehave.canonical_xml(tree)`, the text the tree hash is computed over
 ([ADR 0012](../design/adr/0012-graph-and-tree-hashes.md)).

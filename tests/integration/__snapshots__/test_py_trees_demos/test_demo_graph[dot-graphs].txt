@@ -5,7 +5,7 @@ nodes          13 (4 control, 9 action)
 actions        9
 reduction      31% (13 nodes -> 9 actions)
 transitions    1
-longest guard  0 terms (not simplified)
+longest guard  0 terms (simplified)
 approximated   Selector(memory=False) ×1
 
 warning: Selector(memory=False) "Demo Dot Graphs all": its earlier children end it or start an action on every tick, so a later child could never keep running (if such a child only checks something, list it under 'conditions' in beehave.yaml); walked like a Fallback, with no edges for halted actions [approximated]

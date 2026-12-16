@@ -1,10 +1,8 @@
 START --> ControllerSelector
 ControllerSelector --[success]--> PlannerSelector
 ControllerSelector --[failure]--> FAILURE
-PlannerSelector --[success and PathExpiringTimer(seconds=10, path={path})]--> ComputePathToPose
-PlannerSelector --[success and not PathExpiringTimer(seconds=10, path={path}) and GlobalUpdatedGoal]--> ComputePathToPose
+PlannerSelector --[success and (PathExpiringTimer(seconds=10, path={path}) or GlobalUpdatedGoal or not IsPathValid(path={path}))]--> ComputePathToPose
 PlannerSelector --[success and not PathExpiringTimer(seconds=10, path={path}) and not GlobalUpdatedGoal and IsPathValid(path={path})]--> ClearGlobalCostmap-Context
-PlannerSelector --[success and not PathExpiringTimer(seconds=10, path={path}) and not GlobalUpdatedGoal and not IsPathValid(path={path})]--> ComputePathToPose
 PlannerSelector --[failure]--> FAILURE
 ComputePathToPose --[success]--> ClearGlobalCostmap-Context
 ComputePathToPose --[failure]--> FAILURE
@@ -35,8 +33,8 @@ tree           MainTree (btcpp-v4)
 nodes          27 (9 control, 3 decorator, 4 condition, 11 action)
 actions        11
 reduction      59% (27 nodes -> 11 actions)
-transitions    32
-longest guard  3 terms (not simplified)
+transitions    30
+longest guard  3 terms (simplified)
 approximated   PipelineSequence ×1, RateController ×1, RecoveryNode ×3, RoundRobin ×1
 
 v4/nav2-jazzy/nav2_bt_navigator/behavior_trees/nav_to_pose_with_consistent_replanning_and_if_path_becomes_invalid.xml:8: warning: RecoveryNode "NavigateRecovery": custom control node is walked like a Sequence [unknown-control]

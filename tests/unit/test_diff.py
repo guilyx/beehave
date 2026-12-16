@@ -13,6 +13,7 @@ from beehave.config import Config
 from beehave.diff import GraphDiff, TransitionScore, VertexKey, diff_graphs
 from beehave.flatten import flatten
 from beehave.parsers import parse_string
+from beehave.simplify import simplify_guards
 from beehave.walk import build_graph
 from tests.conftest import EXAMPLES
 
@@ -420,3 +421,83 @@ def test_a_moved_region_takes_its_branch_ends_along() -> None:
     assert (action("Sequence/Parallel"), action("Fallback/Parallel")) in result.moved_actions
     assert not result.added_transitions
     assert not result.removed_transitions
+
+
+# ------------------------------------------------------- simplified guards ---
+
+_EITHER = "<Sequence><Fallback><IsReady/><IsClear/></Fallback><Arm/></Sequence>"
+_BOTH = "<Sequence><IsReady/><IsClear/><Arm/></Sequence>"
+
+
+def test_a_guard_with_alternatives_is_compared_one_alternative_at_a_time() -> None:
+    result = diff_graphs(simplify_guards(graph(_BOTH)), simplify_guards(graph(_EITHER)))
+
+    assert (result.added_transitions, result.removed_transitions) == ((), ())
+    assert result.to_text().splitlines()[:6] == [
+        "~ START --> Sequence/Arm: guard - [IsClear and IsReady]",
+        "~ START --> Sequence/Arm: guard + [IsClear]",
+        "~ START --> Sequence/Arm: guard + [IsReady]",
+        "~ START --> FAILURE: guard - [not IsClear]",
+        "~ START --> FAILURE: guard - [not IsReady]",
+        "~ START --> FAILURE: guard + [not IsClear and not IsReady]",
+    ]
+    assert result.score == TransitionScore(4, 4, 4)
+
+
+def test_simplified_graphs_of_one_tree_have_no_diff() -> None:
+    a, b = simplify_guards(graph(_EITHER)), simplify_guards(graph(_EITHER))
+
+    assert not diff_graphs(a, b).changed
+
+
+def test_a_raw_and_a_simplified_graph_differ_only_in_guards() -> None:
+    raw = graph(_EITHER)
+
+    result = diff_graphs(raw, simplify_guards(raw))
+
+    assert result.changed
+    assert (result.added_actions, result.removed_actions) == ((), ())
+    assert (result.added_transitions, result.removed_transitions) == ((), ())
+    assert result.to_text().splitlines()[:2] == [
+        "~ START --> Sequence/Arm: guard - [IsClear and not IsReady]",
+        "~ START --> Sequence/Arm: guard + [IsClear]",
+    ]
+    assert result.score.f1 == 1
+
+
+def test_a_check_repeated_after_a_write_is_one_term() -> None:
+    xml = (
+        '<root><BehaviorTree ID="Mission"><Sequence><IsReady/>{}<IsReady/><Arm/></Sequence>'
+        "</BehaviorTree></root>"
+    )
+    config = beehave.Config(
+        conditions=frozenset({"IsReady"}),
+        bookkeeping={"Note": beehave.Bookkeeping(never_fails=True)},
+    )
+    old = build_graph(flatten(parse_string(xml.format(""), config=config)))
+    new = build_graph(flatten(parse_string(xml.format("<Note/>"), config=config)))
+
+    assert [lit.condition.epoch for lit in new.edges[0].guard.literals] == [0, 1]
+    result = diff_graphs(old, new)
+    # The new way to FAILURE: IsReady held, and after the write it did not.
+    # (The diff sorts the terms of a guard by key.)
+    assert result.to_text().splitlines()[0] == "+ START --[not IsReady and IsReady]--> FAILURE"
+    assert len(result.added_transitions) == 1
+    assert not result.changed_guards
+
+
+def test_cli_diff_takes_raw_guards(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    old, new, config = tmp_path / "old.xml", tmp_path / "new.xml", tmp_path / "beehave.yaml"
+    xml = '<root><BehaviorTree ID="Mission">{}</BehaviorTree></root>'
+    old.write_text(xml.format(_BOTH), encoding="utf-8")
+    new.write_text(xml.format(_EITHER), encoding="utf-8")
+    config.write_text("conditions: [IsReady, IsClear]\n", encoding="utf-8")
+    args = ["diff", str(old), str(new), "-c", str(config)]
+
+    assert main(args) == 0
+    simplified = capsys.readouterr().out
+    assert main([*args, "--raw-guards"]) == 0
+    raw = capsys.readouterr().out
+
+    assert "~ START --> Sequence/Arm: guard + [IsClear]\n" in simplified
+    assert "~ START --> Sequence/Arm: guard + [IsClear and not IsReady]\n" in raw

@@ -3,8 +3,9 @@
   "version": 2,
   "tree": "DroneMission",
   "source_format": "btcpp-v3",
-  "graph_hash": "sha256:c6fc440551632500d58e558d1ffb8e3c0e8a8785f37e11a8dcbe0ad4f2e4b9ff",
+  "graph_hash": "sha256:f2e3712b7691cf2254e7fdb2771f107dbd6b5d57a2da7a3f1c4951f52b84be53",
   "tree_hash": "sha256:a2a6aac5293fb84efadc5217879b2995bf29c8a1b2b9e33b0694a319d197d6dd",
+  "guards": "raw",
   "nodes": [
     {
       "id": "start",
@@ -254,17 +255,20 @@
       "outcome": null,
       "branch": null,
       "guard": [
-        {
-          "condition": "IsBatteryCritical",
-          "key": "IsBatteryCritical()",
-          "holds": true,
-          "tree_node": {
-            "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
-            "uid": 3,
-            "index": 2,
-            "runtime_path": "IsBatteryCritical::3"
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": true,
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            }
           }
-        }
+        ]
       ]
     },
     {
@@ -273,17 +277,20 @@
       "outcome": null,
       "branch": null,
       "guard": [
-        {
-          "condition": "IsBatteryCritical",
-          "key": "IsBatteryCritical()",
-          "holds": false,
-          "tree_node": {
-            "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
-            "uid": 3,
-            "index": 2,
-            "runtime_path": "IsBatteryCritical::3"
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": false,
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            }
           }
-        }
+        ]
       ]
     },
     {
@@ -306,17 +313,20 @@
       "outcome": "halted",
       "branch": null,
       "guard": [
-        {
-          "condition": "IsBatteryCritical",
-          "key": "IsBatteryCritical()",
-          "holds": false,
-          "tree_node": {
-            "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
-            "uid": 3,
-            "index": 2,
-            "runtime_path": "IsBatteryCritical::3"
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": false,
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            }
           }
-        }
+        ]
       ]
     },
     {
@@ -339,17 +349,20 @@
       "outcome": "halted",
       "branch": null,
       "guard": [
-        {
-          "condition": "IsBatteryCritical",
-          "key": "IsBatteryCritical()",
-          "holds": true,
-          "tree_node": {
-            "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
-            "uid": 3,
-            "index": 2,
-            "runtime_path": "IsBatteryCritical::3"
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": true,
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            }
           }
-        }
+        ]
       ]
     },
     {
@@ -358,17 +371,20 @@
       "outcome": "success",
       "branch": null,
       "guard": [
-        {
-          "condition": "IsBatteryOK",
-          "key": "IsBatteryOK()",
-          "holds": true,
-          "tree_node": {
-            "path": "mission_with_failsafe/mission/ForceSuccess/survey/IsBatteryOK",
-            "uid": 10,
-            "index": 9,
-            "runtime_path": "IsBatteryOK::10"
+        [
+          {
+            "condition": "IsBatteryOK",
+            "key": "IsBatteryOK()",
+            "epoch": 0,
+            "holds": true,
+            "tree_node": {
+              "path": "mission_with_failsafe/mission/ForceSuccess/survey/IsBatteryOK",
+              "uid": 10,
+              "index": 9,
+              "runtime_path": "IsBatteryOK::10"
+            }
           }
-        }
+        ]
       ]
     },
     {
@@ -377,17 +393,20 @@
       "outcome": "success",
       "branch": null,
       "guard": [
-        {
-          "condition": "IsBatteryOK",
-          "key": "IsBatteryOK()",
-          "holds": false,
-          "tree_node": {
-            "path": "mission_with_failsafe/mission/ForceSuccess/survey/IsBatteryOK",
-            "uid": 10,
-            "index": 9,
-            "runtime_path": "IsBatteryOK::10"
+        [
+          {
+            "condition": "IsBatteryOK",
+            "key": "IsBatteryOK()",
+            "epoch": 0,
+            "holds": false,
+            "tree_node": {
+              "path": "mission_with_failsafe/mission/ForceSuccess/survey/IsBatteryOK",
+              "uid": 10,
+              "index": 9,
+              "runtime_path": "IsBatteryOK::10"
+            }
           }
-        }
+        ]
       ]
     },
     {
@@ -403,17 +422,20 @@
       "outcome": "halted",
       "branch": null,
       "guard": [
-        {
-          "condition": "IsBatteryCritical",
-          "key": "IsBatteryCritical()",
-          "holds": true,
-          "tree_node": {
-            "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
-            "uid": 3,
-            "index": 2,
-            "runtime_path": "IsBatteryCritical::3"
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": true,
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            }
           }
-        }
+        ]
       ]
     },
     {
@@ -429,17 +451,20 @@
       "outcome": "failure",
       "branch": null,
       "guard": [
-        {
-          "condition": "fewer than 3 attempts failed",
-          "key": "RetryUntilSuccessful@mission_with_failsafe/mission/ForceSuccess/survey/RetryUntilSuccessful#3",
-          "holds": true,
-          "tree_node": {
-            "path": "mission_with_failsafe/mission/ForceSuccess/survey/RetryUntilSuccessful",
-            "uid": 11,
-            "index": 10,
-            "runtime_path": "RetryUntilSuccessful::11"
+        [
+          {
+            "condition": "fewer than 3 attempts failed",
+            "key": "RetryUntilSuccessful@mission_with_failsafe/mission/ForceSuccess/survey/RetryUntilSuccessful#3",
+            "epoch": 0,
+            "holds": true,
+            "tree_node": {
+              "path": "mission_with_failsafe/mission/ForceSuccess/survey/RetryUntilSuccessful",
+              "uid": 11,
+              "index": 10,
+              "runtime_path": "RetryUntilSuccessful::11"
+            }
           }
-        }
+        ]
       ]
     },
     {
@@ -448,17 +473,20 @@
       "outcome": "failure",
       "branch": null,
       "guard": [
-        {
-          "condition": "fewer than 3 attempts failed",
-          "key": "RetryUntilSuccessful@mission_with_failsafe/mission/ForceSuccess/survey/RetryUntilSuccessful#3",
-          "holds": false,
-          "tree_node": {
-            "path": "mission_with_failsafe/mission/ForceSuccess/survey/RetryUntilSuccessful",
-            "uid": 11,
-            "index": 10,
-            "runtime_path": "RetryUntilSuccessful::11"
+        [
+          {
+            "condition": "fewer than 3 attempts failed",
+            "key": "RetryUntilSuccessful@mission_with_failsafe/mission/ForceSuccess/survey/RetryUntilSuccessful#3",
+            "epoch": 0,
+            "holds": false,
+            "tree_node": {
+              "path": "mission_with_failsafe/mission/ForceSuccess/survey/RetryUntilSuccessful",
+              "uid": 11,
+              "index": 10,
+              "runtime_path": "RetryUntilSuccessful::11"
+            }
           }
-        }
+        ]
       ]
     },
     {
@@ -467,17 +495,20 @@
       "outcome": "halted",
       "branch": null,
       "guard": [
-        {
-          "condition": "IsBatteryCritical",
-          "key": "IsBatteryCritical()",
-          "holds": true,
-          "tree_node": {
-            "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
-            "uid": 3,
-            "index": 2,
-            "runtime_path": "IsBatteryCritical::3"
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": true,
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            }
           }
-        }
+        ]
       ]
     },
     {
@@ -500,17 +531,20 @@
       "outcome": "halted",
       "branch": null,
       "guard": [
-        {
-          "condition": "IsBatteryCritical",
-          "key": "IsBatteryCritical()",
-          "holds": true,
-          "tree_node": {
-            "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
-            "uid": 3,
-            "index": 2,
-            "runtime_path": "IsBatteryCritical::3"
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": true,
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            }
           }
-        }
+        ]
       ]
     },
     {
@@ -533,17 +567,20 @@
       "outcome": "halted",
       "branch": null,
       "guard": [
-        {
-          "condition": "IsBatteryCritical",
-          "key": "IsBatteryCritical()",
-          "holds": true,
-          "tree_node": {
-            "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
-            "uid": 3,
-            "index": 2,
-            "runtime_path": "IsBatteryCritical::3"
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": true,
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            }
           }
-        }
+        ]
       ]
     },
     {
@@ -566,17 +603,20 @@
       "outcome": "halted",
       "branch": null,
       "guard": [
-        {
-          "condition": "IsBatteryCritical",
-          "key": "IsBatteryCritical()",
-          "holds": true,
-          "tree_node": {
-            "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
-            "uid": 3,
-            "index": 2,
-            "runtime_path": "IsBatteryCritical::3"
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": true,
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            }
           }
-        }
+        ]
       ]
     },
     {
@@ -599,17 +639,20 @@
       "outcome": "halted",
       "branch": null,
       "guard": [
-        {
-          "condition": "IsBatteryCritical",
-          "key": "IsBatteryCritical()",
-          "holds": true,
-          "tree_node": {
-            "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
-            "uid": 3,
-            "index": 2,
-            "runtime_path": "IsBatteryCritical::3"
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": true,
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            }
           }
-        }
+        ]
       ]
     },
     {
@@ -632,17 +675,20 @@
       "outcome": "halted",
       "branch": null,
       "guard": [
-        {
-          "condition": "IsBatteryCritical",
-          "key": "IsBatteryCritical()",
-          "holds": true,
-          "tree_node": {
-            "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
-            "uid": 3,
-            "index": 2,
-            "runtime_path": "IsBatteryCritical::3"
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": true,
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            }
           }
-        }
+        ]
       ]
     },
     {
@@ -665,17 +711,20 @@
       "outcome": "halted",
       "branch": null,
       "guard": [
-        {
-          "condition": "IsBatteryCritical",
-          "key": "IsBatteryCritical()",
-          "holds": true,
-          "tree_node": {
-            "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
-            "uid": 3,
-            "index": 2,
-            "runtime_path": "IsBatteryCritical::3"
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": true,
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            }
           }
-        }
+        ]
       ]
     }
   ],

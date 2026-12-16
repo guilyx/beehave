@@ -29,7 +29,7 @@ in `tests/integration/test_public_trees.py`, so they cannot drift silently.
 | `MainTree` (nav2-follow-point) | nav2 | 8 | 3 | 62% | 7 | 0 | GoalUpdater ×1, PipelineSequence ×1, RateController ×1 |
 | `MainTree` (nav2-replanning-recovery) | nav2 | 18 | 9 | 50% | 25 | 1 | PipelineSequence ×1, RateController ×1, RecoveryNode ×3, RoundRobin ×1 |
 | `MainTree` (nav2-goal-patience) | nav2 | 24 | 11 | 54% | 29 | 1 | PathLongerOnApproach ×1, PipelineSequence ×1, RateController ×1, ReactiveSequence ×1, RecoveryNode ×3, RoundRobin ×1 |
-| `MainTree` (nav2-replan-if-invalid) | nav2 | 23 | 9 | 61% | 27 | 2 | PipelineSequence ×1, RateController ×1, RecoveryNode ×3, RoundRobin ×1 |
+| `MainTree` (nav2-replan-if-invalid) | nav2 | 23 | 9 | 61% | 26 | 2 | PipelineSequence ×1, RateController ×1, RecoveryNode ×3, RoundRobin ×1 |
 | `MainTree` (nav2-odometry-calibration) | nav2 | 10 | 8 | 20% | 18 | 1 | none |
 
 Nav2 trees are analysed together with Nav2's own `nav2_tree_nodes.xml`, which

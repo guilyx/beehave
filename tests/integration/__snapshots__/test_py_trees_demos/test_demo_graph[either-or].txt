@@ -1,7 +1,6 @@
 START --[Joystick 1 and Joystick 2 and (joystick_one == 'enabled' xor joystick_two == 'enabled') and either_or/1 == True]--> Task 1
 START --[Joystick 1 and Joystick 2 and (joystick_one == 'enabled' xor joystick_two == 'enabled') and not either_or/1 == True and either_or/2 == True]--> Task 2
-START --[Joystick 1 and Joystick 2 and (joystick_one == 'enabled' xor joystick_two == 'enabled') and not either_or/1 == True and not either_or/2 == True]--> Idle
-START --[Joystick 1 and Joystick 2 and not (joystick_one == 'enabled' xor joystick_two == 'enabled')]--> Idle
+START --[(Joystick 1 and Joystick 2 and not (joystick_one == 'enabled' xor joystick_two == 'enabled')) or (Joystick 1 and Joystick 2 and not either_or/1 == True and not either_or/2 == True)]--> Idle
 Task 1 --[success]--> SUCCESS
 Task 1 --[failure and either_or/2 == True]--> Task 2
 Task 1 --[failure and not either_or/2 == True]--> Idle
@@ -15,8 +14,8 @@ tree           Root (py_trees)
 nodes          23 (9 control, 2 decorator, 5 condition, 7 action)
 actions        3
 reduction      87% (23 nodes -> 3 actions)
-transitions    12
-longest guard  5 terms (not simplified)
+transitions    11
+longest guard  7 terms (simplified)
 approximated   Parallel ×1
 
 warning: Parallel "Root": py_trees parallel policies are not drawn as a region yet; children are shown as if they ran one after another [approximated]

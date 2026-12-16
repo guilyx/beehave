@@ -21,6 +21,7 @@ new ADR that supersedes the old one.
 | [0013](0013-presets.md) | Let the config give a custom node a preset | Accepted |
 | [0014](0014-bookkeeping-actions.md) | Leave bookkeeping actions out of the graph, and keep their results as guards | Accepted |
 | [0015](0015-graph-diff-by-path.md) | Diff action graphs by stable path, and pair moved actions | Accepted |
+| [0016](0016-simplified-guards.md) | Simplify guards after the walk, by default, over the checks the walk tells apart | Accepted |
 | [0021](0021-loops-halted-edges-and-parallel-regions.md) | Draw loops, halted actions and parallel regions | Accepted |
 
 To propose a decision, copy [the template](template.md), take the next number,

@@ -209,7 +209,13 @@ become the edge's guard. Two things keep guards honest:
 
 Both assume a condition gives the same answer when checked twice in the same
 tick with no action in between. That is how conditions are meant to be
-written in BT.CPP.
+written in BT.CPP. A blackboard write between two checks ends the assumption:
+the check after it is another check (a later *epoch*), and the guard keeps
+both.
+
+Since Phase 2 a further step merges the edges between two vertices and
+simplifies their guards ([Guards](../guide/guards.md)); `--raw-guards` shows
+the edges described here.
 
 The expansion is capped (1024 transitions per action outcome by default). A
 tree that hits the cap gets a `too-many-paths` diagnostic rather than an
@@ -319,7 +325,7 @@ explicit XML form. It is how to fix "conditions in disguise".
 | actions | Actions shown in the graph. |
 | reduction | `1 - actions / nodes`: how much smaller the view is. |
 | transitions | Edges in the graph. |
-| longest guard | Terms in the longest guard, before simplification. |
+| longest guard | Terms in the longest guard. Phase 1 counted raw guards; since Phase 2 they are simplified unless `--raw-guards` is given. |
 | approximated | Node types Phase 1 could not model exactly (breakage). |
 
 For the drone mission: 22 nodes, 10 actions, 55% reduction, 34 transitions,

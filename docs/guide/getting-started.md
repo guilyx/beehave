@@ -77,7 +77,7 @@ nodes          22 (7 control, 2 decorator, 2 condition, 10 action, 1 subtree)
 actions        10
 reduction      55% (22 nodes -> 10 actions)
 transitions    34
-longest guard  1 term (not simplified)
+longest guard  1 term (simplified)
 approximated   none
 ```
 

@@ -139,7 +139,7 @@ nodes          62 (11 control, 14 decorator, 3 condition, 31 action, 3 subtree)
 actions        31
 reduction      50% (62 nodes -> 31 actions)
 transitions    135
-longest guard  3 terms (not simplified)
+longest guard  3 terms (simplified)
 approximated   KeepRunningUntilFailure ×1, Progress ×5, SNPSequenceWithMemory ×1, SetPage ×6
 
 v4/scan-n-plan/snp_application/config/snp.xml:67: warning: KeepRunningUntilFailure: a condition checked before this loop is checked again after it started, with no action in between; when the loop waits between two passes the answers can differ, and only the case where they agree is drawn [approximated]

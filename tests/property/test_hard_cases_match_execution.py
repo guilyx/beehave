@@ -41,6 +41,7 @@ actions assume (ADR 0021).
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from itertools import product
 from typing import TYPE_CHECKING, Any, TypeAlias
 
 from hypothesis import HealthCheck, assume, given, settings
@@ -56,6 +57,7 @@ from beehave.model import Node, NodeKind, Semantics
 from beehave.parsers import parse_string
 from beehave.parsers.btcpp_v4 import parse_string as parse_v4
 from beehave.render import FORMATS
+from beehave.simplify import simplify_guards
 from beehave.walk import build_graph
 
 if TYPE_CHECKING:
@@ -754,8 +756,18 @@ class Follower:
 
 
 def _holds(edge: Any, answers: dict[str, bool]) -> bool:
-    """Whether every term of the edge's guard got the answer it needs."""
-    return all(answers.get(lit.condition.key) is lit.positive for lit in edge.guard)
+    """Whether the edge's guard holds whatever the checks the tree did not make would answer.
+
+    On the walk's own edges that means every term got the answer it needs. A
+    simplified guard may name a check the tree skipped on this way through;
+    it must then hold both ways.
+    """
+    open_keys = sorted({c.key for c in edge.guard.conditions} - answers.keys())
+    for values in product((True, False), repeat=len(open_keys)):
+        known = {**answers, **dict(zip(open_keys, values, strict=True))}
+        if not edge.guard.holds(lambda condition, known=known: known[condition.key]):
+            return False
+    return True
 
 
 # ------------------------------------------------------------ properties ---
@@ -782,7 +794,11 @@ def test_exact_graphs_agree_with_execution(spec: Spec, loops: str, data: st.Data
     assert len(graph.actions) == len(action_paths(flat.root))
     world = data.draw(worlds(len(graph.actions), loops))
 
-    Follower(graph, flat).follow(Machine(flat, world).run())
+    log = Machine(flat, world).run()
+
+    Follower(graph, flat).follow(log)
+    # Merging edges and simplifying their guards must not change what the graph says.
+    Follower(simplify_guards(graph), flat).follow(log)
 
 
 @settings(max_examples=300, deadline=None)
@@ -803,9 +819,17 @@ def test_graphs_with_cycles_are_well_formed_and_render(spec: Spec, loops: str) -
     assert [r.id for r in graph.regions] == [
         v.id for v in graph.vertices if v.kind is VertexKind.PARALLEL
     ]
-    for render in FORMATS.values():
-        assert render(graph)
-    assert not diff_graphs(graph, graph).changed
+    simplified = simplify_guards(graph)
+    assert (simplified.vertices, simplified.regions) == (graph.vertices, graph.regions)
+    # Only edges that differ in nothing but their guard are merged.
+    steps = [(e.source, e.outcome, e.branch, e.target) for e in graph.edges]
+    assert [(e.source, e.outcome, e.branch, e.target) for e in simplified.edges] == list(
+        dict.fromkeys(steps)
+    )
+    for drawn in (graph, simplified):
+        for render in FORMATS.values():
+            assert render(drawn)
+        assert not diff_graphs(drawn, drawn).changed
 
 
 def self_kind(graph: ActionGraph, vertex_id: str) -> VertexKind:
@@ -830,10 +854,7 @@ def test_hard_cases_written_as_v4_give_the_same_graph(spec: Spec) -> None:
     # Port names and the type of a memory sequence differ; nothing else may.
     def shape(graph: ActionGraph) -> list[Any]:
         vertices = [(v.id, v.kind, v.label, v.notes, v.region) for v in graph.vertices]
-        edges = [
-            (e.source, e.target, e.outcome, e.branch, [str(literal) for literal in e.guard])
-            for e in graph.edges
-        ]
+        edges = [(e.source, e.target, e.outcome, e.branch, str(e.guard)) for e in graph.edges]
         return [vertices, edges, graph.regions, [d.code for d in graph.diagnostics]]
 
     assert shape(graph_v4) == shape(graph_v3)

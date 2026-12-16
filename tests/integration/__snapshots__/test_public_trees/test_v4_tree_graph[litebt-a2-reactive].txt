@@ -1,16 +1,12 @@
 START --[gate == true and power > 0]--> ActGuarded
-START --[gate == true and !(power > 0) and ready == true]--> ActReactEnd
-START --[gate == true and !(power > 0) and !(ready == true)]--> ActWait
-START --[!(gate == true) and ready == true]--> ActReactEnd
-START --[!(gate == true) and !(ready == true)]--> ActWait
+START --[(!(gate == true) and ready == true) or (!(power > 0) and ready == true)]--> ActReactEnd
+START --[(!(gate == true) and !(ready == true)) or (!(power > 0) and !(ready == true))]--> ActWait
 ActGuarded --[success and ready == true]--> ActReactEnd
 ActGuarded --[success and !(ready == true)]--> ActWait
 ActGuarded --[failure and ready == true]--> ActReactEnd
 ActGuarded --[failure and !(ready == true)]--> ActWait
-ActGuarded --[halted and gate == true and !(power > 0) and ready == true]--> ActReactEnd
-ActGuarded --[halted and gate == true and !(power > 0) and !(ready == true)]--> ActWait
-ActGuarded --[halted and !(gate == true) and ready == true]--> ActReactEnd
-ActGuarded --[halted and !(gate == true) and !(ready == true)]--> ActWait
+ActGuarded --[halted and ((!(gate == true) and ready == true) or (!(power > 0) and ready == true))]--> ActReactEnd
+ActGuarded --[halted and ((!(gate == true) and !(ready == true)) or (!(power > 0) and !(ready == true)))]--> ActWait
 ActWait --[success]--> ActReactEnd
 ActWait --[failure]--> FAILURE
 ActWait --[halted and ready == true]--> ActReactEnd
@@ -21,7 +17,7 @@ tree           Main (btcpp-v4)
 nodes          10 (3 control, 1 decorator, 3 condition, 3 action)
 actions        3
 reduction      70% (10 nodes -> 3 actions)
-transitions    18
-longest guard  3 terms (not simplified)
+transitions    14
+longest guard  4 terms (simplified)
 approximated   none
 

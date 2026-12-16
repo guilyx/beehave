@@ -55,7 +55,7 @@ def edges(g: ActionGraph) -> list[str]:
         if e.branch is not None:
             how = f"branch {e.branch + 1}"
         arrow = f"-{how}->" if how else "->"
-        guard = f" [{' and '.join(map(str, e.guard))}]" if e.guard else ""
+        guard = f" [{e.guard}]" if e.guard else ""
         out.append(f"{src} {arrow} {dst}{guard}")
     return out
 
@@ -127,11 +127,11 @@ def test_the_count_is_a_check_made_by_the_loop() -> None:
         "</RetryUntilSuccessful></Sequence>"
     )
 
-    left = g.edges[2].guard[0]
+    left = g.edges[2].guard.literals[0]
     assert (left.condition.key, left.positive) == ("RetryUntilSuccessful@Sequence/twice#2", True)
     assert left.condition.node is not None
     assert left.condition.node.path == "Sequence/twice"
-    assert g.edges[3].guard[0] == left.negate()
+    assert g.edges[3].guard.literals[0] == left.negate()
 
 
 @pytest.mark.parametrize(

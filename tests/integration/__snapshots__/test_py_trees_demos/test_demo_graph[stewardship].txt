@@ -11,7 +11,7 @@ nodes          7 (2 control, 5 action)
 actions        3
 reduction      57% (7 nodes -> 3 actions)
 transitions    7
-longest guard  0 terms (not simplified)
+longest guard  0 terms (simplified)
 approximated   Selector(memory=False) ×1
 
 warning: Selector(memory=False) "Demo Tree": its earlier children end it or start an action on every tick, so a later child could never keep running (if such a child only checks something, list it under 'conditions' in beehave.yaml); walked like a Fallback, with no edges for halted actions [approximated]

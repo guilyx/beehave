@@ -45,7 +45,7 @@ def edges(g: ActionGraph) -> list[str]:
     for e in g.edges:
         src, dst = g.vertex(e.source).label, g.vertex(e.target).label
         arrow = f"-{e.outcome.value}->" if e.outcome else "->"
-        guard = f" [{' and '.join(map(str, e.guard))}]" if e.guard else ""
+        guard = f" [{e.guard}]" if e.guard else ""
         out.append(f"{src} {arrow} {dst}{guard}")
     return out
 
@@ -336,7 +336,7 @@ def test_loop_until_flag_exits_when_the_flag_is_set() -> None:
         "B -failure-> FAILURE",
     ]
     assert not g.diagnostics
-    flag = g.edges[0].guard[0].condition
+    flag = g.edges[0].guard.conditions[0]
     assert flag.node is not None
     assert flag.node.path == "Sequence/RepeatUntilDone"
 

@@ -23,6 +23,9 @@ Sequence or a Fallback compiles each child that may skip twice: once for "an
 earlier child ran" and once for "every earlier child was skipped". In a tree
 where nothing can skip, the skipped continuation is never used.
 
+The walk gives one edge per way through the tree, its guard the checks made
+on that way. :mod:`beehave.simplify` merges and shortens them afterwards.
+
 The hard cases (ADR 0021):
 
 - A loop (``RetryUntilSuccessful``, ``Repeat``, ``KeepRunningUntilFailure`` and
@@ -1335,9 +1338,11 @@ def _expand(
 ) -> tuple[list[tuple[Guard, _Destination]], bool, list[_Ref], list[_Ref]]:
     """Expand branch points into (guard, destination) pairs, in a stable order.
 
-    Contradictory paths (a condition required both to hold and not to hold) are
-    dropped, and a condition checked twice on one path appears once. A write to
-    the blackboard ends what earlier checks decide.
+    Contradictory paths (a check required both to hold and not to hold) are
+    dropped, and a check made twice on one path appears once. A write to the
+    blackboard ends what earlier checks decide: the checks after it are in a
+    new epoch (see :class:`beehave.graph.Condition`), so they are other checks
+    than the ones before it, and the guard keeps both.
 
     A path that comes back to a loop entry it already went through has gone
     round the loop without running an action: the tree waits there (or spins
@@ -1349,53 +1354,57 @@ def _expand(
     """
     results: list[tuple[Guard, _Destination]] = []
     truncated = False
-    on_path: list[tuple[_Ref, dict[str, int]]] = []
-    deciders: dict[str, int] = {}  # which branch point first checked each condition
+    on_path: list[tuple[_Ref, dict[Condition, int]]] = []
+    deciders: dict[Condition, int] = {}  # which branch point first made each check
     stale: dict[int, _Ref] = {}
     waits: dict[int, _Ref] = {}
 
-    def visit(node: _Target, guard: Guard, known: frozenset[Literal]) -> None:
+    def visit(node: _Target, guard: tuple[Literal, ...], epoch: int) -> None:
         nonlocal truncated
         if truncated or node is None:
             return
         if isinstance(node, _Effect):
-            visit(node.then, guard, frozenset())
+            visit(node.then, guard, epoch + 1)
             return
         if isinstance(node, _Ref):
             if any(loop is node for loop, _ in on_path):
                 waits[id(node)] = node
                 return
-            decided = {lit.condition.key: deciders[lit.condition.key] for lit in known}
+            decided = {
+                lit.condition: deciders[lit.condition]
+                for lit in guard
+                if lit.condition.epoch == epoch
+            }
             on_path.append((node, decided))
-            visit(node.target, guard, known)
+            visit(node.target, guard, epoch)
             on_path.pop()
             return
         if not isinstance(node, _Branch):
             if len(results) == limit:
                 truncated = True
                 return
-            results.append((guard, node))
+            results.append((Guard.all_of(*guard), node))
             return
-        key = node.condition.key
+        condition = replace(node.condition, epoch=epoch) if epoch else node.condition
         for loop, decided in on_path:
             # The same branch point again is the loop's own check: the last
             # answer is the one that counts, and that path is expanded too.
-            if decided.get(key, id(node)) != id(node):
+            if decided.get(condition, id(node)) != id(node):
                 stale[id(loop)] = loop
-        first = key not in deciders
+        first = condition not in deciders
         if first:
-            deciders[key] = id(node)
+            deciders[condition] = id(node)
         for literal, nxt in (
-            (Literal(node.condition, True), node.on_true),
-            (Literal(node.condition, False), node.on_false),
+            (Literal(condition, True), node.on_true),
+            (Literal(condition, False), node.on_false),
         ):
-            if literal.negate() in known:
+            if literal.negate() in guard:
                 continue
-            visit(nxt, guard if literal in guard else (*guard, literal), known | {literal})
+            visit(nxt, guard if literal in guard else (*guard, literal), epoch)
         if first:
-            del deciders[key]
+            del deciders[condition]
 
-    visit(target, (), frozenset())
+    visit(target, (), 0)
     return results, truncated, list(stale.values()), list(waits.values())
 
 

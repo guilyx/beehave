@@ -6,7 +6,7 @@ the action graph. The last two matter only if we want proofs later.
 | Term | What it means here | Needed for |
 | --- | --- | --- |
 | **Guard** | What must be true for the tree to reach an action, e.g. `BatteryOK and not Emergency`. | Phase 1: the label on each arrow. |
-| **Boolean logic** | Writing guards as formulas over condition nodes so they can be simplified. | Phase 2: shrinking guards. |
+| **Boolean logic** | Writing guards as formulas over condition nodes so they can be simplified: `(A and B) or (A and not B)` is `A`. | Phase 2: shrinking guards ([Guards](../guide/guards.md)). |
 | **Abstraction** | Hiding control nodes and keeping only actions and the transitions between them. The result is a small state machine. | Phase 1: this is the output. |
 | **Temporal logic (LTL)** | Rules about order over time: "always eventually land", "never take off before armed". | Phase 4, optional. |
 | **Model checking** | Feeding the abstracted tree and LTL rules to a tool (e.g. nuXmv) that proves or breaks them. | Phase 4, optional. |

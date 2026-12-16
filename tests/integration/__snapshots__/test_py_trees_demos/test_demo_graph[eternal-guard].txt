@@ -9,7 +9,7 @@ nodes          6 (2 control, 4 action)
 actions        3
 reduction      50% (6 nodes -> 3 actions)
 transitions    5
-longest guard  0 terms (not simplified)
+longest guard  0 terms (simplified)
 approximated   Sequence(memory=False) ×1
 
 warning: Sequence(memory=False) "Eternal Guard": its earlier children end it or start an action on every tick, so a later child could never keep running (if such a child only checks something, list it under 'conditions' in beehave.yaml); walked like a Sequence, with no edges for halted actions [approximated]
