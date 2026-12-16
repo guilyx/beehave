@@ -581,6 +581,17 @@ def test_a_bt_cpp_retry_goes_round_within_the_tick_and_a_py_trees_one_on_the_nex
             ),
             "a child before the one that runs starts a parallel node that can end in the same tick",
         ),
+        (
+            # Found by the property test: the region that can end at once is a
+            # branch of the one the reactive node starts. The inner one fails on
+            # D in the tick it starts, and takes the outer one with it.
+            (
+                '<ReactiveFallback><Sequence><C/><Parallel success_threshold="2"><A/>'
+                '<Parallel success_threshold="2"><E/><D/></Parallel>'
+                "</Parallel></Sequence><B/></ReactiveFallback>"
+            ),
+            "a child before the one that runs starts a parallel node that can end in the same tick",
+        ),
     ],
 )
 def test_reactive_nodes_that_cannot_be_drawn_exactly_are_reported(body: str, reason: str) -> None:

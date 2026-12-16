@@ -108,6 +108,13 @@ listed here under **Changed** or **Removed**.
   stand to the right of every arc label, a label moves down past a stub
   instead of sitting on it, and the reason of a rail is written to the right
   of all rails. The JavaScript API is unchanged; the page can be wider.
+- A reactive node whose earlier child starts a `Parallel` that can end in
+  the tick it starts is reported as approximated, as before, and now also
+  when it is a `Parallel` in one of its branches that can end at once and
+  take the outer one with it
+  (`ReactiveFallback(Sequence(C, Parallel(A, Parallel(B, D))), E)`). Such a
+  tree was drawn as exact, with halted edges a run does not follow. Found
+  by running the tracker property test with 20,000 examples.
 - Version 2 documents were written by Beehave 0.5 to 0.10, not "0.5 to 0.9"
   as the 0.11.0 notes, the guides and `beehave.schema` said: 0.10.0 also
   writes `"version": 2`.

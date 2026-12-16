@@ -870,7 +870,11 @@ class _Walker:
                     self.compile(child, (*path, index), *ends, None, ctx)
                     for index, child in enumerate(children)
                 ]
-                self.instant[path] = any(_reaches(start, end) for start in starts for end in ends)
+                # So can one whose branch starts with a region that can: when
+                # that one ends at once, this one may end with it.
+                self.instant[path] = any(
+                    _reaches(start, end) for start in starts for end in ends
+                ) or any(self.instant.get(place) for start in starts for place in _places(start))
             return path
         known = self.regions.get(path)
         if known is not None:

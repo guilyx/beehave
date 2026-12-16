@@ -281,7 +281,9 @@ The walk reports a node, and draws it the old way, when one of these holds:
 - **Reactive node:** the children before the running one end the node or start
   an action on every tick (two actions in a row, an action that is really a
   check); one of them is a memory sequence, can wait without running an
-  action, or starts a parallel region that can end in the same tick.
+  action, or starts a parallel region that can end in the same tick (by one
+  of its own branches, or by a region that one of its branches starts
+  with).
 - **Loop:** its count is not a number in the tree (a blackboard entry, a
   py_trees `ForEach`); a BT.CPP `Retry` or `Repeat` under a reactive node can
   go round without running an action; a condition checked before a loop is
