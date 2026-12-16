@@ -15,6 +15,10 @@ HTML or mention.
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 # C0 and DEL, C1, and the two Unicode line separators that some log viewers
 # and ``str.splitlines`` take for a line break.
@@ -38,6 +42,18 @@ def visible(text: str) -> str:
     without control characters is returned as it is.
     """
     return _CONTROL.sub(_shown, text)
+
+
+def text_lines(lines: Iterable[str]) -> str:
+    """Return lines of plain text, each on a line of its own whatever is in it.
+
+    For text a person reads on a terminal or in a CI log. The only line
+    breaks in the result are the ones between the lines given: a line break
+    or an escape sequence inside a name is written out, so a name can neither
+    start a line of its own (``::error ...`` is a command to a CI runner) nor
+    drive the terminal.
+    """
+    return "".join(f"{visible(line)}\n" for line in lines)
 
 
 def code_span(text: str) -> str:
@@ -85,4 +101,4 @@ def markdown_text(text: str) -> str:
     )
 
 
-__all__ = ["code_span", "markdown_text", "visible"]
+__all__ = ["code_span", "markdown_text", "text_lines", "visible"]

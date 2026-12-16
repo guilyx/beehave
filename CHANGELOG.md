@@ -48,6 +48,16 @@ listed here under **Changed** or **Removed**.
   Markdown characters escaped, and its words with `@`, `://` or `www.` are
   code spans. A location such as `<string>:1` is now written `\<string>:1`,
   which reads the same once rendered.
+- Text that Beehave prints can no longer drive a terminal or forge a line of
+  a CI log. A name with a line break in it started a line of its own
+  (`::error file=...` is a command to a GitHub Actions runner), and escape
+  sequences and C1 controls from a tree, a config label or a trace went out
+  as they came. In the text graph, `trees`, `ids`, `stats`, the text of
+  `lint`, `diff` and `replay`, and every warning and error line, control
+  characters inside a name are now written out (`\n`, `\x1b`, `\x9b`), so
+  each line Beehave writes stays one line. In Mermaid a line break inside a
+  label is a `<br/>`, and other control characters in Mermaid and DOT labels
+  are written out. JSON output is unchanged.
 
 ### Fixed
 

@@ -48,7 +48,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from beehave._escape import code_span, markdown_text
+from beehave._escape import code_span, markdown_text, text_lines
 from beehave.config import Config
 from beehave.diagnostics import Severity
 from beehave.graph import FAILURE, START, SUCCESS, Outcome, VertexKind
@@ -250,7 +250,7 @@ class GapReport:
             if f.approximate:
                 lines.append(f"    approximated: {', '.join(f.approximated_by)}")
         lines += [f"note: {note}" for note in self.notes]
-        return "\n".join([*lines, self._summary()]) + "\n"
+        return text_lines([*lines, self._summary()])
 
     def to_markdown(self, labels: Labels | str = Labels.NODE) -> str:
         """Render the report as Markdown, for a pull-request comment.

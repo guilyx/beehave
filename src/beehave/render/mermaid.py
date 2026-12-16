@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from beehave._escape import visible
 from beehave.graph import Outcome, VertexKind
 from beehave.phases import require_phase_view
 from beehave.render import theme
@@ -129,11 +130,16 @@ def _comment(text: str) -> str:
 
 
 def escape(text: str) -> str:
-    """Escape text for a quoted Mermaid label using Mermaid entity codes."""
+    """Escape text for a quoted Mermaid label using Mermaid entity codes.
+
+    A line break in the text is a ``<br/>``, so a label never spans lines of
+    the file, and any other control character is written out: a Mermaid file
+    is also printed on terminals and in CI logs.
+    """
     text = text.replace("#", "#35;")
     for char, code in (('"', "#quot;"), ("<", "#lt;"), (">", "#gt;")):
         text = text.replace(char, code)
-    return text
+    return "<br/>".join(visible(line) for line in text.split("\n"))
 
 
 def _vertex(vertex: Vertex, labels: Labels | str) -> str:

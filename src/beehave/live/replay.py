@@ -13,6 +13,7 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from beehave._escape import text_lines
 from beehave.hashing import graph_hash, tree_hash
 from beehave.live.tracker import (
     Deviation,
@@ -129,7 +130,7 @@ class Replay:
                 f"{arrow}{name}{f' {word}' if word else ''}" for arrow, name, word, _ in steps
             )
             lines.append(f"START{shown}")
-        return "\n".join(lines) + "\n"
+        return text_lines(lines)
 
     def to_text(self, labels: Labels | str = Labels.NODE, *, hints: bool = True) -> str:
         """Return the timeline, then every change with the actions that can follow.
@@ -143,7 +144,7 @@ class Replay:
         names = display_names(self.graph, labels)
         timed = any(event.t is not None for event in self.events)
         pad = " " * 11 if timed else ""
-        lines = [self.timeline(labels)]
+        lines = [*self.timeline(labels).splitlines(), ""]
         running: set[str] = set()
         for event in self.events:
             stamp = ""
@@ -168,7 +169,7 @@ class Replay:
                 if hints:
                     lines += self._hints(event.action, labels, pad)
         lines += self._summary(hints=hints)
-        return "\n".join(lines) + "\n"
+        return text_lines(lines)
 
     def _hints(self, vertex: str, labels: Labels | str, pad: str) -> list[str]:
         return [f"{pad}  {hint.text(labels)}" for hint in next_actions(self.graph, vertex)]
@@ -281,7 +282,7 @@ class Replay:
                 what = frame.event.terminal or skipped
             lines.append(f"{stamp}{frame.kind}  {frame.data.hex(' '):<{width}}  {what}".rstrip())
         lines += ["", frame_summary(frames)]
-        return "\n".join(lines) + "\n"
+        return text_lines(lines)
 
 
 def frame_summary(frames: tuple[SentFrame, ...]) -> str:

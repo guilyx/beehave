@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from beehave._escape import visible
 from beehave.phases import require_phase_view
 from beehave.render import theme
 from beehave.render._common import (
@@ -97,7 +98,12 @@ def _edge(source: str, target: str, outcome: Outcome | None, label: str) -> str:
 
 
 def quote(text: str) -> str:
-    """Return ``text`` as a double-quoted DOT ID."""
+    r"""Return ``text`` as a double-quoted DOT ID.
+
+    A line break is DOT's ``\n``. Any other control character is written out
+    (``\x1b``): a DOT file is also printed on terminals.
+    """
+    text = "\n".join(visible(line) for line in text.split("\n"))
     escaped = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
     return f'"{escaped}"'
 

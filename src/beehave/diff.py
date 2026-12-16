@@ -28,7 +28,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from beehave._escape import code_span
+from beehave._escape import code_span, text_lines
 from beehave.graph import START, VertexKind
 from beehave.hashing import graph_hash
 
@@ -303,7 +303,7 @@ class GraphDiff:
         """Render the diff as plain text, one change per line."""
         moves = [f"> action {a} moved to {b}" for a, b in self.moved_actions]
         if not self.changed:
-            return "\n".join([*moves, "no change"]) + "\n"
+            return text_lines([*moves, "no change"])
         lines: list[str] = moves
         for sign, keys in (("+", self.added_actions), ("-", self.removed_actions)):
             lines += [f"{sign} action {self._name(k)}" for k in keys]
@@ -328,7 +328,7 @@ class GraphDiff:
             f"transitions: {score.matched} of {score.old} kept, {score.new} now; "
             f"precision {score.precision:.2f}, recall {score.recall:.2f}, F1 {score.f1:.2f}"
         )
-        return "\n".join(lines) + "\n"
+        return text_lines(lines)
 
     def to_markdown(self) -> str:
         """Render the diff as Markdown, for a pull-request comment.

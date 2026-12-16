@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from beehave import __version__
+from beehave._escape import visible
 from beehave.api import analyze, analyze_py_trees
 from beehave.config import Config, find_config, load_config
 from beehave.diagnostics import Severity
@@ -66,7 +67,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         return int(args.run(args))
     except BeehaveError as exc:
-        print(f"beehave: error: {exc}", file=sys.stderr)
+        print(f"beehave: error: {visible(str(exc))}", file=sys.stderr)
         return 1
 
 
@@ -468,8 +469,9 @@ def _ids(args: argparse.Namespace) -> int:
         )
         for node in nodes.values()
     ]
-    widths = [max(len(row[i]) for row in rows) for i in range(4)]
-    for row in rows:
+    shown = [[visible(cell) for cell in row] for row in rows]
+    widths = [max(len(row[i]) for row in shown) for i in range(4)]
+    for row in shown:
         cells = [cell.ljust(width) for cell, width in zip(row, widths, strict=False)]
         sys.stdout.write("  ".join([*cells, row[4]]) + "\n")
     return 0
@@ -506,7 +508,7 @@ def _replay(args: argparse.Namespace) -> int:
             names = ", ".join(run.ambiguous)
             notes.append(f"several nodes share a name, so its transitions were not used: {names}")
         for note in notes:
-            print(f"beehave: warning: {note}", file=sys.stderr)
+            print(f"beehave: warning: {visible(note)}", file=sys.stderr)
     options = {"sync_period": args.sync_period, "timestamps": args.timestamps}
     if args.format == "binary":
         data = b"".join(frame.data for frame in run.frames(**options))
@@ -546,7 +548,7 @@ def _trees(args: argparse.Namespace) -> int:
     document = _document(args)
     for tree_id in document.trees:
         suffix = " (main)" if tree_id == document.main_tree else ""
-        sys.stdout.write(f"{tree_id}{suffix}\n")
+        sys.stdout.write(f"{visible(tree_id)}{suffix}\n")
     return 0
 
 
@@ -566,4 +568,4 @@ def _warn(diagnostics: Sequence[Diagnostic], *, quiet: bool) -> None:
     if quiet:
         return
     for diagnostic in diagnostics:
-        print(f"beehave: {diagnostic}", file=sys.stderr)
+        print(f"beehave: {visible(str(diagnostic))}", file=sys.stderr)
