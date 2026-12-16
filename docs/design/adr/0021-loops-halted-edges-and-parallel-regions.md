@@ -125,7 +125,7 @@ that child.
   `BRANCH_SUCCESS`, `BRANCH_FAILURE`, `Outcome.HALTED`. All have defaults, so
   code that builds graphs keeps working.
 - The JSON document is **version 3**. Version 2 was released (Beehave 0.5 to
-  0.9) with a published schema whose promise is explicit
+  0.10) with a published schema whose promise is explicit
   ([ADR 0018](0018-phase-view-schema-and-viewer.md)): a closed list that
   gains a value is a major change. `outcome` and `kind` were closed lists,
   and they gain `halted`, `parallel`, `branch_success` and `branch_failure`.
@@ -133,8 +133,10 @@ that child.
   met `halted` would draw "the action ended" where the action was stopped,
   and one that walked the edges as a DAG would not terminate. So `version`
   goes up, `action-graph-3.json` is published, and `action-graph-2.json`
-  stays shipped and served, byte for byte, for the documents those releases
-  wrote. Version 3 requires `region` on nodes, `branch` on edges and the
+  stays shipped and served for the documents those releases wrote. (As
+  first published it required four fields that 0.7 and 0.8 had added, so it
+  refused the documents of 0.5 to 0.7; they were made optional afterwards.
+  Version 3 starts with every field it has, so it has no such history.) Version 3 requires `region` on nodes, `branch` on edges and the
   `regions` list, and the same in the phase view.
 - In version 3 `outcome` is an **open list**. Named outcomes are where the
   model is going (FD5), and a new one should not cost a version each time. A

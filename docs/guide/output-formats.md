@@ -234,7 +234,8 @@ new version, and a version 2 reader must not read a halted transition as an
 action that ended. The published
 [JSON Schema](operator-view.md#the-json-schema) describes version 3 and
 requires every field shown here; the schema of version 2 stays published for
-the documents Beehave 0.5 to 0.9 wrote.
+the documents Beehave 0.5 to 0.10 wrote, with the fields those releases added
+on the way (`operator`, `operator_label`, `text`, `phase_view`) optional.
 A loop's count is a guard term keyed `Type@path#count`, such as
 `RetryUntilSuccessful@mission/retry#3`.
 

@@ -10,7 +10,24 @@ listed here under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Changed
+
+- The published schema of version 2 documents (`action-graph-2.json`:
+  `beehave schema --document-version 2`, `beehave.json_schema(version=2)`,
+  and the copy on the docs site) changed: `operator` on nodes,
+  `operator_label` and `text` on guard terms, and `phase_view` are now
+  optional. Beehave 0.7 and 0.8 added them without a new version, and the
+  schema required them, so it refused the documents Beehave 0.5.0, 0.6.0 and
+  0.7.0 wrote. It now accepts a version 2 document of every release that
+  wrote one (0.5.0 to 0.10.0; one of each is validated in the tests). A
+  reader of version 2 must not rely on those four fields. Version 3, what
+  Beehave writes, is unchanged.
+
 ### Fixed
+
+- Version 2 documents were written by Beehave 0.5 to 0.10, not "0.5 to 0.9"
+  as the 0.11.0 notes, the guides and `beehave.schema` said: 0.10.0 also
+  writes `"version": 2`.
 
 - `beehave lint`: `fall-through` and `safety-fall-through` see through
   parallel regions. In 0.11.0 they stopped at a region's boundary, so three
@@ -82,7 +99,7 @@ listed here under **Changed** or **Removed**.
   `if halted because IsBatteryCritical -> LandNow`. A new example trace,
   `examples/aerial/traces/failsafe.jsonl`, shows a halt in flight.
 - `beehave schema --document-version 2` and `beehave.json_schema(version=2)`
-  give the schema of the documents Beehave 0.5 to 0.9 wrote.
+  give the schema of the documents Beehave 0.5 to 0.10 wrote.
 
 ### Changed
 
@@ -96,7 +113,7 @@ listed here under **Changed** or **Removed**.
   (and is now an open list), a node's `kind` can be `parallel`,
   `branch_success` or `branch_failure`, and the edges can form cycles. The
   phase view has `halted` edges, `branch`, and `regions`. The schema of
-  version 2 stays shipped and published for the documents Beehave 0.5 to 0.9
+  version 2 stays shipped and published for the documents Beehave 0.5 to 0.10
   wrote: `beehave schema --document-version 2`,
   `beehave.json_schema(version=2)`.
 - These nodes are no longer reported as approximated when the walk can draw
