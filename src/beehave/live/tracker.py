@@ -18,14 +18,33 @@ What it does with a transition depends on the node:
   reached; activity after that starts a new run;
 - a **condition** (or a bookkeeping action that may fail), when the tree is
   given: its result is remembered until the next action finishes, and used to
-  tell which guarded edge a step followed;
-- anything else (controls, decorators, subtree nodes, bookkeeping actions that
-  never fail): ignored, and counted in :attr:`Tracker.ignored`.
+  tell whether the guard of a step can have held;
+- a **blackboard write** (a script, ``SetBlackboard``, a bookkeeping action),
+  when the tree is given: it is counted, because the same condition before
+  and after a write is two checks of a guard;
+- anything else (controls, decorators, subtree nodes): ignored, and counted in
+  :attr:`Tracker.ignored`.
 
 Every step (the last action that finished, then the next one that starts) is
 checked against the graph. A step that is not an edge is never fixed up or
 guessed at: it is reported as a :class:`Deviation` on the event, classified
 from the graph's diagnostics.
+
+**Guards.** A guard is a formula: alternatives, each a list of checks that
+must all hold (:class:`beehave.Guard`). A check is a condition at an *epoch*,
+the number of blackboard writes before it on the way from the last action. The
+tracker keeps what the run showed the same way: the result of a condition,
+filed under the number of writes it saw since the last action finished. A step
+is flagged with reason ``guard`` only when every alternative of every edge of
+that step has a check the run showed to be otherwise. A check the run did not
+show never counts against a step. That rule gives the same verdict on the
+graph with simplified guards and on the graph as the walk found it: the
+simplified guard holds for exactly the same results of the checks.
+
+When the tracker cannot know how many writes there were (a write node with a
+pre- or post-condition script, a write named by a name several nodes share, a
+write reported twice with no reset between), it stops reading conditions
+until the next action finishes, rather than file them under a guess.
 """
 
 from __future__ import annotations
@@ -37,12 +56,12 @@ from typing import TYPE_CHECKING, Any
 from beehave.graph import FAILURE, SKIPPED, START, SUCCESS, ActionGraph, Outcome
 from beehave.ids import node_refs
 from beehave.model import NodeKind, Semantics
-from beehave.render._common import Labels, display_names
-from beehave.walk import plain_condition
+from beehave.render._common import Labels, display_names, guard_label
+from beehave.walk import plain_condition, writes_blackboard
 
 if TYPE_CHECKING:
     from beehave.flatten import FlatTree
-    from beehave.graph import Edge, Literal
+    from beehave.graph import Literal
     from beehave.ids import NodeRef
     from beehave.model import Node
 
@@ -99,7 +118,8 @@ class Reason(str, Enum):
     NO_EDGE = "no-edge"
     """The graph has no edge from the source, on that outcome, to the target."""
     GUARD = "guard"
-    """The edges exist, but a condition seen in the run contradicts each guard."""
+    """The edges exist, but conditions seen in the run rule out every alternative
+    of their guards."""
     CONCURRENT = "concurrent"
     """The target started while another action was still running."""
     HALTED = "halted"
@@ -143,28 +163,43 @@ class Deviation:
 
 @dataclass(frozen=True)
 class Check:
-    """A guard term of the edge a step followed, with what the run showed.
+    """A guard term of the step that was followed, with what the run showed.
+
+    A guard can have several alternatives. The terms listed are those of the
+    alternatives the run does not rule out, each once.
 
     Attributes:
         label: The term as the graph writes it, e.g. ``not IsBatteryOK``.
         seen: Whether the run reported the condition's result since the
-            source finished. A term that was seen always agreed with the run:
-            otherwise the edge would not have been followed.
+            source finished, after as many blackboard writes as the term
+            says. A term that was seen always agreed with the run: otherwise
+            its alternative would be ruled out.
         operator_label: The term in the operator's words, if the ontology
             labels its condition.
+        epoch: How many blackboard writes come before the check, counted
+            from the action the step leaves (:attr:`beehave.Condition.epoch`).
+        repeated: The guards of the step also check the same condition at
+            another epoch.
     """
 
     label: str
     seen: bool
     operator_label: str | None = None
+    epoch: int = 0
+    repeated: bool = False
 
     def text(self, labels: Labels | str = Labels.NODE) -> str:
-        """Return the term, in the tree's words or the operator's."""
-        return (Labels(labels) is Labels.OPERATOR and self.operator_label) or self.label
+        """Return the term, in the tree's words or the operator's.
+
+        When the step checks one condition before and after a blackboard
+        write, the later check says so: ``IsDoorOpen (after 1 write)``.
+        """
+        term = (Labels(labels) is Labels.OPERATOR and self.operator_label) or self.label
+        return term + (_after(self.epoch) if self.repeated else "")
 
 
 _Step = tuple[Deviation | None, tuple[Check, ...]]
-"""What checking a step gives: a deviation, or the guard of the edge followed."""
+"""What checking a step gives: a deviation, or the guard terms of the step followed."""
 
 
 @dataclass(frozen=True)
@@ -185,7 +220,8 @@ class StatusEvent:
         t: The time the transition carried, in seconds, if it had one.
         path: The stable path of the action.
         deviation: Set when the step this event completes is not an edge.
-        checks: The guard of the edge the step followed.
+        checks: The guard terms of the step this event completes, from the
+            alternatives the run does not rule out.
     """
 
     seq: int
@@ -230,26 +266,26 @@ class NextAction:
         outcome: The outcome of the running action this edge is for.
         target: The vertex id the edge reaches: an action or a terminal.
         label: The target's name, as the tree writes it.
-        guard: What must hold, as the tree writes it.
+        guard: What must hold, as a formula in the tree's words:
+            ``BatteryLow or not GpsOK``; ``""`` when nothing must.
         operator_label: The target's operator label, if the ontology has one.
-        operator_guard: The guard in the operator's words; a term the
+        operator_guard: The same formula in the operator's words; a term the
             ontology does not label keeps the tree's wording.
     """
 
     outcome: Outcome
     target: str
     label: str
-    guard: tuple[str, ...] = ()
+    guard: str = ""
     operator_label: str | None = None
-    operator_guard: tuple[str, ...] = ()
+    operator_guard: str = ""
 
     def text(self, labels: Labels | str = Labels.NODE) -> str:
-        """Return the hint as a sentence: ``on failure -> ReturnHome if battery_ok``."""
+        """Return the hint: ``on failure -> FlyHome if battery low or not GPS OK``."""
         operator = Labels(labels) is Labels.OPERATOR
         name = (operator and self.operator_label) or self.label
         guard = self.operator_guard if operator else self.guard
-        condition = f" if {' and '.join(guard)}" if guard else ""
-        return f"on {self.outcome.value} -> {name}{condition}"
+        return f"on {self.outcome.value} -> {name}{f' if {guard}' if guard else ''}"
 
     def to_dict(self) -> dict[str, Any]:
         """Return the hint as JSON data."""
@@ -257,9 +293,9 @@ class NextAction:
             "outcome": self.outcome.value,
             "to": self.target,
             "label": self.label,
-            "guard": list(self.guard),
+            "guard": self.guard,
             "operator_label": self.operator_label,
-            "operator_guard": list(self.operator_guard),
+            "operator_guard": self.operator_guard,
         }
 
 
@@ -268,7 +304,10 @@ def next_actions(graph: ActionGraph, vertex_id: str) -> tuple[NextAction, ...]:
 
     The hints come from the graph, so they are as exact as the graph is: where
     the walk approximated a node, an edge can be missing
-    (:meth:`Tracker.approximate` tells).
+    (:meth:`Tracker.approximate` tells). On a graph with simplified guards
+    there is one hint per outcome and target, with the guard as one formula;
+    on the walk's graph (``simplify=False``) there is one per way through the
+    tree.
 
     Args:
         graph: The action graph.
@@ -291,9 +330,9 @@ def next_actions(graph: ActionGraph, vertex_id: str) -> tuple[NextAction, ...]:
                 edge.outcome,
                 edge.target,
                 names[edge.target],
-                tuple(str(literal) for literal in edge.guard),
+                guard_label(edge.guard),
                 operator_names[edge.target] if labelled else None,
-                tuple(literal.operator_label or str(literal) for literal in edge.guard),
+                guard_label(edge.guard, Labels.OPERATOR),
             )
         )
     return tuple(hints)
@@ -328,6 +367,7 @@ _LOOPING = frozenset(
 _INTERRUPTIONS = (Reason.HALTED, Reason.CONCURRENT, Reason.STILL_RUNNING)
 _TERMINALS = {Status.SUCCESS: SUCCESS, Status.FAILURE: FAILURE, Status.SKIPPED: SKIPPED}
 _ACTIVE = (Status.RUNNING, Status.SUCCESS, Status.FAILURE)
+_RESULTS = (Status.SUCCESS, Status.FAILURE)
 
 
 @dataclass(frozen=True)
@@ -339,10 +379,15 @@ class _Tracked:
     check: str | None = None
     """The key of the guard condition the node's own result decides, if any."""
     root: bool = False
+    write: bool = False
+    """The node writes to the blackboard when it runs: the walk starts a new
+    epoch after it."""
+    certain: bool = True
+    """For a write: a result of the node means that it ran, and wrote."""
 
     @property
     def matters(self) -> bool:
-        return self.vertex is not None or self.check is not None or self.root
+        return self.vertex is not None or self.check is not None or self.root or self.write
 
 
 @dataclass
@@ -373,13 +418,18 @@ class Tracker:
     """Follow a running tree as actions.
 
     Args:
-        graph: The action graph of the tree that runs.
+        graph: The action graph of the tree that runs, with simplified guards
+            (what :func:`beehave.analyze` gives) or as the walk found it
+            (``simplify=False``). The events, the deviations and their classes
+            are the same on both; the graph hash is not, so both ends of a
+            link must use the same one.
         tree: The flattened tree the graph was built from
             (:attr:`beehave.Analysis.tree`). With it, the tracker knows every
             node: it reports ids that are not in the tree, finds the root in
             every scheme, resolves names of nodes that are not actions, and
-            reads the results of conditions. Without it, only the actions and
-            (for integer ids and stable paths) the root are known.
+            reads the results of conditions to check guards. Without it, only
+            the actions and (for integer ids and stable paths) the root are
+            known, and no guard is checked.
         scheme: How transitions name their node, unless they say otherwise.
         different_tree: The run is known to come from another tree than the
             graph (its hash differs): every deviation is classified
@@ -423,7 +473,11 @@ class Tracker:
         self._running: list[str] = []
         self._cursor = _Cursor()
         self._last: tuple[str, Outcome] | None = None
-        self._observed: dict[str, bool] = {}
+        self._observed: dict[tuple[str, int], bool] = {}
+        """What the run showed since the cursor moved, by condition key and epoch."""
+        self._writes: int | None = 0
+        """How many blackboard writes were seen since the cursor moved: the
+        epoch of the next check. ``None`` when the run does not tell."""
         self._terminal: str | None = None
         self._ended = False
         self._deviations: list[Deviation] = []
@@ -539,6 +593,10 @@ class Tracker:
             return []
         previous = self._node_status.get(found.path, Status.IDLE)
         if new is previous:
+            if found.write and new in _RESULTS:
+                # The same result twice: one run of the node, or two with the
+                # reset between them missing. The count is not known any more.
+                self._writes = None
             return []
         events: list[StatusEvent] = []
         if self._ended and new in _ACTIVE:
@@ -547,11 +605,30 @@ class Tracker:
         self._node_status[found.path] = new
         if found.vertex is not None:
             self._action(found.vertex, previous, new, t, events)
-        elif found.check is not None and new in (Status.SUCCESS, Status.FAILURE):
-            self._observed[found.path] = new is Status.SUCCESS
+        elif new in _RESULTS:
+            self._result(found, succeeded=new is Status.SUCCESS)
         if found.root and new in _TERMINALS:
             self._end(new, t, events)
         return events
+
+    def _result(self, node: _Tracked, *, succeeded: bool) -> None:
+        """Take the result of a node that is not an action: a write, a check, or both.
+
+        A write comes before the node's own check, as in the walk: the result
+        of a bookkeeping action is a check made after what it wrote.
+        """
+        if node.write and self._writes is not None:
+            self._writes = self._writes + 1 if node.certain else None
+        if node.check is not None and self._writes is not None:
+            # Checks of one epoch agree, says the graph. If the run reads one
+            # twice with two results, the first stands: it is the one the
+            # graph's guards were built from.
+            self._observed.setdefault((node.check, self._writes), succeeded)
+
+    def _forget(self) -> None:
+        """The cursor moved: what was seen before decides nothing after it."""
+        self._observed.clear()
+        self._writes = 0
 
     def _resolve(self, node: int | str, scheme: Scheme) -> _Tracked | None:
         candidates = self._index.by_key[scheme].get(node, [])
@@ -565,6 +642,8 @@ class Tracker:
         if len(candidates) > 1:
             if any(candidate.matters for candidate in candidates):
                 self.ambiguous[str(node)] = tuple(candidate.path for candidate in candidates)
+                if any(candidate.write for candidate in candidates):
+                    self._writes = None  # one of them may have written
             else:
                 self.ignored += 1
             return None
@@ -589,12 +668,12 @@ class Tracker:
             outcome = Outcome.SUCCESS if new is Status.SUCCESS else Outcome.FAILURE
             self._cursor = _Cursor(vertex, outcome)
             self._last = (vertex, outcome)
-            self._observed.clear()
+            self._forget()
             self._emit(events, t, vertex, new, step)
         elif previous is Status.RUNNING:  # halted: it stops without a result
             self._running.remove(vertex)
             self._cursor = _Cursor(vertex, halted=True)
-            self._observed.clear()
+            self._forget()
             self._emit(events, t, vertex, Status.IDLE)
         # Otherwise the node was reset after it finished, or skipped: the
         # action keeps the status it had.
@@ -617,7 +696,7 @@ class Tracker:
         self._running.clear()
         self._cursor = _Cursor()
         self._last = None
-        self._observed.clear()
+        self._forget()
         self._node_status.clear()
 
     def _emit(
@@ -693,33 +772,48 @@ class Tracker:
         if not edges:
             message = f"{step} is not an edge of the graph"
             return self._deviation(Reason.NO_EDGE, cursor.vertex, outcome, target, message), ()
-        false_terms: list[str] = []
-        for edge in edges:
-            contradicted = self._contradicted(edge)
-            if not contradicted:
-                return None, tuple(
-                    Check(str(literal), self._seen(literal) is not None, literal.operator_label)
-                    for literal in edge.guard
-                )
-            false_terms += [term for term in contradicted if term not in false_terms]
-        message = f"{step}: the run shows that {' and '.join(false_terms)} did not hold"
+        # The step is one edge with a formula for a guard, or (on the walk's
+        # graph) several edges with one alternative each. Either way it can
+        # have been taken when one alternative has no term the run showed to
+        # be false. A term the run did not show rules nothing out.
+        alternatives = [alt for edge in edges for alt in edge.guard.alternatives or ((),)]
+        epochs: dict[str, set[int]] = {}
+        for literal in (literal for alternative in alternatives for literal in alternative):
+            epochs.setdefault(literal.condition.key, set()).add(literal.condition.epoch)
+
+        def check(literal: Literal) -> Check:
+            return Check(
+                str(literal),
+                self._seen(literal) is not None,
+                literal.operator_label,
+                literal.condition.epoch,
+                repeated=len(epochs[literal.condition.key]) > 1,
+            )
+
+        possible = False
+        open_terms: dict[Literal, None] = {}
+        false_terms: dict[Literal, None] = {}
+        for alternative in alternatives:
+            contradicted = [literal for literal in alternative if self._seen(literal) is False]
+            possible = possible or not contradicted
+            (false_terms if contradicted else open_terms).update(
+                dict.fromkeys(contradicted or alternative)
+            )
+        if possible:
+            return None, tuple(check(literal) for literal in open_terms)
+        terms = " and ".join(check(literal).text() for literal in false_terms)
+        message = f"{step}: the run shows that {terms} did not hold"
         return self._deviation(Reason.GUARD, cursor.vertex, outcome, target, message), ()
 
     def _seen(self, literal: Literal) -> bool | None:
-        """What the run showed for a guard term's condition, if it showed it."""
-        node = literal.condition.node
-        tracked = self._index.by_key[Scheme.PATH].get(node.path, []) if node else []
-        if len(tracked) != 1 or tracked[0].check != literal.condition.key:
-            return None
-        return self._observed.get(tracked[0].path)
+        """Whether the run showed a guard term to hold, or ``None`` if it did not show.
 
-    def _contradicted(self, edge: Edge) -> list[str]:
-        """The guard terms of ``edge`` that the run showed not to hold."""
-        return [
-            str(literal)
-            for literal in edge.guard
-            if (seen := self._seen(literal)) is not None and seen != literal.positive
-        ]
+        A term is a condition at an epoch. Only the result of that condition
+        after that many writes decides it.
+        """
+        condition = literal.condition
+        seen = self._observed.get((condition.key, condition.epoch))
+        return None if seen is None else seen == literal.positive
 
     def _deviation(
         self, reason: Reason, source: str, outcome: str | None, target: str, message: str
@@ -734,6 +828,10 @@ class Tracker:
 
     def _name(self, vertex: str) -> str:
         return self._names[vertex] if vertex in self._names else vertex.upper()
+
+
+def _after(epoch: int) -> str:
+    return f" (after {epoch} write{'s' if epoch > 1 else ''})" if epoch else ""
 
 
 def _index(graph: ActionGraph, tree: FlatTree | None) -> _Index:
@@ -762,7 +860,14 @@ def _index(graph: ActionGraph, tree: FlatTree | None) -> _Index:
     index.complete = True
     for ref, node in _placed(tree):
         root = ref.uid == 1
-        tracked = _Tracked(ref.path, vertices.get(ref.path), _own_check(node, ref), root=root)
+        tracked = _Tracked(
+            ref.path,
+            vertices.get(ref.path),
+            _own_check(node, ref),
+            root=root,
+            write=writes_blackboard(node),
+            certain=not node.scripts,
+        )
         name = node.name or (node.ref if node.kind is NodeKind.SUBTREE else None) or node.type
         _add(index, tracked, ref, name)
     return index

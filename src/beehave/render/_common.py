@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from beehave.graph import VertexKind
 
 if TYPE_CHECKING:
-    from beehave.graph import ActionGraph, Edge, Vertex
+    from beehave.graph import ActionGraph, Edge, Guard, Vertex
 
 
 class Labels(str, Enum):
@@ -36,15 +36,23 @@ def edge_label(edge: Edge, labels: Labels | str = Labels.NODE) -> str:
     term the ontology labels is written in the operator's words, in the same
     formula: ``failure and (battery low or not GPS OK)``.
     """
-    if Labels(labels) is Labels.OPERATOR:
-        guard = edge.guard.format(lambda literal: literal.operator_label or str(literal))
-    else:
-        guard = str(edge.guard)
+    guard = guard_label(edge.guard, labels)
     if not edge.outcome:
         return guard
     if len(edge.guard.alternatives) > 1:
         guard = f"({guard})"
     return f"{edge.outcome.value} and {guard}" if guard else edge.outcome.value
+
+
+def guard_label(guard: Guard, labels: Labels | str = Labels.NODE) -> str:
+    """Return a guard's formula, e.g. ``BatteryLow or not GpsOK``; ``""`` for no guard.
+
+    With ``labels="operator"`` every term the ontology labels is written in the
+    operator's words; the others keep the tree's.
+    """
+    if Labels(labels) is Labels.OPERATOR:
+        return guard.format(lambda literal: literal.operator_label or str(literal))
+    return str(guard)
 
 
 def display_names(graph: ActionGraph, labels: Labels | str = Labels.NODE) -> dict[str, str]:

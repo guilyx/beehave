@@ -20,7 +20,7 @@ from beehave.ids import node_refs
 from beehave.live import Scheme, Status, Trace, Transition
 from beehave.model import Node, NodeKind, Semantics
 from tests.conftest import EXAMPLES, FIXTURES
-from tests.property.test_walk_matches_execution import Run, Run4, RunBookkeeping
+from tests.property.test_walk_matches_execution import Run, Run4, RunBookkeeping, RunWrites
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -96,6 +96,16 @@ class TracedRun(Run):
 @dataclass
 class TracedBookkeeping(TracedRun, RunBookkeeping):
     """The same, for trees with bookkeeping actions."""
+
+
+@dataclass
+class TracedWrites(TracedRun, RunWrites):
+    """The same, where a blackboard write gives every condition a new value."""
+
+    def result(self, node: Node) -> bool:
+        if _is_action(node):
+            self.epoch = 0  # what was written before an action decides nothing after it
+        return super().result(node)
 
 
 @dataclass
