@@ -438,6 +438,23 @@ ENDED_UNSEEN: HardSpec = (
         ("KeepRunningUntilFailure", (_INNER,)),
     ),
 )
+# A result fails a region at once, the region halts an action that also has
+# a halted edge of its own, and a loop starts the region again: the tracker
+# followed the action's halted edge, and the region was not entered anew.
+HALTED_WITH_ITS_REGION: HardSpec = (
+    "KeepTrying",
+    (
+        (
+            'Parallel success_threshold="-1" failure_threshold="1"',
+            (
+                ("ReactiveSequence", (("C0", ()), ("C0", ()))),
+                ("ReactiveFallback", (("Sequence", (("C0", ()), ("Act", ()))), ("Act", ()))),
+                ("Act", ()),
+            ),
+        ),
+    ),
+)
+_C0_HOLDS = ({"C0": True, "C1": False, "C2": False},)
 _C0_THEN_NOT = (
     {"C0": True, "C1": False, "C2": False},
     {"C0": False, "C1": False, "C2": False},
@@ -453,6 +470,15 @@ _FAIL_AT_ONCE = (((1, False),), ((1, False),))
 @given(run=hard_runs())
 @example(run=(ENDED_UNSEEN, SAME_TICK, World(_C0_THEN_NOT, _FAIL_AT_ONCE, SAME_TICK), False, True))
 @example(run=(ENDED_UNSEEN, SAME_TICK, World(_C0_THEN_NOT, _FAIL_AT_ONCE, SAME_TICK), True, False))
+@example(
+    run=(
+        HALTED_WITH_ITS_REGION,
+        SAME_TICK,
+        World(_C0_HOLDS, (((1, False),),) * 3, SAME_TICK),
+        False,
+        False,
+    )
+)
 def test_the_tracker_follows_loops_halts_and_parallel_regions(run: HardRun) -> None:
     spec, loops, world, resets, with_tree = run
     flat = hard_flat_tree(spec)

@@ -248,7 +248,11 @@ flag.
   start of a branch, or from the end of a branch out of the region, which is
   only possible when no action still runs inside. The tracker does not count
   thresholds (a branch can end without running an action, unseen); it
-  requires the region to end the way the branch that ended last did.
+  requires the region to end the way the branch that ended last did. The
+  one threshold it does read is 1: a result that can only end its branch one
+  way, in a region that one such branch ends, has ended the region, so an
+  action that goes idle after it was halted by the region and its own halted
+  edges are not followed.
 - Guards: the last answer of a check counts, except inside a region, where
   a step that ended unseen (a branch that ends on a check) is only worked out
   when the next action starts: there a term is ruled out only when no answer

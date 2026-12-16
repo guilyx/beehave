@@ -289,6 +289,13 @@ that ends without running an action. It accepts a region that ends when one
 of its branches ends the way the region does (a branch that succeeds for a
 region that succeeds), and never while an action still runs inside it.
 
+One case needs no counting. When a result of an action can only end its
+branch one way, and one branch ending that way is enough for the region (it
+fails on one failure, or succeeds on one success), the region has ended for
+certain. An action of that region that goes idle after that was halted by
+the region. What starts next follows the region's own transition, not a
+halted edge that this action may also have.
+
 ### A step that is not an edge
 
 ```console

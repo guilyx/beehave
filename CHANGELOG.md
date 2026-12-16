@@ -115,6 +115,14 @@ listed here under **Changed** or **Removed**.
   (`ReactiveFallback(Sequence(C, Parallel(A, Parallel(B, D))), E)`). Such a
   tree was drawn as exact, with halted edges a run does not follow. Found
   by running the tracker property test with 20,000 examples.
+- Live status: an action halted by its region is no longer taken to follow
+  a halted edge of its own. When a branch fails a region that one failure
+  fails, the region halts what still runs; if a loop then starts the region
+  again with an action that the halted one also has a halted edge to, the
+  tracker took that edge, did not see the region start anew, and flagged the
+  next branch ("Scan started while Go was still running"). A result that
+  ends its region for certain is now remembered until the region is left.
+  Found by running the tracker property test with 20,000 examples.
 - Version 2 documents were written by Beehave 0.5 to 0.10, not "0.5 to 0.9"
   as the 0.11.0 notes, the guides and `beehave.schema` said: 0.10.0 also
   writes `"version": 2`.

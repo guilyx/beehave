@@ -556,11 +556,14 @@ class Tracker:
         with that other action: they are expected to go idle."""
         self._active: dict[str, set[int]] = {}
         """The parallel regions the run is in, with the branches that started."""
+        self._thresholds = {region.id: region for region in graph.regions}
+        self._over: set[str] = set()
+        """The regions a result has ended for certain, and the run has not left yet."""
         self._last: tuple[str, Outcome] | None = None
         self._observed: dict[tuple[str, int], bool] = {}
-        # Every answer a check gave while the run was in a region (see _seen).
-        self._answered: dict[str, set[bool]] = {}
         """What the run showed last since an action ended, by condition key and epoch."""
+        self._answered: dict[str, set[bool]] = {}
+        """Every answer a check gave while the run was in a region, by condition key."""
         self._writes: int | None = 0
         """How many blackboard writes were seen since an action ended: the
         epoch of the next check. ``None`` when the run does not tell."""
@@ -805,18 +808,40 @@ class Tracker:
                 step = self._step(vertex)
             outcome = Outcome.SUCCESS if new is Status.SUCCESS else Outcome.FAILURE
             self._add_end(vertex, outcome)
+            self._over.update(self._ended_by(vertex, outcome))
             self._last = (vertex, outcome)
             self._forget()
             self._emit(events, t, vertex, new, step)
         elif previous is Status.RUNNING:  # halted: it stops without a result
             self._running.remove(vertex)
-            if self._doomed.pop(vertex, None) is None:
+            halted_with = self._over.intersection(self._around(vertex))
+            if self._doomed.pop(vertex, None) is None and not halted_with:
                 # What starts next follows a halted edge. The checks that
-                # halted it were made just before: they are kept.
+                # halted it were made just before: they are kept. Not so when
+                # its region has ended: the region halted it, and what starts
+                # next follows the region, not a halted edge of this action.
                 self._add_end(vertex, Outcome.HALTED)
             self._emit(events, t, vertex, Status.IDLE)
         # Otherwise the node was reset after it finished, or skipped: the
         # action keeps the status it had.
+
+    def _ended_by(self, vertex: str, outcome: Outcome) -> list[str]:
+        """The region a result of an action ends for certain, if it does.
+
+        The tracker does not count thresholds, with one exception that needs
+        no counting: every edge of the action for this outcome ends a branch
+        the same way, and one such branch is enough for the region.
+        """
+        ends = {hop.target for hop in self._out.get(vertex, ()) if hop.outcome is outcome}
+        if len(ends) != 1:
+            return []
+        (end,) = ends
+        region = self._thresholds.get(self._region_of.get(end) or "")
+        kind = self._kinds[end]
+        if region is None or region.waits_for_all or kind not in _BRANCH_ENDS:
+            return []
+        needed = region.success if kind is VertexKind.BRANCH_SUCCESS else region.failure
+        return [region.id] if needed == 1 else []
 
     def _add_end(self, vertex: str, outcome: Outcome) -> None:
         self._drop_end(vertex)
@@ -846,6 +871,7 @@ class Tracker:
         self._cursor = _End()
         self._doomed.clear()
         self._active.clear()
+        self._over.clear()
         self._last = None
         self._forget()
         self._node_status.clear()
@@ -1053,6 +1079,9 @@ class Tracker:
         for active in list(self._active):
             if active == region or region in self._around(active):
                 del self._active[active]
+        self._over = {
+            over for over in self._over if over != region and region not in self._around(over)
+        }
         self._ends = [end for end in self._ends if region not in self._around(end.vertex)]
 
     # ---------------------------------------------------------------- guards ---
