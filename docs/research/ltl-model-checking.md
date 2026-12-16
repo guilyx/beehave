@@ -19,7 +19,7 @@ which is not part of the `beehave` package.
   Python gives the same verdicts as NuSMV on every case tried, with shorter
   witness paths, in a fraction of a millisecond, and with no dependency. Build
   that as SV2. No model checker is needed for it, as the roadmap assumed.
-- **Exporting the action graph to SMV works and is cheap**, about 150 lines.
+- **Exporting the action graph to SMV works and is cheap**, under 200 lines.
   NuSMV 2.6.0 (LGPL) checked all the rules and its counterexamples map back
   to actions, stable paths and file:line. It is worth keeping in two roles: as
   a test oracle for the Python check, and as a way to check free-form LTL
@@ -63,8 +63,8 @@ Phase 4b (model checking, optional)?
    an SMV export checked by NuSMV, and a check in plain Python.
 3. Run both on the three trees in `examples/`, in BT.CPP v3 and v4, with three
    to six rules each, including rules that must fail.
-4. Compare the two back ends on 1,500 random graphs with cycles, guards and
-   gaps in the guards.
+4. Compare the two back ends on 1,500 random graphs with cycles, guards with
+   alternatives, conditions read again after a write, and gaps in the guards.
 5. Measure state counts and run time, on the examples, on the largest trees of
    the test corpus and on synthetic graphs up to 2,000 actions.
 6. Write the drone example by hand in BehaVerify's input language and check
@@ -89,9 +89,48 @@ Both back ends use the same one.
 | --- | --- | --- |
 | `state` | The vertex the tree is in: `start`, an action, `success`, `failure` (and `skipped` in v4). | Which control nodes are active. The walk already removed them. |
 | `outcome` | How the current action ends. Free: the checker tries success and failure. | Why an action fails. `RUNNING` is not modelled: one step is "an action ends and the next one starts". |
-| One boolean per guard condition | The value of that condition when the action ends. Free at every step. | All data. The checker knows nothing about batteries or blackboards, so `IsBatteryCritical` and `IsBatteryOK` can both be true, and two script checks such as `mode == 1` and `mode == 2` are unrelated booleans. |
-| Transitions | One per edge: source, outcome, guard, target. The ends of the tree repeat forever. | Time. There are no ticks, delays or timeouts. |
+| One boolean per check a guard makes | The value of that check when the action ends. Free at every step. A check is a condition key at an epoch ([Guards](../guide/guards.md#what-counts-as-one-check)): a condition read again after a blackboard write is a second boolean. | All data. The checker knows nothing about batteries or blackboards, so `IsBatteryCritical` and `IsBatteryOK` can both be true, and two script checks such as `mode == 1` and `mode == 2` are unrelated booleans. |
+| Transitions | One per edge: source, outcome, guard, target. A guard is a disjunction of conjunctions and is written as one. The ends of the tree repeat forever. | Time. There are no ticks, delays or timeouts. |
 | `no_edge` | A sink entered when no edge can be taken. | Nothing: it turns a gap in the guards into something the checker reports. |
+
+### Guards, and which graph is checked
+
+Since [ADR 0016](../design/adr/0016-simplified-guards.md) a guard is a
+formula: a list of alternatives, each a list of checks that must all hold.
+`beehave.analyze()` merges the edges between two vertices and simplifies
+their guards by default; `simplify=False` gives the raw graph, one edge per
+way through the tree. The prototype reads both, and encodes a guard the same
+way in both back ends:
+
+- **A guard holds when one alternative holds.** In SMV an edge is
+  `state = a1 & outcome = succeeded & ((c6 & c7) | (!c6 & !c8 & c2))`. In
+  Python an edge can be taken when one of its alternatives does not ask for a
+  check and its opposite.
+- **An atom is a condition key at an epoch**, never a key alone. The same
+  condition read before and after a blackboard write is two booleans, so
+  `C and not C` across a write can be taken, and `C and not C` with no write
+  in between cannot. A free-form rule names the read it means:
+  `cond(IsDoorOpen@0)` before the write, `cond(IsDoorOpen@1)` after it;
+  `cond(IsDoorOpen)` is refused when there are two.
+
+**The prototype checks the simplified graph**, the default, for three
+reasons:
+
+1. It is the graph Beehave prints. A witness that says
+   `--[failure and (A or B)]-->` uses the same edge and the same label as
+   `beehave graph`.
+2. It gives the same answers. Merging keeps, for each target, exactly the
+   values of the checks under which it is reached, so the reachable states,
+   the gaps and every verdict are the same on both graphs. This was checked,
+   not assumed: see [Results](#simplified-and-raw-graphs).
+3. The SMV model is smaller, because checks that decide nothing are gone.
+
+What is lost is which way through the tree an edge stands for: a witness on
+the simplified graph shows the merged guard. `--raw-guards` on the
+prototype's command line checks the raw graph instead, as it does for
+`beehave graph`.
+
+### Rules
 
 A rule file is YAML. The pattern names are Dwyer's
 [specification patterns](https://people.cs.ksu.edu/~dwyer/SPAT/absence.html),
@@ -133,13 +172,13 @@ that matched by type gave a witness through the wrong action.
 | | (a) Action graph to SMV, NuSMV | (b) Tree to BehaVerify, then SMV | (c) Plain Python on the action graph |
 | --- | --- | --- | --- |
 | **What is modelled** | The action graph. | The tree, tick by tick: every node's status, `RUNNING`, memory, and variables you declare. | The action graph. |
-| **What must be abstracted** | Conditions become free booleans. No data, no ticks, no timing. Approximated nodes stay approximated. | Each action and condition needs a hand-made model: which values it returns and which variables it reads and writes. Variables must be finite to use NuSMV. | Same as (a). |
+| **What must be abstracted** | Checks become free booleans. No data, no ticks, no timing. Approximated nodes stay approximated. | Each action and condition needs a hand-made model: which values it returns and which variables it reads and writes. Variables must be finite to use NuSMV. | Same as (a). |
 | **Rules** | Any LTL (and CTL, invariants) over actions, outcomes and conditions. | LTL, CTL and invariants over node status and variables. | The three patterns. More patterns are more code. |
 | **Counterexample** | A list of states: action, outcome, condition values. Maps to action, stable path and file:line through the vertex id. Not always the shortest. | A list of ticks with every variable of every node, about 170 lines for a four-state trace of the drone. Nodes appear by name, so mapping back needs unique generated names. | The shortest path, as actions with the edge taken. |
 | **Sees preemption, loops, timing** | Only what the graph draws. | Preemption and memory: yes (shown below). Loop counts and timing: only if modelled as variables. | Only what the graph draws. |
 | **Licence** | NuSMV: LGPL 2.1 (checked). nuXmv: non-commercial or academic only (checked on its site, not run). | BehaVerify: MIT (checked). It targets nuXmv, but the two models it generated here ran under NuSMV. | None. |
 | **Install burden** | One 7.5 MB binary on `PATH`. We found no PyPI package that installs it: `pynusmv` offers a source archive only. | BehaVerify plus textX, Jinja2, py_trees, graphviz, and for a full install onnx, onnxruntime, pandas, matplotlib and pillow, plus a model checker. | None. |
-| **Run time, examples** | 5 to 10 ms per rule, mostly process start. | 0.2 s to generate, 41 ms to check three rules. | 0.1 to 0.2 ms per rule. |
+| **Run time, examples** | 7 to 10 ms per rule, mostly process start. | 0.2 s to generate, 41 ms to check three rules. | 0.2 to 0.4 ms per rule. |
 | **States, drone example** | 104 | about 10 million (2^23.3) | 26 |
 | **Effort to productise** | S | M to L | S to M, as SV2 |
 | **Verdict of this spike** | Keep, as an oracle and for free-form LTL. | Optional, on demand, after Phase 2. | Build it: this is Phase 4a. |
@@ -159,7 +198,7 @@ None of these was run.
 ## Prototype
 
 In [`experiments/ltl`](https://github.com/guilyx/beehave/tree/main/experiments/ltl),
-about 1,000 lines with a 550-line test file:
+about 1,050 lines with a 750-line test file:
 
 | File | What it does |
 | --- | --- |
@@ -177,7 +216,8 @@ $ python -m experiments.ltl examples/aerial/drone_mission.xml \
 ```
 
 `--backend explicit` needs nothing installed. The default runs NuSMV too when
-it is found. The tests that need NuSMV are skipped without it.
+it is found. The tests that need NuSMV are skipped without it. `--raw-guards`
+checks the graph before guards are simplified.
 
 It lives outside `src/`, so it is not in the wheel, not exported from
 `beehave` and not in the CLI. The coverage floor measures `beehave` only and
@@ -219,6 +259,22 @@ INVARSPEC NAME guards_total := state != no_edge;
 LTLSPEC NAME r2_no_rearm_after_emergency_landing := G ((state = a1) -> G !(state = a2));
 ```
 
+No guard of the three examples needs an alternative. A public tree of the
+test corpus, a mission orchestrator with 9 actions, has some, and reads the
+same script conditions again after blackboard writes:
+
+```text
+--   c2 = contingency_inactive == true  (after 1 blackboard write(s))
+--   c4 = contingency_inactive == true  (after 2 blackboard write(s))
+--   c7 = contingency_inactive == true
+...
+      (state = start & ((c1 & c2) | (!c1 & !c3 & c4)) & next(state) = success)
+    | (state = start & ((c1 & !c2) | (!c1 & !c3 & !c4)) & next(state) = failure)
+    | (state = start & !c1 & c3 & c5 & next(state) = a2)
+    | ...
+    | (state = a6 & outcome = failed & (c10 | !c7) & next(state) = failure)
+```
+
 ## Results
 
 ### Verdicts on the examples
@@ -246,7 +302,7 @@ The start of the output for the drone example:
 
 ```console
 $ python -m experiments.ltl examples/aerial/drone_mission.xml --rules experiments/ltl/rules/aerial.yaml --backend both
-DroneMission (btcpp-v3): 10 actions, 23 edges, 2 conditions
+DroneMission (btcpp-v3): 10 actions, 23 edges, 2 conditions (simplified guards)
 explicit model: 26 reachable states
 guards: an edge can always be taken
 NuSMV model: 104 reachable states out of 112; guards_total is true
@@ -255,14 +311,14 @@ approximations: 3; each verdict is about the graph as drawn, not the tree
   - examples/aerial/drone_mission.xml:12: warning: ReactiveSequence "failsafe": walked like a Sequence; its conditions are re-checked every tick, but preemption edges are not shown yet [approximated]
   - examples/aerial/drone_mission.xml:22: warning: RetryUntilSuccessful: the retry loop is folded into a note; the loop edge is not shown yet [approximated]
 HOLDS          arm-before-takeoff: TakeOff never happens before Arm ends in success
-  [explicit] holds (0.0 ms)
-  [nusmv] holds (6.6 ms)
+  [explicit] holds (0.2 ms)
+  [nusmv] holds (8.1 ms)
 VIOLATED       no-rearm-after-emergency-landing: after LandNow, never Arm
-  [explicit] violated (0.1 ms)
+  [explicit] violated (0.2 ms)
       START
         --[IsBatteryCritical]--> LandNow  (examples/aerial/drone_mission.xml:14, path mission_with_failsafe/failsafe/LandNow)
         --[failure]--> Arm  (examples/aerial/drone_mission.xml:17, path mission_with_failsafe/mission/Arm)
-  [nusmv] violated (8.4 ms)
+  [nusmv] violated (7.1 ms)
       START
         --[IsBatteryCritical]--> LandNow  (examples/aerial/drone_mission.xml:14, path mission_with_failsafe/failsafe/LandNow)
         --[failure]--> Arm  (examples/aerial/drone_mission.xml:17, path mission_with_failsafe/mission/Arm)
@@ -285,20 +341,52 @@ Three things to note:
   already broken at `Arm`. The Python search stops at the violation and
   returns a shortest path.
 - **State counts.** The Python model has one state per vertex and outcome.
-  NuSMV also counts the condition values: 104 = 26 × 2² states for the drone,
-  112 = 28 × 4 for the mobile base, 128 = 32 × 4 for the arm.
+  NuSMV also counts the values of the checks: 104 = 26 × 2² states for the
+  drone, 112 = 28 × 4 for the mobile base, 128 = 32 × 4 for the arm.
+
+### Simplified and raw graphs
+
+The three examples are the same graph in both modes: no two of their edges
+join the same vertices with the same outcome, so nothing is merged (23, 25
+and 29 edges, 2 checks each, guards of one alternative). Every verdict above
+was checked on both.
+
+The mission orchestrator of the test corpus is where the modes differ:
+
+| | Raw | Simplified |
+| --- | ---: | ---: |
+| Edges | 101 | 34 |
+| Checks (booleans in the SMV model) | 15 | 10 |
+| Alternatives in the largest guard | 1 | 2 |
+| Epochs of the checks | 0 to 2 | 0 to 2 |
+| Reachable states, Python model | 10 | 10 |
+| Reachable states, NuSMV | 327,680 = 10 × 2¹⁵ | 10,240 = 10 × 2¹⁰ |
+| `guards_total` | true | true |
+| Python, model and three rules | 13 ms | 0.6 ms |
+| NuSMV, per rule | 22 to 27 ms | 9 to 10 ms |
+
+Three rules written for it (one per pattern; two hold, one is violated) got
+the same verdict from both back ends in both modes. The Python model is
+equal in both modes, state for state. In addition, on 200 random graphs per
+test run, simplifying the guards with `beehave.simplify_guards` changes
+neither the Python model nor a verdict; this needs no model checker.
 
 ### Do the two back ends agree?
 
 Yes, on everything tried:
 
 - the 13 rules above, on the v3 and v4 files;
+- three rules on the mission orchestrator, on its raw and its simplified
+  graph;
 - 1,500 random pairs of a graph and a rule, generated with Hypothesis: one to
-  four actions, cycles, guards over two conditions, guards that cannot hold,
-  missing edges, and events with and without an outcome. The verdicts were
-  equal on all of them, and NuSMV's `guards_total` invariant matched the gaps
-  the Python code found. The test suite runs 150 such pairs when NuSMV is
-  installed.
+  four actions, cycles, guards of up to two alternatives over two conditions,
+  one of them also read after a write (a third atom), guards that cannot
+  hold, missing edges, and events with and without an outcome. 1,200 of the
+  graphs had a guard with two alternatives and 1,254 a check after a write.
+  The verdicts were equal on all of them (482 violated), before and after
+  simplifying the guards, and NuSMV's `guards_total` invariant matched the
+  gaps the Python code found. The test suite runs 150 such pairs when NuSMV
+  is installed.
 
 ### Run time and size
 
@@ -308,14 +396,18 @@ options, one process per rule.
 
 | Graph | Actions | Edges | Conditions | Python, model and three rules | NuSMV, per rule |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| The three examples | 10 to 13 | 23 to 29 | 2 | under 1 ms | 5 to 10 ms |
-| Largest tree of the test corpus (a navigation tree with recovery) | 17 | 35 | 0 | 0.5 ms | 7 to 10 ms |
+| The three examples | 10 to 13 | 23 to 29 | 2 | under 1 ms | 7 to 10 ms |
+| Largest tree of the test corpus (a navigation tree with recovery) | 17 | 35 | 0 | 0.4 ms | 9 to 10 ms |
 | Synthetic | 50 | 151 | 5 | 2.4 ms | 21 to 32 ms |
 | Synthetic | 200 | 601 | 10 | 12 ms | 0.08 to 0.26 s |
 | Synthetic | 500 | 1,501 | 10 | 47 ms | 0.28 to 1.9 s |
 | Synthetic | 1,000 | 3,001 | 20 | 0.21 s | 0.86 to 7.8 s |
 | Synthetic | 1,000 | 3,001 | 60 | 0.20 s | 1.0 to 11 s |
 | Synthetic | 2,000 | 6,001 | 20 | 0.77 s | 3.3 s, 5.0 s, and one rule stopped after 60 s |
+
+The synthetic rows were measured before guards could have alternatives and
+were not measured again: every edge of those graphs has a guard of one
+alternative, which is encoded as before. The first two rows were run again.
 
 The synthetic graphs are chains with back edges and guarded branches. Real
 trees in the corpus are far smaller than the point where either back end
@@ -389,11 +481,14 @@ approximation matters for which rule. A violation found on such a graph is
 still worth reading: its witness follows edges the walk did derive, and the
 reader can check the path against the tree.
 
-**2. Conditions are free, so "violated" can be a false alarm.** Guards are
-raw: each condition is a boolean with no meaning. The checker may pick values
-no robot can see, such as `IsBatteryCritical` and `IsBatteryOK` at once, or
+**2. Conditions are free, so "violated" can be a false alarm.** Each check
+is a boolean with no meaning. The checker may pick values no robot can see,
+such as `IsBatteryCritical` and `IsBatteryOK` at once, or
 `is_emergency == true` and `is_emergency == false` together, since scripts are
-compared as text. This errs on the safe side. On an exact graph:
+compared as text. A condition read again after a blackboard write is free to
+differ from the first read, whatever was written. Simplifying the guards adds
+no such freedom and removes none: it relates two checks only when they are
+the same key at the same epoch. This errs on the safe side. On an exact graph:
 
 - "holds" is reliable: the rule holds whatever the conditions do;
 - "violated" must be read: the witness shows the condition values it needs,
@@ -452,7 +547,7 @@ confirms that an edge can always be taken; it held on the three examples.
 | | Decision | Why |
 | --- | --- | --- |
 | **Phase 4a, SV2** | **Go.** Build the rule patterns as a plain-Python check on the action graph. | Same verdicts as a model checker on everything tested; shortest witnesses; no dependency ([ADR 0005](../design/adr/0005-python-minimal-dependencies.md)); found four real findings in the three examples. |
-| **SV13, SMV export** | **Go, small, next to SV2.** Ship it as an output format, and use NuSMV in CI as a second opinion on the Python check. | It is about 150 lines and already works. It gives free-form LTL to those who want it. It must not be sold as "proof": it checks the same graph. |
+| **SV13, SMV export** | **Go, small, next to SV2.** Ship it as an output format, and use NuSMV in CI as a second opinion on the Python check. | It is under 200 lines and already works. It gives free-form LTL to those who want it. It must not be sold as "proof": it checks the same graph. |
 | **Phase 4b, SV9, BehaVerify export** | **Not now.** Keep it optional and on demand. Look again after Phase 2 and FD5. | It answers questions the graph cannot (preemption, data), and it runs under an LGPL checker. But it needs leaf models from the user, a generator that matches BT.CPP semantics, and trace mapping. With exact reactive edges in the graph (Phase 2), part of its advantage goes away. |
 | **SV14, SV15, Storm, UPPAAL** | **No change:** on demand. | Each needs a tree-level export or data the graph does not have. |
 | **D5** | **Confirmed as proposed.** Text models, verifiers as optional subprocesses. Default to NuSMV. | NuSMV's LGPL allows commercial use, and it was enough here. |
