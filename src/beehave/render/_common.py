@@ -6,7 +6,7 @@ from collections import Counter
 from enum import Enum
 from typing import TYPE_CHECKING
 
-from beehave.graph import VertexKind
+from beehave.graph import Outcome, VertexKind
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -52,10 +52,10 @@ def edge_label(edge: Edge, labels: Labels | str = Labels.NODE) -> str:
     term the ontology labels is written in the operator's words, in the same
     formula: ``failure and (battery low or not GPS OK)``.
     """
-    lead = edge.outcome.value if edge.outcome else ""
     if edge.branch is not None:
-        lead = f"branch {edge.branch + 1}"  # the start of a branch of a parallel region
-    return _transition_label(lead, edge.guard, labels)
+        # The start of a branch of a parallel region.
+        return _transition_label(None, edge.guard, labels, lead=f"branch {edge.branch + 1}")
+    return _transition_label(edge.outcome, edge.guard, labels)
 
 
 def phase_edge_labels(
@@ -70,9 +70,7 @@ def phase_edge_labels(
     (``LiftObject: success``), so the reader can tell them apart.
     """
     texts = [
-        _transition_label(
-            edge.outcome.value if edge.outcome else "", edge.guard, labels, more=not edge.exact
-        )
+        _transition_label(edge.outcome, edge.guard, labels, more=not edge.exact)
         for edge in view.edges
     ]
     counts = Counter(zip((edge.source for edge in view.edges), texts, strict=True))
@@ -84,11 +82,38 @@ def phase_edge_labels(
     return texts
 
 
-def _transition_label(lead: str, guard: Guard, labels: Labels | str, *, more: bool = False) -> str:
-    """Write ``lead and guard``, then ``and ...`` if the guard is not all of it."""
+HALTED_FOR_OPERATORS = "interrupted"
+"""What ``halted`` reads as with ``labels="operator"``."""
+
+
+def outcome_label(outcome: Outcome | None, labels: Labels | str = Labels.NODE) -> str:
+    """Return an outcome in the words of the view: ``halted`` is ``interrupted`` to an operator."""
+    if outcome is None:
+        return ""
+    if outcome is Outcome.HALTED and Labels(labels) is Labels.OPERATOR:
+        return HALTED_FOR_OPERATORS
+    return outcome.value
+
+
+def _transition_label(
+    outcome: Outcome | None,
+    guard: Guard,
+    labels: Labels | str,
+    *,
+    more: bool = False,
+    lead: str = "",
+) -> str:
+    """Write ``outcome and guard``, then ``and ...`` if the guard is not all of it.
+
+    With ``labels="operator"`` a halted transition reads ``interrupted because
+    battery critical``: the guard is what stopped the action while it ran.
+    """
+    lead = lead or outcome_label(outcome, labels)
     text = guard_label(guard, labels)
     if len(guard.alternatives) > 1 and (lead or more):
         text = f"({text})"
+    if text and outcome is Outcome.HALTED and Labels(labels) is Labels.OPERATOR:
+        lead, text = f"{lead} because {text}", ""
     parts = [lead, text, "..." if more else ""]
     return " and ".join(part for part in parts if part)
 

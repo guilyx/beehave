@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 DEFAULT_CONFIG_NAMES = ("beehave.yaml", ".beehave.yaml")
+_REGION_PRESETS = frozenset({"parallel", "parallel_all"})
 _KNOWN_KEYS = frozenset({"conditions", "actions", "nodes", "bookkeeping", "packages", "ontology"})
 
 
@@ -106,9 +107,16 @@ class Config:
 
     def _check_ontology(self) -> None:
         actions, conditions = self.ontology.actions.keys(), self.ontology.conditions.keys()
+        # A node that behaves like a Parallel can be drawn as a region, and a
+        # region can have a label: its entry is allowed under ontology.actions.
+        regions = {
+            name for name, node in self.nodes.items() if node.behaves_like in _REGION_PRESETS
+        }
+        other_nodes = self.nodes.keys() - regions
         clashes = (
             (actions | conditions, self.bookkeeping.keys(), "bookkeeping, so it is never shown"),
-            (actions | conditions, self.nodes.keys(), "nodes, so it is a control or a decorator"),
+            (actions, other_nodes, "nodes, so it is a control or a decorator"),
+            (conditions, self.nodes.keys(), "nodes, so it is a control or a decorator"),
             (actions, self.conditions, "conditions; describe it under ontology.conditions"),
             (conditions, self.actions, "actions; describe it under ontology.actions"),
         )

@@ -276,6 +276,27 @@ Phases are data for now: each action carries its phase in the JSON output and
 on `Vertex.operator.phase`. A view that collapses the graph by phase is on the
 [roadmap](../design/roadmap.md#phase-3-operator-view).
 
+### Loops, halted actions and parallel regions
+
+The operator view has words for what the graph draws around actions
+([Loops, halted actions and parallel regions](output-formats.md#loops-halted-actions-and-parallel-regions)):
+
+```text
+TakeOff --[halted and IsBatteryCritical]--> LandNow                           # default
+Taking off --[interrupted because battery critical]--> Emergency landing      # --labels operator
+```
+
+- A `halted` transition reads `interrupted because …`: its guard is what
+  stopped the action while it ran.
+- The count of a loop, `fewer than 3 attempts failed`, is not a condition
+  node. It has no entry and reads the same in both views.
+- A parallel region reads the name of its node. To give it a label, add an
+  entry for the type of that node under `actions:`: `Parallel`, or a type
+  listed under `nodes:` that behaves like `parallel` or `parallel_all`. The
+  ends of its branches are named after it (`Searching: branch succeeded`).
+  A region is in the phase of its actions, so a `phase` on its entry is
+  reported and not used.
+
 ### Label templates
 
 `label`, `negated` and `target` can use the node's ports:
@@ -344,6 +365,7 @@ What depends on the tree is a diagnostic, since one config serves many trees:
 | `ontology-unused` | info | Entries that match no node in this tree, in one line. Look for typos here. |
 | `ontology-kind-mismatch` | warning | An entry under `actions` for a node that is a condition in this tree (or is not drawn, like `AlwaysSuccess`), or an entry under `conditions` for a node that is not one. |
 | `ontology-missing-port` | warning | A template needs a port the node does not set. |
+| `ontology-region-phase` | warning | An entry for a parallel region gives a `phase`. A region takes its phase from its actions. |
 
 `beehave stats` says how much of a tree is labelled:
 
@@ -354,9 +376,10 @@ labelled       10 of 10 actions, 2 of 2 conditions
 unlabelled     none
 ```
 
-`unlabelled` lists the node types that still need an entry. Only custom
-condition nodes count as conditions here; a script such as `battery < 20`
-already reads as what it checks.
+`unlabelled` lists the node types that still need an entry. Only actions
+count as actions: a parallel region and the ends of its branches do not. Only
+custom condition nodes count as conditions; a script such as `battery < 20`
+and the count of a loop already read as what they check.
 
 Only the check a condition node makes gets its label. A script attached to it
 (`_skipIf`) is another check and keeps its own text.

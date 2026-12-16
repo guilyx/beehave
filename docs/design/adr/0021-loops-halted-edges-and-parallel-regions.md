@@ -139,6 +139,31 @@ that child.
   the vertices and regions are untouched. A loop's count is a check bound to
   its loop, so it is only ever combined with itself.
 
+### What the features built on the graph do with it
+
+Operator labels, the phase view, the schema, the viewer and live status were
+written for graphs with two outcomes, no cycle and no region. Each of them
+was reworked for the three additions.
+
+**Operator labels** ([ADR 0017](0017-operator-labels-from-an-ontology.md)).
+
+- `halted` is a word of the tree. With `--labels operator` a halted
+  transition reads `interrupted because battery critical`: the guard of a
+  halted edge is what stopped the action, so it is written as the reason.
+  `success` and `failure` keep their words, as before.
+- The count of a loop (`fewer than 3 attempts failed`) is not a condition
+  node: it has no ontology entry and reads the same in both views.
+- A parallel region reads the name of its node (`scan_and_track`). It gets an
+  operator label when the ontology has an entry for the type of that node
+  under `actions:` (`Parallel`, or more usefully a type listed under `nodes:`
+  that behaves like `parallel` or `parallel_all`), with the same templates
+  and `in:` overrides as an action. The two ends of its
+  branches are named after it: `Searching: branch succeeded`. A region has no
+  phase of its own: it is in the phase of its actions, so a `phase` on such
+  an entry is reported (`ontology-region-phase`) and not used.
+- Coverage in `beehave stats` counts actions only. A region and its branch
+  ends are not actions, and a loop's count is not a condition.
+
 ### What is still approximated, and reported
 
 The walk reports a node, and draws it the old way, when one of these holds:
