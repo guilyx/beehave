@@ -149,7 +149,9 @@ report.to_text(), report.to_markdown(), report.to_json()
 ```
 
 `Config.lint` maps a rule ID to a `beehave.Severity`, or to `None` to turn
-the rule off. `beehave.RULES` lists every rule. See [Finding gaps](lint.md).
+the rule off. `beehave.RULES` lists every rule. The findings are the same for
+a graph with simplified guards and for the walk's (`simplify=False`); the
+witness edges are edges of the graph you pass. See [Finding gaps](lint.md).
 
 ## Main types
 

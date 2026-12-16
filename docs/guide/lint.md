@@ -36,7 +36,7 @@ fails, the drone arms and starts the mission again.
 | `(under approximation)` | The finding rests on a node the walk approximated; see below. |
 | `[fall-through BH204]` | The rule: its name and its stable ID. |
 | `node:` | The [stable path](node-ids.md#paths) of that node. |
-| `edge:` | A witness edge: a transition of the graph that shows the finding. When it leaves another action than the finding's node, that action's path and location follow. |
+| `edge:` | A witness edge: a transition of the graph that shows the finding, written as `beehave graph` prints it. When it leaves another action than the finding's node, that action's path and location follow. |
 | `approximated:` | The paths of the approximated nodes the finding rests on. |
 | `note:` | What a rule could not judge, when that leaves no finding to say it. |
 
@@ -49,6 +49,44 @@ there, so the finding says "under approximation" instead of asserting. In the
 drone example the failsafe sits under a `ReactiveFallback`, whose preemption
 edges are not drawn yet. The gap is real all the same: follow the witness
 edge in the tree to check.
+
+### Guards and witness edges
+
+Beehave [merges the edges](guards.md) between two actions and simplifies
+their guard, so one edge can stand for several ways through the tree. The
+rules do not depend on that: they are decided on the ways through the tree,
+one by one, and **the findings are the same with and without
+`--raw-guards`**. Only the witness edges differ. They are always edges of the
+graph that `beehave graph` prints with the same flags:
+
+```xml
+<Fallback>
+  <Sequence><IsLow/><Dock/></Sequence>
+  <Sequence><ForceSuccess><IsLow/></ForceSuccess><Work/></Sequence>
+</Fallback>
+```
+
+After a failed `Dock` the tree checks `IsLow` again and goes on to `Work`
+either way. Those are two ways, and one merged edge with no guard left:
+
+```console
+$ beehave lint tree.xml
+tree.xml:2: warning: when Dock fails, Work runs next, although it otherwise starts only when not IsLow [fall-through BH204]
+    node: Fallback/Sequence/Dock
+    edge: Dock --[failure]--> Work
+    edge: START --[not IsLow]--> Work
+...
+$ beehave lint tree.xml --raw-guards
+tree.xml:2: warning: when Dock fails, Work runs next, although it otherwise starts only when not IsLow [fall-through BH204]
+    node: Fallback/Sequence/Dock
+    edge: Dock --[failure and IsLow]--> Work
+    edge: START --[not IsLow]--> Work
+...
+```
+
+With `--raw-guards` the witness is the exact way through the tree: the one
+on which `IsLow` still holds. Use it when a merged edge does not show why a
+finding was made.
 
 ## The rules
 
@@ -154,8 +192,9 @@ The **nominal path** is what lies between `START` and `SUCCESS` when nothing
 fails. This rule reports a failure that jumps sideways on it: the failed
 action leads to an action of the nominal path that is neither after it (the
 failure would only skip ahead) nor before it (it would go back to retry), and
-every nominal way into that action checks something whose opposite held when
-the failure arrived.
+the guard into that action cannot hold with what the failure arrives knowing:
+every nominal way into the action checks something whose opposite was just
+checked on the way of the failure, or held on every way to the failed action.
 
 That is a `Fallback` written as an `if`/`else`:
 
@@ -169,6 +208,29 @@ That is a `Fallback` written as an `if`/`else`:
 The second branch is meant for "battery not critical", but a `Fallback` also
 runs it when `LandNow` fails. Several failures that fall into the same branch
 are one finding.
+
+When the guard into the branch has alternatives, the failure must contradict
+each of them. Here `Work` starts when `IsLow` does not hold, or when
+`IsReady` does not, and a failed `Dock` arrives with both holding:
+
+```xml
+<Fallback>
+  <Sequence><IsLow/><IsReady/><Dock/></Sequence>
+  <Work/>
+</Fallback>
+```
+
+```text
+warning: when Dock fails, Work runs next, although it otherwise starts only when not IsLow or not IsReady [fall-through BH204]
+    node: Fallback/Sequence/Dock
+    edge: Dock --[failure]--> Work
+    edge: START --[not IsLow or not IsReady]--> Work
+```
+
+The rule goes by what was checked, not by what is true: a check is taken to
+stand until the same condition is checked again, also across an action and
+across a blackboard write that no check follows. When a condition is read
+again after a write on one way, the later answer counts.
 
 Not reported: a branch that checks the condition again, a recovery branch
 that can only end in `FAILURE`, and a failure that a decorator turns into a
@@ -235,7 +297,10 @@ a rule on.
 pull-request comment. `-f json` writes a document (schema
 `beehave.gap-report`, version 1) with the findings, the graph and tree
 hashes, and the rule registry: every rule's ID, name, default and effective
-severity, short and long description and help link.
+severity, short and long description and help link. The guard of a witness
+edge is written like in the [graph's JSON](output-formats.md#json): a list of
+alternatives, each a list of terms with `condition`, `key`, `epoch` and
+`holds`. `guards` says whether the witness edges are `simplified` or `raw`.
 
 `--exit-code` exits with 3 when a finding is at least as severe as
 `--fail-on` (`warning` by default), so `info` findings never fail a build
@@ -247,8 +312,8 @@ $ beehave lint trees/mission.xml -q --exit-code --fail-on error  # fails on erro
 $ beehave lint trees/mission.xml -f markdown -o gaps.md --exit-code
 ```
 
-`-t`, `--py-trees`, `--kwargs`, `-c`, `--package` and `-q` work like in
-`beehave graph`. From Python:
+`-t`, `--py-trees`, `--kwargs`, `-c`, `--package`, `--raw-guards` and `-q`
+work like in `beehave graph`. From Python:
 
 ```python
 import beehave
@@ -265,13 +330,24 @@ print(report.count(beehave.Severity.WARNING))  # findings that are warnings or e
 
 `beehave.RULES` is the registry: every rule by ID.
 
+`find_gaps` takes the graph with simplified guards or the walk's
+(`analyze(..., simplify=False)`), and gives the same findings for both. For a
+simplified graph it walks `result.tree` again to tell the ways through the
+tree apart; if you built the graph with another `max_paths`, pass the same
+value to `find_gaps`.
+
 ## What is not checked
 
 - **Loops with no exit.** The graph has no loop edges yet; the rule comes
   with them.
-- **Guards that overlap or leave a hole.** Beehave builds the guards of one
-  outcome as a decision tree, so they cannot overlap; a hole is a place where
-  the tree waits, or one a diagnostic already reports.
+- **Guards that overlap, leave a hole or can never hold.** Beehave builds the
+  guards of one outcome as a decision tree, so they cannot overlap, and
+  merging and simplifying them keeps that: for any values of the checks, one
+  edge leaves an action. A hole is a place where the tree waits, or one a
+  diagnostic already reports. A guard such as `IsDoorOpen and not IsDoorOpen`
+  is the door checked before and after a blackboard write
+  ([two checks](guards.md#what-counts-as-one-check)), not a guard that can
+  never hold.
 - **A blackboard key read before any write.** Ports do not say which way they
   go, and many keys are written by the application before the tree runs, so
   the rule would report every goal and every pose.

@@ -47,7 +47,10 @@ listed here under **Changed** or **Removed**.
   finding names its node by stable path and source location and lists its
   witness edges; one that rests on an approximated node says "under
   approximation". Text, Markdown and JSON (schema `beehave.gap-report`), and
-  `--exit-code` with `--fail-on` for CI.
+  `--exit-code` with `--fail-on` for CI. The findings are the same with
+  simplified guards and with `--raw-guards`; the witness edges are the ones
+  `beehave graph` prints with the same flags
+  ([ADR 0020](docs/design/adr/0020-gap-report-and-lint-rules.md)).
 - Safety actions: `safety: actions:` in `beehave.yaml` tags the actions the
   robot relies on to stay safe. For them, a failure followed by the nominal
   path or by `SUCCESS` is an error (`safety-fall-through`), and one with

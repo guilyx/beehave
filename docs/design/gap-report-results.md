@@ -80,6 +80,34 @@ demo material where the finding is expected (`show_all`, `orchestrator_base`,
   declares it a condition, so Beehave drew a check as an action. The finding
   says to list it under `conditions`.
 
+## After guards were simplified
+
+Guards became formulas and the edges between two vertices were merged
+([ADR 0016](adr/0016-simplified-guards.md)) after the rules were tuned. The
+rules now decide on the walk's graph, whatever graph they are given
+([ADR 0020](adr/0020-gap-report-and-lint-rules.md)), and the whole exercise
+was run again on the 9 example trees and the 61 public trees, with simplified
+guards and with `--raw-guards`.
+
+- **No finding was added, lost or reworded.** Every table on this page is
+  unchanged. With `--raw-guards` the 61 pinned reports are the same as before
+  to the character.
+- **Two reports show fewer witness edges** in the default mode, both under
+  `masked-failure`, because the edges they list were merged. In AutoAPMS
+  `orchestrator_base`, the seven failure edges of each of four event actions
+  are now two: `failure and contingency_inactive == true` to `SUCCESS`, and
+  its opposite to `FAILURE`. In LiteBT `a7-precond-order`, the two failure
+  edges from `ActFW` to `ActTail` are one,
+  `failure and (v == 1 or !(v == 0))`.
+- **`fall-through` now also reports a guard with alternatives** when the
+  failure contradicts every one of them. That is new, and it found nothing
+  more on these 70 trees.
+- **Guards that overlap or leave a hole: still nothing to report.** At the
+  922 places in these trees where a vertex ends with an outcome (102 of them
+  with guards), in both modes, no two edges can be taken together, no guard
+  holds a check and its opposite, and some edge can always be taken. The rule
+  stays cut, and a test keeps checking this on the BT.CPP trees.
+
 ## What tuning changed
 
 Counts are findings on the 61 public trees and the 9 example trees.

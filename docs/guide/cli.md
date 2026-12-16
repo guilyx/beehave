@@ -8,8 +8,8 @@ beehave stats --py-trees SPEC [--kwargs JSON] [--json] [-c CONFIG] [-q]
 beehave ids FILE... [-t TREE] [--scheme SCHEME] [--json] [-c CONFIG] [-q]
 beehave ids --py-trees SPEC [--kwargs JSON] [--scheme SCHEME] [--json] [-c CONFIG] [-q]
 beehave diff OLD NEW [-t TREE] [-f FORMAT] [-o OUTPUT] [--exit-code] [-c CONFIG] [--package NAME=DIR] [-q]
-beehave lint FILE... [-t TREE] [-f FORMAT] [-o OUTPUT] [--exit-code] [--fail-on LEVEL] [-c CONFIG] [--package NAME=DIR] [-q]
-beehave lint --py-trees SPEC [--kwargs JSON] [-f FORMAT] [-o OUTPUT] [--exit-code] [--fail-on LEVEL] [-c CONFIG] [-q]
+beehave lint FILE... [-t TREE] [-f FORMAT] [-o OUTPUT] [--exit-code] [--fail-on LEVEL] [--raw-guards] [-c CONFIG] [--package NAME=DIR] [-q]
+beehave lint --py-trees SPEC [--kwargs JSON] [-f FORMAT] [-o OUTPUT] [--exit-code] [--fail-on LEVEL] [--raw-guards] [-c CONFIG] [-q]
 beehave trees FILE... [-c CONFIG]
 beehave trees --py-trees SPEC [--kwargs JSON] [-c CONFIG]
 beehave --version
@@ -92,6 +92,7 @@ run, a failed action that falls through to another branch. See
 | `-o`, `--output FILE` | Write to a file instead of stdout. |
 | `--exit-code` | Exit with 3 when a finding is at least as severe as `--fail-on`. |
 | `--fail-on LEVEL` | `info`, `warning` (default) or `error`. |
+| `--raw-guards` | Show the witness edges as the walk finds them, one per way through the tree. The findings are the same ([Guards and witness edges](lint.md#guards-and-witness-edges)). |
 
 It also takes `-t`, `--py-trees`, `--kwargs`, `-c`, `--package` and `-q`,
 like `beehave graph`. Rules are turned off, and safety actions tagged, in
