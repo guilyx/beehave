@@ -12,54 +12,6 @@ listed here under **Changed** or **Removed**.
 
 ### Added
 
-- Simplified guards (Phase 2). The edges that join the same two vertices with
-  the same outcome are merged into one, and its guard is simplified:
-  `A and B` plus `A and not B` becomes `A`, `A` plus `not A and B` becomes
-  `A or B`, a check that decides nothing is dropped, and a guard that always
-  holds disappears. A guard is now a formula, written
-  `failure and (BatteryLow or not GpsOK)`. Only checks the walk treats as the
-  same are combined: two scripts, two nodes that keep their own state
-  (`WasEntryUpdated`, a bookkeeping action's result) and a condition read
-  again after a blackboard write stay separate checks. The simplified graph
-  is checked against the reference interpreter like the walk's, and its
-  guards against the walk's by truth table
-  ([ADR 0016](docs/design/adr/0016-simplified-guards.md)).
-- `--raw-guards` on `beehave graph`, `stats` and `diff`, and
-  `beehave.analyze(..., simplify=False)`, give the graph as the walk finds
-  it: one edge per way through the tree. `beehave.simplify_guards(graph)` is
-  the step on its own.
-- A merged guard over more than 16 distinct checks is left as the walk found
-  it, and a `guard-not-simplified` diagnostic (severity `info`) says so;
-  `max_guard_atoms` changes the cap from Python.
-- `Condition.epoch` and, in JSON, `edges[].guard[][].epoch`: how many
-  blackboard writes come before a check. The same condition before and after
-  a write is two checks.
-- `beehave stats` says whether the longest guard is simplified, and its JSON
-  has `simplified_guards`.
-- Operator labels: `ontology:` in `beehave.yaml` says what each node means to
-  an operator. Actions get a label, a task phase and the free tags `kind` and
-  `target`; conditions get a label for each polarity (`battery OK` /
-  `battery low`). Labels can use ports (`"Flying to {waypoint}"`, with
-  `{port|fallback}`), and `in:` gives a node another meaning inside a
-  subtree. `beehave graph --labels operator` (and `labels="operator"` on
-  `to_text`, `to_mermaid` and `to_dot`) shows them; the default output is
-  unchanged. A simplified guard is written as the same formula in the
-  operator's words (`failure and (battery low or not GPS OK)`), and
-  `--labels operator` works with `--raw-guards`
-  ([ADR 0017](docs/design/adr/0017-operator-labels-from-an-ontology.md)).
-- JSON: every action has `operator` (`label`, `phase`, `kind`, `target`) and
-  every guard term (`edges[].guard[][]`, in every alternative) has
-  `operator_label`, next to the tree's own names. Both are `null` without an
-  ontology. They are part of schema version 2 and do not bump it.
-- `beehave stats` reports how many actions and conditions the ontology
-  labels and which node types it does not (`ontology` in `--json`).
-- New diagnostics: `ontology-unused` (info), `ontology-kind-mismatch` and
-  `ontology-missing-port`.
-- Python: `beehave.Ontology`, `OntologyEntry`, `OntologyCoverage`, `Operator`,
-  `Labels` and `apply_ontology`; `Vertex.operator`, `Condition.operator_label`,
-  `Literal.operator_label`, `Analysis.ontology` and `Stats.ontology`;
-  `Guard.format(text)` writes a guard's formula with each literal in the
-  caller's words.
 - JSON Schema: the document `beehave graph -f json` writes is described by a
   published schema (draft-07). `beehave schema` prints it,
   `beehave.json_schema()` returns it, it ships in the package
