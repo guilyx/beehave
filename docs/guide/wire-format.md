@@ -16,7 +16,7 @@ the link.
 Both ends hold the same action graph, and name things by position in it:
 
 - **The graph hash** is the `graph_hash` of the graph JSON, e.g.
-  `sha256:0686e09d2804a971…`. Its first 8 bytes (the first 16 hexadecimal
+  `sha256:f2e3712b7691cf22…`. Its first 8 bytes (the first 16 hexadecimal
   digits after `sha256:`) identify the graph on the wire.
 - **The action index** of an action is its position among the `nodes` of
   kind `action` in the graph JSON, counted from 1. It is the number in the
@@ -213,7 +213,7 @@ as `beehave replay … -f frames --sync-period 60` prints it:
 ```console
 $ beehave replay examples/aerial/drone_mission.xml \
     --trace examples/aerial/traces/nominal.jsonl -f frames --sync-period 60 -q
-     0.0s  HELLO  b0 01 00 06 86 e0 9d 28 04 a9 71 0a
+     0.0s  HELLO  b0 01 00 f2 e3 71 2b 76 91 cf 22 0a
      0.0s  STATE  b2 ff 00 00
      0.0s  DELTA  b1 00 09                             Arm running
      2.0s  DELTA  b1 01 0a                             Arm success
@@ -224,7 +224,7 @@ $ beehave replay examples/aerial/drone_mission.xml \
     50.0s  DELTA  b1 06 15                             CaptureImage running
     53.0s  DELTA  b1 07 16                             CaptureImage success
     53.0s  DELTA  b1 08 19                             FlyHome running
-    60.0s  HELLO  b0 01 00 06 86 e0 9d 28 04 a9 71 0a
+    60.0s  HELLO  b0 01 00 f2 e3 71 2b 76 91 cf 22 0a
     60.0s  STATE  b2 08 16 05 0a 0e 12 16 19
     93.0s  DELTA  b1 09 1a                             FlyHome success
     93.0s  DELTA  b1 0a 25                             Land running
@@ -236,8 +236,8 @@ $ beehave replay examples/aerial/drone_mission.xml \
 19 frames, 82 bytes: 2 HELLO = 24, 2 STATE = 13, 15 DELTA = 45
 ```
 
-- `b0 01 00 06 86 e0 9d 28 04 a9 71 0a`: HELLO, version 1, session 0, the
-  hash `0686e09d2804a971…`, 10 actions.
+- `b0 01 00 f2 e3 71 2b 76 91 cf 22 0a`: HELLO, version 1, session 0, the
+  hash `f2e3712b7691cf22…`, 10 actions.
 - `b2 ff 00 00`: STATE before anything happened: sequence 255, no last
   finished action, 0 entries.
 - `b1 00 09`: DELTA number 0; `0x09` is `2 << 2 | 1`: action `a2` (Arm) is
@@ -250,8 +250,28 @@ $ beehave replay examples/aerial/drone_mission.xml \
 
 With `--timestamps` and a deviation, a frame grows by a few bytes. In the
 retry run, the second attempt of `FlyToWaypoint` at 50.0 s is
-`bd 06 f4 03 11 11`: flags time and deviation, DELTA 6, time 500 tenths
-(`f4 03`), `a4` running, deviation `0x11` (no such edge, known approximation).
+`b5 06 f4 03 11`: the time flag, DELTA 6, time 500 tenths (`f4 03`), `a4`
+running. The retry is an edge of the graph, so the frame has no deviation
+byte. A step that is not an edge sets the deviation flag and adds one byte:
+`bd 06 f4 03 11 12` would say `0x12`, no such edge, unexplained.
+
+**Halts, retries and parallel regions need nothing new.** The format carries
+an action index and a status, and the graph says what a change means:
+
+- a halt is code 0 (`idle`) for an action that was running. In the failsafe
+  run (`examples/aerial/traces/failsafe.jsonl`) the battery turns critical at
+  31.0 s: `b1 05 05` (`a1`, `LandNow`, running), then `b1 06 10` (`a4`,
+  `FlyToWaypoint`, idle). Both ends hold the graph, so the receiver knows
+  that this is the halted edge from `a4` to `a1`;
+- a retry is the same action running again, as above;
+- several actions run at once inside a parallel region: one DELTA each, and
+  STATE lists them all. A region and the ends of its branches are not
+  actions: they have no index, and the action count of HELLO does not count
+  them.
+
+So BAS is still version 1, byte for byte. What changed is the graph both
+ends hold, and with it the graph hash in HELLO: a sender and a receiver must
+be built from the same Beehave version, as for any change of the graph.
 
 ## How many bytes
 

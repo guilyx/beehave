@@ -40,9 +40,11 @@ def _is_action(node: Node) -> bool:
 class TracedRun(Run):
     """The reference interpreter, reporting every status change.
 
-    It also runs the three approximated nodes the examples use, in their
+    It also runs the reactive nodes and the retry of the examples, in their
     simplest form: reactive nodes as plain ones (nothing changes while an
     action runs in these scenarios) and ``RetryUntilSuccessful`` as a loop.
+    A run where something does change while an action runs is written by
+    hand: :func:`failsafe_run`.
     """
 
     attempts: dict[int, list[bool]] = field(default_factory=dict)
@@ -249,10 +251,61 @@ _BATTERY = {"IsBatteryCritical": False, "IsBatteryOK": True}
 _DRIVE = {"ComputePathToPose": 1.0, "FollowPath": 12.0, "BackUp": 4.0, "FollowNewPath": 25.0}
 
 
+def failsafe_run() -> Trace:
+    """The drone's battery turns critical on the way to the survey point.
+
+    Written by hand, in the order BT.CPP reports it (BT.CPP v4 UIDs of
+    ``AERIAL``): the reactive root checks the battery again, the failsafe
+    starts ``LandNow``, and only then is the mission halted, innermost node
+    last. The synchronous interpreter above cannot tell this run: nothing
+    changes while one of its actions runs.
+    """
+    root, failsafe, critical, land_now, mission, arm, take_off = 1, 2, 3, 4, 5, 6, 7
+    force, survey, battery_ok, retry, fly = 8, 9, 10, 11, 12
+    lines: list[tuple[float, int | str, str]] = [
+        (0.0, root, "RUNNING"),
+        (0.0, failsafe, "RUNNING"),
+        (0.0, critical, "FAILURE"),
+        (0.0, failsafe, "FAILURE"),
+        (0.0, mission, "RUNNING"),
+        (0.0, arm, "RUNNING"),
+        (2.0, arm, "SUCCESS"),
+        (2.0, take_off, "RUNNING"),
+        (10.0, take_off, "SUCCESS"),
+        (10.0, force, "RUNNING"),
+        (10.0, survey, "RUNNING"),
+        (10.0, battery_ok, "SUCCESS"),
+        (10.0, retry, "RUNNING"),
+        (10.0, fly, "RUNNING"),
+        # 21 seconds into the flight the battery is critical.
+        (31.0, failsafe, "RUNNING"),
+        (31.0, critical, "SUCCESS"),
+        (31.0, land_now, "RUNNING"),
+        (31.0, mission, "IDLE"),
+        (31.0, force, "IDLE"),
+        (31.0, survey, "IDLE"),
+        (31.0, retry, "IDLE"),
+        (31.0, fly, "IDLE"),
+        (43.0, land_now, "SUCCESS"),
+        (43.0, failsafe, "SUCCESS"),
+        (43.0, root, "SUCCESS"),
+        (43.0, root, "IDLE"),
+    ]
+    analysis = beehave.analyze(AERIAL)
+    trace = scripted(lines, Scheme.BTCPP_V4)
+    return Trace(
+        trace.transitions,
+        trace.scheme,
+        tree=analysis.tree.id,
+        graph_hash=beehave.graph_hash(analysis.graph),
+    )
+
+
 def example_traces() -> dict[Path, Trace]:
     """The traces committed next to the examples, by file."""
     aerial, mobile = AERIAL.parent / "traces", MOBILE.parent / "traces"
     return {
+        aerial / "failsafe.jsonl": failsafe_run(),
         aerial / "nominal.jsonl": record_example(AERIAL, conditions=_BATTERY, durations=_FLIGHT),
         aerial / "divert.jsonl": record_example(
             AERIAL, conditions=_BATTERY, durations=_FLIGHT, results={"FlyHome": [False]}

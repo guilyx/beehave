@@ -327,17 +327,37 @@ def test_a_check_that_simplifying_dropped_cannot_make_a_deviation(raw: bool) -> 
 
 
 @BOTH
-def test_two_reads_of_one_check_that_disagree_keep_the_first(raw: bool) -> None:
+def test_the_last_read_of_a_check_is_the_one_that_counts(raw: bool) -> None:
     track = tracker("<Sequence><Arm/><IsClear/><IsClear/><Go/></Sequence>", config=GUARDS, raw=raw)
 
-    # The graph says both reads agree. The run says yes, then no, and stops.
+    # A tree reads a condition again on every tick while it waits or watches
+    # an action, so a step is decided on the last answer. Here the run says
+    # yes, then no, and stops: the edge to FAILURE needs "not IsClear".
     feed(track, (2, S), (3, S), (4, F), (1, F))
 
-    (deviation,) = track.deviations
+    assert not track.deviations
+
+    # The other way round, the last answer is yes and the tree still fails.
+    again = tracker("<Sequence><Arm/><IsClear/><IsClear/><Go/></Sequence>", config=GUARDS, raw=raw)
+    feed(again, (2, S), (3, F), (4, S), (1, F))
+
+    (deviation,) = again.deviations
     assert deviation.reason is Reason.GUARD
     assert deviation.message == (
         "Arm success -> FAILURE: the run shows that not IsClear did not hold"
     )
+
+
+@BOTH
+def test_a_condition_that_keeps_its_answer_is_read_again_after_an_action(raw: bool) -> None:
+    track = tracker("<Sequence><IsClear/><Arm/><IsClear/><Go/></Sequence>", config=GUARDS, raw=raw)
+
+    # The first IsClear keeps SUCCESS; the runtime reports it once. The second
+    # one is another node, and the run shows it fail: Go must not follow.
+    events = feed(track, (2, S), (3, R), (3, S), (4, F), (5, R))
+
+    assert events[-1].deviation is not None
+    assert events[-1].deviation.reason is Reason.GUARD
 
 
 # ------------------------------------------ checks before and after a write ---
@@ -530,7 +550,7 @@ def test_a_wrong_terminal_is_a_deviation() -> None:
     assert events[-1].deviation.message == "Arm success -> SUCCESS is not an edge of the graph"
 
 
-def test_a_retry_is_a_known_approximation() -> None:
+def test_a_retry_follows_the_edge_back() -> None:
     track = tracker(
         '<Sequence><RetryUntilSuccessful num_attempts="3"><Fly/></RetryUntilSuccessful>'
         "<Land/></Sequence>"
@@ -545,48 +565,190 @@ def test_a_retry_is_a_known_approximation() -> None:
         {"action": "a1", "status": "success"},
         {"action": "a2", "status": "running"},
     ]
+    assert not track.deviations
+    # The second start took the edge back; its guard is the count of the loop,
+    # which no node of the run reports.
+    assert [(check.label, check.seen) for check in events[2].checks] == [
+        ("fewer than 3 attempts failed", False)
+    ]
+    assert not track.approximate("a1")
+    assert [hint.text() for hint in next_actions(track.graph, "a1")] == [
+        "on success -> Land",
+        "on failure -> Fly if fewer than 3 attempts failed",
+        "on failure -> FAILURE if 3 attempts failed",
+    ]
+
+
+def test_a_step_a_drawn_loop_does_not_have_is_unexplained() -> None:
+    track = tracker(
+        '<Sequence><Arm/><RetryUntilSuccessful num_attempts="3"><Fly/></RetryUntilSuccessful>'
+        "<Land/></Sequence>"
+    )
+
+    # Fly failed, and Arm runs again: the retry goes back to Fly, not to Arm.
+    feed(track, (2, S), (4, R), (4, F), (2, IDLE), (2, R))
+
     (deviation,) = track.deviations
-    assert deviation.kind is DeviationClass.KNOWN_APPROXIMATION
-    assert deviation.message == "Fly failure -> Fly is not an edge of the graph"
-    assert track.approximate("a1")
-    assert not track.approximate("a2")
+    assert (deviation.reason, deviation.kind) == (Reason.NO_EDGE, DeviationClass.UNEXPLAINED)
+    assert deviation.message == "Fly failure -> Arm is not an edge of the graph"
 
 
-def test_parallel_actions_run_together_and_the_step_is_a_known_approximation() -> None:
-    track = tracker('<Parallel success_threshold="2"><Scan/><Fly/></Parallel>')
+def test_a_loop_the_walk_reported_still_accounts_for_the_way_back() -> None:
+    # The count is a blackboard entry: the walk cannot draw the loop, and says so.
+    track = tracker(
+        '<Sequence><Arm/><RetryUntilSuccessful num_attempts="{tries}"><Fly/>'
+        "</RetryUntilSuccessful><Land/></Sequence>"
+    )
+    assert "approximated" in {d.code for d in track.graph.diagnostics}
 
-    events = feed(track, (1, R), (2, R), (3, R), (2, S), (3, S), (1, S))
+    feed(track, (2, S), (4, R), (4, F), (4, IDLE), (4, R), (4, F), (2, IDLE), (2, R))
 
-    assert track.deviations[0].reason is Reason.CONCURRENT
-    assert track.deviations[0].kind is DeviationClass.KNOWN_APPROXIMATION
-    assert track.deviations[0].message == "Fly started while Scan was still running"
-    assert events[1].action == "a2"
-    assert len(track.deviations) == 1
+    assert [(d.message, d.kind.value) for d in track.deviations] == [
+        ("Fly failure -> Fly is not an edge of the graph", "known-approximation"),
+        ("Fly failure -> Arm is not an edge of the graph", "unexplained"),
+    ]
+    assert track.approximate("a2")
+    assert not track.approximate("a1")
+
+
+PARALLEL = '<Parallel success_threshold="2" failure_threshold="1"><Scan/><Fly/></Parallel>'
+# uid: 1 Parallel, 2 Scan, 3 Fly
+
+
+def test_the_actions_of_a_parallel_run_in_its_region() -> None:
+    track = tracker(PARALLEL)
+
+    events = feed(track, (1, R), (2, R), (3, R))
+
+    assert not track.deviations
+    assert track.running == ("a1", "a2")
+    assert track.active_regions == {"r1": ("a1", "a2")}
+    assert [e.action for e in events] == ["a1", "a2"]
+
+    events = feed(track, (2, S), (3, S), (1, S))
+
+    assert not track.deviations
     assert track.terminal == "SUCCESS"
+    assert track.active_regions == {}
+    assert seam(events)[-1] == {"terminal": "SUCCESS"}
 
 
 def test_several_running_actions_are_all_in_the_state() -> None:
-    track = tracker('<Parallel success_threshold="2"><Scan/><Fly/></Parallel>')
+    track = tracker(PARALLEL)
 
     feed(track, (1, R), (2, R), (3, R))
 
     assert track.running == ("a1", "a2")
     assert [hint.text() for hint in track.next_actions()] == [
-        "on success -> Fly",
-        "on failure -> FAILURE",
-        "on success -> SUCCESS",
-        "on failure -> FAILURE",
+        "on success -> Parallel: branch succeeded",
+        "on failure -> Parallel: branch failed",
+        "on success -> Parallel: branch succeeded",
+        "on failure -> Parallel: branch failed",
     ]
-    assert [hint.text() for hint in track.next_actions("a2")] == [
-        "on success -> SUCCESS",
-        "on failure -> FAILURE",
+    assert [hint.to_dict()["to"] for hint in track.next_actions("a2")] == [
+        "r1_success",
+        "r1_failure",
     ]
 
 
-def test_a_halted_action_goes_idle_and_what_follows_is_a_deviation() -> None:
-    track = tracker(
-        "<ReactiveFallback><IsReady/><Sequence><Fly/><Land/></Sequence></ReactiveFallback>"
-    )
+def test_a_region_that_fails_halts_what_still_runs_in_it() -> None:
+    track = tracker(f"<Fallback>{PARALLEL}<Land/></Fallback>")
+    # uid: 1 Fallback, 2 Parallel, 3 Scan, 4 Fly, 5 Land
+
+    # Scan fails: one failure ends the region, Fly is halted, Land follows.
+    events = feed(track, (3, R), (4, R), (3, F), (4, IDLE), (5, R))
+
+    assert not track.deviations
+    assert seam(events) == [
+        {"action": "a1", "status": "running"},
+        {"action": "a2", "status": "running"},
+        {"action": "a1", "status": "failure"},
+        {"action": "a2", "status": "idle"},
+        {"action": "a3", "status": "running"},
+    ]
+    assert track.active_regions == {}
+    assert track.running == ("a3",)
+
+
+def test_a_region_cannot_end_while_an_action_still_runs_in_it() -> None:
+    track = tracker(f"<Fallback>{PARALLEL}<Land/></Fallback>")
+
+    # Scan fails and Land starts, but Fly was never halted.
+    feed(track, (3, R), (4, R), (3, F), (5, R))
+
+    (deviation,) = track.deviations
+    assert (deviation.reason, deviation.kind) == (Reason.CONCURRENT, DeviationClass.UNEXPLAINED)
+    assert deviation.message == "Land started while Fly was still running"
+
+
+def test_an_action_that_starts_beside_another_outside_a_region_is_unexplained() -> None:
+    track = tracker("<Sequence><Scan/><Fly/></Sequence>")
+
+    feed(track, (2, R), (3, R))
+
+    (deviation,) = track.deviations
+    assert (deviation.reason, deviation.kind) == (Reason.CONCURRENT, DeviationClass.UNEXPLAINED)
+
+
+def test_a_branch_of_a_region_starts_only_once() -> None:
+    track = tracker(PARALLEL)
+
+    # Scan ends and starts again while Fly runs: its branch has no way back.
+    feed(track, (2, R), (3, R), (2, S), (2, IDLE), (2, R))
+
+    (deviation,) = track.deviations
+    assert (deviation.reason, deviation.kind) == (Reason.CONCURRENT, DeviationClass.UNEXPLAINED)
+    assert deviation.message == "Scan started while Fly was still running"
+
+
+def test_a_parallel_the_walk_reported_still_accounts_for_its_actions() -> None:
+    # No failure threshold on a v3 Parallel is fine, but one that is out of
+    # range is not drawn as a region: the walk says so.
+    track = tracker('<Parallel success_threshold="5"><Scan/><Fly/></Parallel>')
+    assert "approximated" in {d.code for d in track.graph.diagnostics}
+    assert not track.graph.regions
+
+    feed(track, (1, R), (2, R), (3, R), (2, S), (3, S), (1, S))
+
+    assert track.deviations
+    assert {d.kind for d in track.deviations} == {DeviationClass.KNOWN_APPROXIMATION}
+    assert track.deviations[0].message == "Fly started while Scan was still running"
+
+
+WATCHED = "<ReactiveFallback><IsReady/><Sequence><Fly/><Land/></Sequence></ReactiveFallback>"
+# uid: 1 ReactiveFallback, 2 IsReady, 3 Sequence, 4 Fly, 5 Land
+
+
+@BOTH
+def test_a_halted_action_follows_its_halted_edge(raw: bool) -> None:
+    track = tracker(WATCHED, raw=raw)
+
+    # IsReady turns true while Fly runs: Fly is halted and the tree succeeds.
+    events = feed(track, (1, R), (2, F), (4, R), (2, S), (4, IDLE), (1, S))
+
+    assert seam(events) == [
+        {"action": "a1", "status": "running"},
+        {"action": "a1", "status": "idle"},
+        {"terminal": "SUCCESS"},
+    ]
+    assert not track.deviations
+    assert [(check.label, check.seen) for check in events[-1].checks] == [("IsReady", True)]
+
+
+def test_a_halt_the_checks_do_not_allow_is_a_guard_deviation() -> None:
+    track = tracker(WATCHED)
+
+    # Fly is halted and the tree succeeds, but the run shows IsReady false.
+    feed(track, (1, R), (2, F), (4, R), (4, IDLE), (1, S))
+
+    (deviation,) = track.deviations
+    assert (deviation.reason, deviation.outcome) == (Reason.GUARD, "halted")
+    assert deviation.kind is DeviationClass.UNEXPLAINED
+    assert deviation.message == "Fly halted -> SUCCESS: the run shows that IsReady did not hold"
+
+
+def test_a_halted_action_with_no_halted_edge_to_what_follows_is_a_deviation() -> None:
+    track = tracker(WATCHED)
 
     events = feed(track, (1, R), (2, F), (4, R), (4, IDLE), (5, R))
 
@@ -597,8 +759,85 @@ def test_a_halted_action_goes_idle_and_what_follows_is_a_deviation() -> None:
     ]
     (deviation,) = track.deviations
     assert (deviation.reason, deviation.outcome) == (Reason.HALTED, "halted")
-    assert deviation.kind is DeviationClass.KNOWN_APPROXIMATION
+    # The reactive node is drawn exactly, so nothing accounts for the step.
+    assert deviation.kind is DeviationClass.UNEXPLAINED
     assert deviation.message == "Land follows Fly, which was halted"
+
+
+FAILSAFE = """
+<ReactiveFallback>
+  <Sequence><IsReady/><Stop/></Sequence>
+  <Sequence><Arm/><Fly/></Sequence>
+</ReactiveFallback>
+"""
+# uid: 1 ReactiveFallback, 2 Sequence, 3 IsReady, 4 Stop, 5 Sequence, 6 Arm, 7 Fly
+
+
+@BOTH
+def test_an_action_started_by_a_reactive_node_halts_the_one_that_ran(raw: bool) -> None:
+    track = tracker(FAILSAFE, raw=raw)
+
+    # BT.CPP starts Stop first, then halts Fly: the step is taken when Stop starts.
+    events = feed(track, (3, F), (6, R), (6, S), (7, R), (3, S), (4, R), (7, IDLE), (4, S), (1, S))
+
+    assert not track.deviations
+    assert seam(events)[2:] == [
+        {"action": "a3", "status": "running"},
+        {"action": "a1", "status": "running"},
+        {"action": "a3", "status": "idle"},
+        {"action": "a1", "status": "success"},
+        {"terminal": "SUCCESS"},
+    ]
+    assert [(check.label, check.seen) for check in events[3].checks] == [("IsReady", True)]
+
+    # The other order (halt first, then start) follows the same edge.
+    late = tracker(FAILSAFE, raw=raw)
+    feed(late, (3, F), (6, R), (6, S), (7, R), (3, S), (7, IDLE), (4, R), (4, S), (1, S))
+    assert not late.deviations
+
+
+def test_an_action_that_is_not_halted_after_all_is_flagged_when_it_ends() -> None:
+    track = tracker(FAILSAFE)
+
+    # Stop starts on Fly's halted edge, but Fly goes on and succeeds.
+    events = feed(track, (3, F), (6, R), (6, S), (7, R), (3, S), (4, R), (7, S))
+
+    assert events[-2].deviation is None
+    (deviation,) = track.deviations
+    assert events[-1].deviation == deviation
+    assert (deviation.reason, deviation.source, deviation.target) == (
+        Reason.CONCURRENT,
+        "a3",
+        "a1",
+    )
+    assert deviation.message == ("Stop started while Fly was still running, and Fly was not halted")
+
+
+def test_a_failsafe_above_a_region_halts_everything_in_it() -> None:
+    track = tracker(
+        f"<ReactiveFallback><Sequence><IsReady/><Stop/></Sequence>{PARALLEL}</ReactiveFallback>"
+    )
+    # uid: 1 ReactiveFallback, 2 Sequence, 3 IsReady, 4 Stop, 5 Parallel, 6 Scan, 7 Fly
+    assert [str(e.guard) for e in track.graph.outgoing("r1") if e.outcome is Outcome.HALTED] == [
+        "IsReady"
+    ]
+
+    feed(track, (3, F), (6, R), (7, R))
+    assert track.active_regions == {"r1": ("a2", "a3")}
+    events = feed(track, (3, S), (4, R), (6, IDLE), (7, IDLE))
+
+    assert not track.deviations
+    assert [e.status for e in events] == ["running", "idle", "idle"]
+    assert track.running == ("a1",)
+    assert track.active_regions == {}
+
+    # Halt first, then start: the region's halted edge is found from either action.
+    late = tracker(
+        f"<ReactiveFallback><Sequence><IsReady/><Stop/></Sequence>{PARALLEL}</ReactiveFallback>"
+    )
+    feed(late, (3, F), (6, R), (7, R), (3, S), (6, IDLE), (7, IDLE), (4, R))
+    assert not late.deviations
+    assert late.active_regions == {}
 
 
 def test_a_tree_that_ends_with_an_action_running_is_a_deviation() -> None:
@@ -622,35 +861,32 @@ def test_an_unexplained_deviation_in_an_exact_part_of_an_approximated_tree() -> 
     assert [d.kind for d in track.deviations] == [DeviationClass.UNEXPLAINED]
 
 
-REACTIVE = """
-<ReactiveFallback>
-  <Sequence><IsReady/><Stop/></Sequence>
-  <Sequence>
-    <Arm/>
-    <RetryUntilSuccessful num_attempts="3"><Fly/></RetryUntilSuccessful>
-    <Land/>
-  </Sequence>
-</ReactiveFallback>
+GUARDED = """
+<Sequence>
+  <Arm/>
+  <Timeout msec="500"><Sequence><Fly/><Scan/></Sequence></Timeout>
+  <Land/>
+</Sequence>
 """
-# uid: 1 ReactiveFallback, 2 Sequence, 3 IsReady, 4 Stop, 5 Sequence, 6 Arm, 7 Retry, 8 Fly, 9 Land
+# uid: 1 Sequence, 2 Arm, 3 Timeout, 4 Sequence, 5 Fly, 6 Scan, 7 Land
 
 
 def test_an_approximation_only_accounts_for_the_steps_it_can_cause() -> None:
-    track = tracker(REACTIVE)
-    assert all(track.approximate(vertex.id) for vertex in track.graph.actions)
+    track = tracker(GUARDED)
+    assert [track.approximate(v.id) for v in track.graph.actions] == [False, True, True, False]
 
-    # A reactive root can halt an action; it cannot make Arm jump to Land.
-    feed(track, (1, R), (3, F), (6, S), (9, R))
-    # The loop accounts for Fly after Fly, not for Fly after Land.
-    feed(track, (9, S), (8, R), (8, F), (8, IDLE), (8, R))
-    # The reactive root does account for Stop starting while Fly runs.
-    feed(track, (3, S), (4, R), (8, IDLE))
+    # A Timeout can halt what runs under it; it cannot make Arm jump to Land.
+    feed(track, (2, S), (7, R), (7, S))
+    # It accounts for Land after Fly was halted, not for Scan after Scan.
+    feed(track, (5, R), (5, IDLE), (7, IDLE), (7, R), (7, S))
+    feed(track, (6, R), (6, S), (6, IDLE), (6, R))
 
     assert [(d.reason.value, d.kind.value) for d in track.deviations] == [
         ("no-edge", "unexplained"),
         ("no-edge", "unexplained"),
-        ("no-edge", "known-approximation"),
-        ("concurrent", "known-approximation"),
+        ("halted", "known-approximation"),
+        ("no-edge", "unexplained"),
+        ("no-edge", "unexplained"),
     ]
 
 
@@ -671,11 +907,12 @@ def test_a_while_script_accounts_for_a_halt() -> None:
 
 
 def test_without_the_tree_an_approximated_node_accounts_for_any_step_under_it() -> None:
-    xml = f'<root><BehaviorTree ID="Mission">{REACTIVE}</BehaviorTree></root>'
+    xml = f'<root><BehaviorTree ID="Mission">{GUARDED}</BehaviorTree></root>'
     flat = flatten(parse_string(xml, config=CONFIG))
     track = Tracker(build_graph(flat))
 
-    feed(track, (6, S), (9, R))
+    # Without the tree the tracker cannot tell what kind of node was reported.
+    feed(track, (2, S), (5, R), (5, S), (6, R), (6, S), (6, IDLE), (6, R))
 
     assert [d.kind for d in track.deviations] == [DeviationClass.KNOWN_APPROXIMATION]
 
@@ -732,11 +969,13 @@ def test_py_trees_statuses_and_names_are_read() -> None:
     result = beehave.analyze_py_trees(tree, config=config)
     track = Tracker(result.graph, result.tree, scheme="name")
 
-    events = feed(track, ("FlyToWaypoint", "FAILURE"), ("FlyToWaypoint", "INVALID"))
+    events = feed(track, ("Arm", "SUCCESS"), ("TakeOff", "SUCCESS"))
+    events += feed(track, ("FlyToWaypoint", "FAILURE"), ("FlyToWaypoint", "INVALID"))
     events += feed(track, ("FlyToWaypoint", "SUCCESS"))
 
-    assert [event.status for event in events] == ["failure", "success"]
-    assert [d.kind for d in track.deviations][-1] is DeviationClass.KNOWN_APPROXIMATION
+    assert [event.status for event in events] == ["success", "success", "failure", "success"]
+    # The retry of the py_trees example is drawn: the second attempt is an edge.
+    assert not track.deviations
 
 
 def test_a_py_trees_visitor_can_feed_the_tracker() -> None:
@@ -997,11 +1236,27 @@ def test_next_actions_carry_guards_and_operator_labels() -> None:
         "on success -> FlyToWaypoint if IsBatteryOK",
         "on success -> FlyHome if not IsBatteryOK",
         "on failure -> FAILURE",
+        "if halted because IsBatteryCritical -> LandNow",
     ]
     assert [hint.text("operator") for hint in hints] == [
         "on success -> Flying to survey_point if battery OK for the survey",
         "on success -> Flying home if battery too low for the survey",
         "on failure -> FAILURE",
+        "if interrupted because battery critical -> Emergency landing",
+    ]
+    assert hints[3].to_dict() == {
+        "outcome": "halted",
+        "to": "a1",
+        "label": "LandNow",
+        "guard": "IsBatteryCritical",
+        "operator_label": "Emergency landing",
+        "operator_guard": "battery critical",
+    }
+    assert [hint.text("operator") for hint in next_actions(result.graph, "a4")] == [
+        "on success -> Taking a picture",
+        "on failure -> Flying to survey_point if fewer than 3 attempts failed",
+        "on failure -> Flying home if 3 attempts failed",
+        "if interrupted because battery critical -> Emergency landing",
     ]
     assert hints[1].to_dict() == {
         "outcome": "success",

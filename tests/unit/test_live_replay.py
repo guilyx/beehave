@@ -162,15 +162,62 @@ def test_a_failure_and_its_fallback() -> None:
     assert not run.deviations
 
 
-def test_a_retry_is_marked_as_a_known_approximation() -> None:
+def test_a_retry_follows_the_edge_back() -> None:
     run = played("retry")
 
     assert run.timeline() == (
-        "START -> Arm ok -> TakeOff ok -> FlyToWaypoint FAILED ~> FlyToWaypoint ok "
+        "START -> Arm ok -> TakeOff ok -> FlyToWaypoint FAILED -> FlyToWaypoint ok "
         "-> CaptureImage ok -> FlyHome ok -> Land ok -> Disarm ok -> SUCCESS\n"
     )
-    assert [d.kind for d in run.deviations] == [DeviationClass.KNOWN_APPROXIMATION]
-    assert not run.unexplained
+    assert not run.deviations
+    assert not run.approximate
+    assert (
+        "    50.0s  FlyToWaypoint FAILED\n"
+        "    50.0s  FlyToWaypoint running\n"
+        "             on success -> CaptureImage\n"
+        "             on failure -> FlyToWaypoint if fewer than 3 attempts failed\n"
+        "             on failure -> FlyHome if 3 attempts failed\n"
+        "             if halted because IsBatteryCritical -> LandNow\n"
+    ) in run.to_text()
+
+
+def test_a_failsafe_follows_the_halted_edge() -> None:
+    """The battery turns critical in flight: `examples/aerial/traces/failsafe.jsonl`."""
+    config = beehave.load_config(EXAMPLES / "beehave.yaml")
+    run = played("failsafe", config)
+
+    assert run.timeline() == (
+        "START -> Arm ok -> TakeOff ok -> FlyToWaypoint halted -> LandNow ok -> SUCCESS\n"
+    )
+    assert not run.deviations
+    assert not run.different_tree
+    text = run.to_text("operator")
+    assert text.startswith(
+        "START -> Arming the motors ok -> Taking off ok -> Flying to survey_point halted "
+        "-> Emergency landing ok -> SUCCESS\n"
+    )
+    # LandNow starts on the halted edge of the flight, on the check the run showed.
+    assert (
+        "    31.0s  Emergency landing running\n"
+        "             seen: battery critical\n"
+        "             on success -> SUCCESS\n"
+        "             on failure -> Arming the motors\n"
+        "             if interrupted because battery not critical -> Arming the motors\n"
+        "    31.0s  Flying to survey_point halted\n"
+        "    43.0s  Emergency landing ok\n"
+        "    43.0s  SUCCESS\n"
+    ) in text
+    paths = {v.id: v.node.path for v in run.graph.actions if v.node is not None}
+    assert [json.loads(line) for line in run.to_jsonl().splitlines()][-4:] == [
+        {"action": "a1", "status": "running", "seq": 5, "t": 31.0, "path": paths["a1"]},
+        {"action": "a4", "status": "idle", "seq": 6, "t": 31.0, "path": paths["a4"]},
+        {"action": "a1", "status": "success", "seq": 7, "t": 43.0, "path": paths["a1"]},
+        {"terminal": "SUCCESS", "seq": 8, "t": 43.0},
+    ]
+    # 9 events, 9 DELTA frames of 3 bytes: a halt costs what any change costs.
+    assert frame_summary(run.frames(sync_period=0)) == (
+        "11 frames, 43 bytes: 1 HELLO = 12, 1 STATE = 4, 9 DELTA = 27"
+    )
 
 
 def test_the_text_lists_each_change_with_what_can_follow() -> None:
@@ -208,17 +255,29 @@ def test_the_text_lists_each_change_with_what_can_follow() -> None:
     )
 
 
-def test_the_text_says_where_the_graph_is_approximate_and_what_deviated() -> None:
-    text = played("retry").to_text()
+def test_the_text_says_where_the_graph_is_approximate_and_what_deviated(tmp_path: Path) -> None:
+    # A Timeout can halt its child: the walk says it does not draw that.
+    tree = tmp_path / "tree.xml"
+    tree.write_text(
+        '<root><BehaviorTree ID="T"><Sequence><Arm/>'
+        '<Timeout msec="500"><Fly/></Timeout><Land/></Sequence></BehaviorTree></root>',
+        encoding="utf-8",
+    )
+    result = beehave.analyze(tree)  # uid: 2 Arm, 4 Fly, 5 Land
+    lines = [(2, "SUCCESS"), (4, "RUNNING"), (4, "IDLE"), (5, "RUNNING")]
+    trace = scripted(
+        [(float(i), node, status) for i, (node, status) in enumerate(lines)], Scheme.BTCPP_V4
+    )
+
+    text = replay(result.graph, result.tree, trace).to_text()
 
     assert (
-        "    50.0s  FlyToWaypoint running\n"
-        "             ! not an edge (known approximation): FlyToWaypoint failure -> "
-        "FlyToWaypoint is not an edge of the graph\n"
+        "     3.0s  Land running\n"
+        "             ! not an edge (known approximation): Land follows Fly, which was halted\n"
     ) in text
     assert text.endswith(
         "\n1 step is not an edge of the graph: 1 known approximation\n"
-        "\nThe graph is approximate around 10 of 10 actions (see the warnings): other steps "
+        "\nThe graph is approximate around 1 of 3 actions (see the warnings): other steps "
         "than the ones listed can follow them.\n"
     )
 
@@ -350,7 +409,7 @@ def test_the_frames_are_shown_in_hexadecimal_with_the_byte_total() -> None:
     lines = played("nominal").to_frames_text().splitlines()
 
     assert lines[:4] == [
-        "     0.0s  HELLO  b0 01 00 06 86 e0 9d 28 04 a9 71 0a",
+        "     0.0s  HELLO  b0 01 00 f2 e3 71 2b 76 91 cf 22 0a",
         "     0.0s  STATE  b2 ff 00 00",
         "     0.0s  DELTA  b1 00 09                             Arm running",
         "     2.0s  DELTA  b1 01 0a                             Arm success",
@@ -524,7 +583,7 @@ def test_replay_exit_code_is_3_only_for_an_unexplained_step(
     assert "START -> Arm ok !> Disarm running\n" in captured.out
     assert "! not an edge (unexplained): Arm success -> Disarm is not an edge" in captured.out
     assert "warning: the trace names nodes this tree does not have: Hover" in captured.err
-    assert "[approximated]" in captured.err
+    assert "[approximated]" not in captured.err  # the drone example is drawn exactly
     binary = ["-f", "binary", "-o", str(tmp_path / "odd.bas"), "-q"]
     assert main(["replay", DRONE, "--trace", str(odd), "--exit-code", *binary]) == 3
     assert main(other) == 0

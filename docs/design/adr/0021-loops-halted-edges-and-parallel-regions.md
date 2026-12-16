@@ -216,6 +216,48 @@ JavaScript API and its version did not change. One event gained a reading:
 `idle` after `running` is a halt, so the next action that starts marks the
 halted transition as taken.
 
+**Live status** ([ADR 0019](0019-live-status-without-a-transport.md)). This
+is where drawing the hard cases pays: the tracker follows what it used to
+flag.
+
+- The tracker keeps **loose ends** instead of one cursor: what ended and has
+  not been followed yet. Outside a region there is one; inside, one per
+  branch that ended. An action that starts must be reached by the graph from
+  a loose end, from the start of a branch of a region the run is in, or from
+  a running action by a halted edge.
+- A halt (RUNNING to IDLE) is a loose end with the outcome `halted`. BT.CPP
+  starts the next action before it halts the old one, so the step is also
+  taken the other way round: when an action starts on the halted edge of one
+  that still runs, that one is expected to go idle, and is flagged if it
+  ends with a result instead.
+- A region vertex and the ends of its branches are not actions and no status
+  change names them. A step goes *through* them: into a region and to the
+  start of a branch, or from the end of a branch out of the region, which is
+  only possible when no action still runs inside. The tracker does not count
+  thresholds (a branch can end without running an action, unseen); it
+  requires the region to end the way the branch that ended last did.
+- Guards: the last answer of a check counts. For halted edges and edges of a
+  region, only checks before any blackboard write are matched, and none
+  inside a region once a write was seen there. A check that cannot be
+  matched is "not shown": it can hide a `guard` deviation and never invents
+  one.
+- Classification is unchanged in form and narrower in effect: only nodes the
+  walk reported account for a step. A deviation around a drawn loop, reactive
+  node or Parallel is `unexplained`.
+- The decoded status event has the same shape. The wire format is unchanged,
+  still version 1: it carries an action index and a status, a halt is
+  `idle`, and a region has no index. Regions are exposed by the tracker
+  (`active_regions`), not sent.
+- The property tests feed the tracker the status changes of the ticking
+  reference interpreter, in the three ways a loop goes round, with and
+  without the tree, with conditions reset every tick or not: on every tree
+  the walk reports as exact there is no deviation of any class, the events
+  are the run, and the walk's graph and the simplified one tell the same
+  story, also when the changes are damaged.
+
+**The LTL spike** is not part of the package; what changed for it is in
+[its report](../../research/ltl-model-checking.md).
+
 ### What is still approximated, and reported
 
 The walk reports a node, and draws it the old way, when one of these holds:

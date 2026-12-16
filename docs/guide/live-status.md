@@ -75,11 +75,13 @@ $ beehave replay examples/mobile/navigate_to_goal.xml \
 | --- | --- |
 | `examples/aerial/traces/nominal.jsonl` | A survey flight where everything works. |
 | `examples/aerial/traces/divert.jsonl` | `FlyHome` fails, and the fallback lands somewhere else. |
-| `examples/aerial/traces/retry.jsonl` | `FlyToWaypoint` fails once and is tried again: a step the graph does not show yet. |
+| `examples/aerial/traces/retry.jsonl` | `FlyToWaypoint` fails once and is tried again: the run follows the edge back of the retry. |
+| `examples/aerial/traces/failsafe.jsonl` | The battery turns critical on the way to the survey point: the flight is halted and the run follows its `halted` edge to `LandNow`. |
 | `examples/mobile/traces/recovery.jsonl` | `FollowPath` fails while stuck: back up, plan again. |
 
 They were produced by Beehave's reference interpreter with chosen outcomes
-(`tests/tracing.py`), not on a robot.
+(`tests/tracing.py`), not on a robot. The failsafe run is written by hand,
+in the order BT.CPP reports a halt.
 
 ## The tracker
 
@@ -97,7 +99,8 @@ events[0].to_dict()
 
 tracker.running  # ('a2',)
 [hint.text() for hint in tracker.next_actions()]
-# ['on success -> TakeOff', 'on failure -> FAILURE']
+# ['on success -> TakeOff', 'on failure -> FAILURE',
+#  'if halted because IsBatteryCritical -> LandNow']
 
 tracker.feed(6, "SUCCESS", t=2.0)
 tracker.last_finished  # ('a2', Outcome.SUCCESS)
@@ -147,13 +150,20 @@ Details that matter when you write an adapter:
 - An action that goes straight to SUCCESS or FAILURE, without RUNNING,
   started and finished at once: one event.
 - An action that goes from RUNNING to IDLE was **halted**: its event has
-  status `idle`. An action that goes to IDLE after it finished was only
+  status `idle`, and what starts next must be the target of one of its
+  `halted` edges. An action that goes to IDLE after it finished was only
   reset: no event, and it keeps the status it ended with.
+- A reactive node starts the next action first and halts the old one after
+  (BT.CPP), or the other way round. Both orders follow the same `halted`
+  edge. Feed the changes in the order the runtime makes them.
 - SKIPPED (BT.CPP v4) means the node did not run: no event. A skipped root
   ends the run as `{"terminal": null, "skipped": true}`.
 - When a new run starts, the tracker emits `{"terminal": null}`, then
   `idle` for every action that had another status.
-- Several actions can run at once (`tracker.running` is a tuple).
+- Several actions can run at once (`tracker.running` is a tuple). They are
+  in a parallel region of the graph: `tracker.active_regions` gives the
+  regions the run is in, each with the actions running in it
+  (`{'r1': ('a2', 'a3')}`).
 
 `Tracker(graph)` works without the tree: actions are found in every scheme,
 the root in the two integer schemes and by stable path. Conditions are not
@@ -210,24 +220,91 @@ one per line. Events that crossed the wire format carry `action`/`status` or
 
 ## Deviations
 
-Every step of a run should follow an edge of the graph: the last action that
+Every step of a run should follow an edge of the graph: an action that
 ended, its outcome, then the next action that starts (or the terminal). When
 a step does not, the tracker **does not guess**. It reports what happened, as
 it happened, and puts a `deviation` on the event.
 
+### Loops, halts and parallel regions are followed
+
+The graph draws retries, halted actions and parallel regions
+([Loops, halted actions and parallel regions](output-formats.md#loops-halted-actions-and-parallel-regions)),
+so a run through them follows edges like any other.
+
+A retry follows the edge back:
+
 ```console
 $ beehave replay examples/aerial/drone_mission.xml \
-    --trace examples/aerial/traces/retry.jsonl --no-next -q
-START -> Arm ok -> TakeOff ok -> FlyToWaypoint FAILED ~> FlyToWaypoint ok -> CaptureImage ok -> FlyHome ok -> Land ok -> Disarm ok -> SUCCESS
+    --trace examples/aerial/traces/retry.jsonl -q
+START -> Arm ok -> TakeOff ok -> FlyToWaypoint FAILED -> FlyToWaypoint ok -> CaptureImage ok -> FlyHome ok -> Land ok -> Disarm ok -> SUCCESS
 ...
     50.0s  FlyToWaypoint FAILED
     50.0s  FlyToWaypoint running
-             ! not an edge (known approximation): FlyToWaypoint failure -> FlyToWaypoint is not an edge of the graph
+             on success -> CaptureImage
+             on failure -> FlyToWaypoint if fewer than 3 attempts failed
+             on failure -> FlyHome if 3 attempts failed
+             if halted because IsBatteryCritical -> LandNow
 ...
-1 step is not an edge of the graph: 1 known approximation
 ```
 
-`~>` marks a known approximation in the timeline, `!>` anything else.
+A halt follows a `halted` edge, on the check the run showed:
+
+```console
+$ beehave replay examples/aerial/drone_mission.xml \
+    --trace examples/aerial/traces/failsafe.jsonl --no-next -q
+START -> Arm ok -> TakeOff ok -> FlyToWaypoint halted -> LandNow ok -> SUCCESS
+
+     0.0s  Arm running
+             seen: not IsBatteryCritical
+     2.0s  Arm ok
+     2.0s  TakeOff running
+    10.0s  TakeOff ok
+    10.0s  FlyToWaypoint running
+             seen: IsBatteryOK
+    31.0s  LandNow running
+             seen: IsBatteryCritical
+    31.0s  FlyToWaypoint halted
+    43.0s  LandNow ok
+    43.0s  SUCCESS
+```
+
+`LandNow` starts while `FlyToWaypoint` still runs: that is the order BT.CPP
+works in. The tracker takes the step
+`FlyToWaypoint --[halted and IsBatteryCritical]--> LandNow` when `LandNow`
+starts, and expects `FlyToWaypoint` to go idle. If it ends with a result
+instead, that event is flagged: the two ran side by side.
+
+Inside a parallel region the tracker keeps one thread per branch:
+
+- an action that starts is the start of a branch of a region the run is in,
+  or follows an action of its own branch;
+- when a branch ends and the region ends with it, the actions still running
+  in the region are halted, and the run goes on from the region's own edge
+  (`Parallel --[failure]--> Land`);
+- a region that is halted from outside (a failsafe above it) follows the
+  region's `halted` edge, whichever of its actions is reported first.
+
+The tracker does not count a region's thresholds: it cannot see a branch
+that ends without running an action. It accepts a region that ends when one
+of its branches ends the way the region does (a branch that succeeds for a
+region that succeeds), and never while an action still runs inside it.
+
+### A step that is not an edge
+
+```console
+$ beehave replay examples/aerial/drone_mission.xml --trace odd.jsonl --no-next -q
+START -> Arm ok !> Disarm running
+
+Arm running
+Arm ok
+Disarm running
+  ! not an edge (unexplained): Arm success -> Disarm is not an edge of the graph
+
+1 step is not an edge of the graph: 1 unexplained
+```
+
+`!>` marks a step nothing accounts for in the timeline, `~>` a step that a
+node the walk approximated accounts for.
 
 ### Guards in a run
 
@@ -325,8 +402,17 @@ bookkeeping action is a check made after its own write. When a step reads
 one condition at two epochs, `seen:` and the messages say which read they
 mean: `IsDoorOpen (after 1 write)`.
 
-Checks of one epoch agree, says the graph. If a run reports the same check
-twice with two results, the first one stands.
+**The last answer counts.** A tree checks a condition again on every tick
+while it waits or while a reactive node watches an action. The answer a step
+was decided on is the last one before it, so when a run reports a check
+several times, the tracker keeps the last result.
+
+**Halted steps and regions.** The checks that halt an action are made while
+it runs, not after it ended, and a step through a region (the start of a
+branch, the way out) is made of several edges. For those the tracker only
+matches checks made before any blackboard write. Inside a region it reads no
+check at all once a write was seen there: it cannot tell which branch a
+write belongs to. Such checks are "not shown".
 
 **What is not evaluated.** The count is only as good as the feed. When the
 tracker cannot know how many writes there were, it stops reading conditions
@@ -338,7 +424,10 @@ a `guard` deviation but never invents one. That happens when:
 - a write is named by a name that several nodes share (the `name` scheme):
   the transition is not applied, so the write may be missed;
 - a write node reports the result it already has, with no reset between: one
-  run or two.
+  run or two;
+- a write node reports a second result since the last action finished: the
+  tree went the same way again (it waits, or a reactive node looks again),
+  and the count of one way through the tree is lost.
 
 Two things the tracker cannot see at all, so an adapter must get them right:
 a feed that reports changes only and drops resets hides the second run of a
@@ -351,8 +440,8 @@ the walk does not count them either.
 | --- | --- |
 | `no-edge` | has no edge from that action, on that outcome, to that target |
 | `guard` | has edges, but the conditions seen in the run rule out every alternative of their guards ([Guards in a run](#guards-in-a-run)) |
-| `concurrent` | started an action while another was still running |
-| `halted` | follows an action that was halted, so it has no outcome |
+| `concurrent` | started an action while another was still running, and the graph has neither a region that runs them together nor a `halted` edge from the one to the other. Also: an action that was to be halted ended with a result |
+| `halted` | follows an action that was halted, and the graph has no `halted` edge for it |
 | `still-running` | ended the tree while an action was running |
 
 | Class | Meaning |
@@ -361,13 +450,21 @@ the walk does not count them either.
 | `different-tree` | The trace's header carries a hash that is not this tree's: the run was recorded on another tree. |
 | `unexplained` | Nothing accounts for it. Either the tree does something Beehave gets wrong, or the feed is wrong. Please [report it](https://github.com/guilyx/beehave/issues). |
 
+Only a node the walk **reported** accounts for a step. A reactive node, a
+loop or a `Parallel` that is drawn has halted edges, an edge back or a
+region, and the run follows those: a step around such a node that is still
+not an edge is `unexplained`, and worth a look. The cases the walk still
+reports are listed in
+[ADR 0021](../design/adr/0021-loops-halted-edges-and-parallel-regions.md#what-is-still-approximated-and-reported).
+
 Which approximation accounts for which step:
 
-- a node that can interrupt its children (a reactive node, a `Parallel`, a
-  `Timeout`, `_while`) accounts for `concurrent`, `halted` and `still-running`
-  steps with an end under it;
-- a loop (`Retry`, `Repeat`, the loop presets) or a `Parallel` accounts for
-  any step between two actions that are both under it;
+- a reported node that can interrupt its children (a reactive node or a
+  `Parallel` the walk could not draw, a `Timeout`, `_while`) accounts for
+  `concurrent`, `halted` and `still-running` steps with an end under it;
+- a reported loop (a `Retry` whose count is a blackboard entry, `Loop*`) or
+  `Parallel` accounts for any step between two actions that are both under
+  it;
 - a custom control or decorator, or any other approximated node, accounts for
   any step with an end under it. So does every approximated node when the
   tracker was built without the tree.
@@ -385,7 +482,7 @@ and `beehave replay` says how many actions are concerned.
 A trace is a JSON Lines file: a header, then one node status change per line.
 
 ```json
-{"beehave-trace": 1, "scheme": "btcpp-v4", "tree": "DroneMission", "graph_hash": "sha256:0686…"}
+{"beehave-trace": 1, "scheme": "btcpp-v4", "tree": "DroneMission", "graph_hash": "sha256:f2e3…"}
 {"t": 0.0, "node": 1, "status": "RUNNING"}
 {"t": 0.0, "node": 3, "status": "FAILURE"}
 {"t": 0.0, "node": 6, "status": "RUNNING"}
@@ -687,9 +784,16 @@ ground.deviations
   [trace lines](#trace-lines).
 - **A shipped C++ encoder.** The format is specified so that one is short to
   write; the sketch above shows the shape.
-- **Exactness under approximated nodes.** Preemption, retries and parallel
-  children are reported as they happen and flagged, not predicted. That
-  improves as the walk does (Phase 2).
+- **Exactness under approximated nodes.** Where the walk still reports a
+  node (a `Timeout`, a custom control, a loop whose count is not in the
+  tree), steps around it are reported as they happen and flagged, not
+  predicted.
+- **A count of a region's branches.** The tracker follows a region but does
+  not check its thresholds
+  ([Loops, halts and parallel regions are followed](#loops-halts-and-parallel-regions-are-followed)).
+- **A status for a region.** Status events are about actions. A region is
+  known by the actions that run in it (`tracker.active_regions`); the wire
+  format and the viewer's API have no entry for it.
 - **The value of every check.** Guards are checked against what the run
   reported, which leaves out scripts and every check made when the number of
   writes is not known ([Guards in a run](#guards-in-a-run)).
