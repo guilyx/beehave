@@ -114,9 +114,9 @@ subtree instance and are shown as `{Subtree/key}`.
 
 ## Walk
 
-The walk is a continuation-passing compilation. It is described in detail in
-[Phase 1](phase-1.md#the-walk) and in
-[ADR 0003](adr/0003-continuation-passing-walk.md). In short: compile each node
+The walk is a continuation-passing compilation. Its rules, and what it does
+with each node type, are in [The walk and node support](walk.md); the
+decision is [ADR 0003](adr/0003-continuation-passing-walk.md). In short: compile each node
 with "where to go on success" and "where to go on failure", and return "what
 runs first". Actions become vertices, conditions become branch points, and
 branch points are expanded into guards on the edges. For BT.CPP v4 a third
@@ -215,7 +215,7 @@ See [ADR 0005](adr/0005-python-minimal-dependencies.md).
 
 | You want to… | Touch |
 | --- | --- |
-| Support a new built-in node | `BUILTINS` in the parser, a `Semantics` member, a rule in `walk.py`, tests. |
+| Support a new built-in node | `BUILTINS` in the parser, a `Semantics` member, a rule in `walk.py`, tests, and a row in [the node support table](walk.md#node-support). |
 | Support a new tree format | A new module in `beehave/parsers/` producing a `Document`. |
 | Add an output format | A new module in `beehave/render/` and an entry in `FORMATS`. |
 | Add a field to the JSON | `beehave/render/json.py` and `beehave/schemas/action-graph-3.json` (and its copy in `docs/schema/`); the tests refuse a field the schema does not describe. Only add: see the compatibility promise in [ADR 0018](adr/0018-phase-view-schema-and-viewer.md). |

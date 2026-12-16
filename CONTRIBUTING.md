@@ -170,7 +170,7 @@ tests/
 
 examples/             # aerial, mobile and manipulation trees, tested in tests/unit/test_examples.py
 experiments/          # spikes that are not part of the package (ltl/: temporal safety rules)
-scripts/              # the release script, refresh the graphs shown in the docs, sync brand assets
+scripts/              # the release script; refresh the graphs, the examples page and the brand assets of the docs
 
 docs/
 ├── guide/            # user documentation
@@ -334,7 +334,7 @@ four places, each driven by a failing test:
 3. **Walk.** In `tests/unit/test_walk.py`, write the edges you expect. Then add
    the rule to `_Walker.compile` in `src/beehave/walk.py`. Most rules are a
    choice of success and failure continuations; the
-   [walk rules table](docs/design/phase-1.md#the-walk)
+   [walk rules table](docs/design/walk.md#the-walk)
    shows the existing ones.
    - If the walk cannot model the node exactly, walk it with the closest
      approximation **and** add it to `_APPROXIMATIONS` with a one-line
@@ -345,7 +345,7 @@ four places, each driven by a failing test:
      to the tree strategy. An exact rule is not done until the property test
      covers it.
 4. **Docs and changelog.** Add the node to the *Node support* table (and the
-   walk rules table if it has a new rule) in `docs/design/phase-1.md`, and add
+   walk rules table if it has a new rule) in `docs/design/walk.md`, and add
    a line under `## [Unreleased]` in `CHANGELOG.md`.
 
 Custom (user-defined) nodes need no code: they are classified by
@@ -393,6 +393,12 @@ uv run --python 3.13 --group docs zensical build --clean --strict   # what CI ru
 exist.
 
 - User-facing behaviour changes need a docs update in the same pull request.
+- The Examples page of the site (`docs/guide/examples.md`) is written from
+  `examples/README.md`: edit the README, then run
+  `python3 scripts/sync_examples_page.py`. A test fails when the two differ.
+- What Beehave does with each node type today is in
+  `docs/design/walk.md`. `docs/design/phase-1.md` is a historical document;
+  do not update it.
 - Write short sentences and show real output. If you add an example, run it
   and paste what Beehave actually prints.
 - **Design decisions are recorded as ADRs** in `docs/design/adr/`. A change to
