@@ -19,6 +19,11 @@ say what a custom control or decorator behaves like::
       - LogMessage
     packages:              # where <include ros_pkg="..."> finds a package
       my_robot_bt: src/my_robot_bt
+    safety:                # actions the robot relies on to stay safe
+      actions: [LandNow, EmergencyStop]
+    lint:                  # turn a rule off, or change its severity
+      masked-failure: off
+      fall-through: error
 """
 
 from __future__ import annotations
@@ -29,14 +34,18 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
+from beehave.diagnostics import Severity
 from beehave.errors import ConfigError
 from beehave.presets import PRESETS, NodePreset, resolve
+from beehave.rules import RULES, find_rule
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
 DEFAULT_CONFIG_NAMES = ("beehave.yaml", ".beehave.yaml")
-_KNOWN_KEYS = frozenset({"conditions", "actions", "nodes", "bookkeeping", "packages"})
+_KNOWN_KEYS = frozenset(
+    {"conditions", "actions", "nodes", "bookkeeping", "packages", "safety", "lint"}
+)
 
 
 @dataclass(frozen=True)
@@ -65,6 +74,11 @@ class Config:
         bookkeeping: Actions that do not act on the world (logging, blackboard
             helpers), by node type. They are left out of the action graph and
             the edges through them are joined up.
+        safety: Actions the robot relies on to stay safe (an emergency landing,
+            an emergency stop), by node type or instance name. ``beehave lint``
+            is stricter about what follows their failure.
+        lint: Lint rules whose severity the project changes, by rule ID;
+            ``None`` turns the rule off.
     """
 
     conditions: frozenset[str] = frozenset()
@@ -72,6 +86,8 @@ class Config:
     packages: Mapping[str, Path] = field(default_factory=dict, hash=False)
     nodes: Mapping[str, NodePreset] = field(default_factory=dict, hash=False)
     bookkeeping: Mapping[str, Bookkeeping] = field(default_factory=dict, hash=False)
+    safety: frozenset[str] = frozenset()
+    lint: Mapping[str, Severity | None] = field(default_factory=dict, hash=False)
 
     def __post_init__(self) -> None:
         both = self.conditions & self.actions
@@ -93,6 +109,10 @@ class Config:
             if entry.behaves_like not in PRESETS:
                 msg = f"node {name}: unknown preset '{entry.behaves_like}'"
                 raise ConfigError(msg)
+        unknown = sorted(set(self.lint) - RULES.keys())
+        if unknown:
+            msg = f"unknown lint rule(s): {', '.join(unknown)}"
+            raise ConfigError(msg)
 
     @property
     def declared(self) -> frozenset[str]:
@@ -161,6 +181,8 @@ def config_from_dict(
         packages=_packages(data.get("packages"), source, Path(base_dir or ".")),
         nodes=_nodes(data.get("nodes"), source),
         bookkeeping=_bookkeeping(data.get("bookkeeping"), source),
+        safety=_safety(data.get("safety"), source),
+        lint=_lint(data.get("lint"), source),
     )
 
 
@@ -251,3 +273,39 @@ def _bookkeeping(value: Any, source: str) -> dict[str, Bookkeeping]:
             raise ConfigError(usage)
         entries[name] = Bookkeeping(never_fails=options.get("never_fails", False))
     return entries
+
+
+def _safety(value: Any, source: str) -> frozenset[str]:
+    if value is None:
+        return frozenset()
+    if not isinstance(value, dict) or set(value) - {"actions"}:
+        msg = f"{source}: 'safety' must be a mapping with the key 'actions'"
+        raise ConfigError(msg)
+    return _names(value.get("actions"), "safety.actions", source)
+
+
+def _lint(value: Any, source: str) -> dict[str, Severity | None]:
+    if value is None:
+        return {}
+    levels = ", ".join(s.value for s in Severity)
+    if not isinstance(value, dict):
+        msg = f"{source}: 'lint' must map rule names to off, {levels}"
+        raise ConfigError(msg)
+    rules: dict[str, Severity | None] = {}
+    for key, level in value.items():
+        rule = find_rule(key) if isinstance(key, str) else None
+        if rule is None:
+            known = ", ".join(r.name for r in RULES.values())
+            msg = f"{source}: lint: unknown rule '{key}'; one of: {known}"
+            raise ConfigError(msg)
+        # YAML reads a bare `off` as false and `on` as true.
+        if level is False or level == "off":
+            rules[rule.id] = None
+        elif level is True or level == "on":
+            rules[rule.id] = rule.severity
+        elif isinstance(level, str) and level in {s.value for s in Severity}:
+            rules[rule.id] = Severity(level)
+        else:
+            msg = f"{source}: lint: {key} must be off, on, {levels}"
+            raise ConfigError(msg)
+    return rules
