@@ -100,6 +100,14 @@ listed here under **Changed** or **Removed**.
   in Markdown), and its JSON has `only_hash_differs`
   (`GraphDiff.only_hash_differs`). The exit code of `--exit-code` still
   follows `changed`.
+- The HTML viewer no longer writes labels across the rail of halted
+  transitions. The rail stood at a fixed distance from the boxes, and the
+  labels of the arcs on the right ran through it and over its stubs: on the
+  drone example with a phase open, "battery critical", "interrupted because
+  battery not critical" and "battery too low for the survey". The rails now
+  stand to the right of every arc label, a label moves down past a stub
+  instead of sitting on it, and the reason of a rail is written to the right
+  of all rails. The JavaScript API is unchanged; the page can be wider.
 - Version 2 documents were written by Beehave 0.5 to 0.10, not "0.5 to 0.9"
   as the 0.11.0 notes, the guides and `beehave.schema` said: 0.10.0 also
   writes `"version": 2`.
