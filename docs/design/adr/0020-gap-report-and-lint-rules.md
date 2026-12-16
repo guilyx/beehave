@@ -1,4 +1,4 @@
-# 0016. Find gaps with lint rules, and keep the noise low
+# 0020. Find gaps with lint rules, and keep the noise low
 
 - **Status:** Accepted
 - **Date:** 2026-12-16

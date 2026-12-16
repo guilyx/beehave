@@ -8,7 +8,7 @@ BehaviorTree.CPP examples, the Groot test data, Nav2 (Humble and Jazzy),
 BehaviorTree.ROS2, AutoAPMS, the LiteBT conformance corpus, Scan-N-Plan and
 the py_trees demos. Every finding was read, and a rule whose findings a tree
 author would call wrong was tuned or cut
-([ADR 0016](adr/0016-gap-report-and-lint-rules.md)).
+([ADR 0020](adr/0020-gap-report-and-lint-rules.md)).
 
 The text report of every public tree is pinned by
 `tests/integration/test_gap_reports.py`, and so are the totals below, so they

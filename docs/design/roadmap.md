@@ -143,7 +143,7 @@ Details: [Phase 1 specification](phase-1.md).
   and state machines need.
 - Gap report: actions with no failure path, unreachable actions, loops with
   no exit. Done as [`beehave lint`](../guide/lint.md)
-  ([ADR 0016](adr/0016-gap-report-and-lint-rules.md),
+  ([ADR 0020](adr/0020-gap-report-and-lint-rules.md),
   [results](gap-report-results.md)), except loops with no exit, which wait
   for loop edges.
 - Run on many real trees and record the metrics: the corpus study (QM6) for
@@ -355,7 +355,7 @@ across formats.
 | | Item | Effort | Needs | Milestone |
 | --- | --- | --- | --- | --- |
 | **QM1** | **Quality report** (`beehave stats --quality`): depth, branching, share of custom nodes, subtree reuse, elements per action, cyclomatic number, paths to `SUCCESS`, share of actions with failure handling. | S | | M1 |
-| **QM2** | **`beehave lint`, tree rules** (partly done: masked failures, dead alternatives and the per-rule switch; the async rule waits for F4a, and the blackboard rule was left out as too noisy without port directions, see [ADR 0016](adr/0016-gap-report-and-lint-rules.md)). Several async children in a `ReactiveSequence` ([#875](https://github.com/BehaviorTree/BehaviorTree.CPP/issues/875)), failure masked by `ForceSuccess` or `Inverter` over an action, dead alternatives, a blackboard key read before any write. Each rule can be turned off in `beehave.yaml`. | S–M | FD6; the async rule needs F4a | M1, async rule M3 |
+| **QM2** | **`beehave lint`, tree rules** (partly done: masked failures, dead alternatives and the per-rule switch; the async rule waits for F4a, and the blackboard rule was left out as too noisy without port directions, see [ADR 0020](adr/0020-gap-report-and-lint-rules.md)). Several async children in a `ReactiveSequence` ([#875](https://github.com/BehaviorTree/BehaviorTree.CPP/issues/875)), failure masked by `ForceSuccess` or `Inverter` over an action, dead alternatives, a blackboard key read before any write. Each rule can be turned off in `beehave.yaml`. | S–M | FD6; the async rule needs F4a | M1, async rule M3 |
 | **QM3** | **Graph rules** (partly done: the gap report, both fall-through rules, `safety:` tags and repeated checks; guards that overlap cannot occur in raw guards, and loops with no exit wait for FD5). The Phase 2 gap report, plus: fall-through after a failed safety action, an unguarded way back to the mission start (`LandNow → Arm` in our drone example), guards that never hold or that overlap, conditions checked twice. | M | Phase 2; `safety:` tags in `beehave.yaml` | M4 |
 | **QM4** | **`beehave diff old new`** (done). Actions and edges added and removed, changed guards, ends that became reachable or unreachable, and a score: transition precision, recall and F1. Markdown and JSON. | S–M | FD2 | M2 |
 | **QM5** | **`beehave eval`.** Grade generated trees against a reference, in steps: it parses; it fits the node palette; nothing is approximated; it is lint-clean; its transitions match (F1). Reads BTGenBot's JSON too. | M | QM2, QM4, F4b | M4 |

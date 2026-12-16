@@ -22,7 +22,7 @@ new ADR that supersedes the old one.
 | [0014](0014-bookkeeping-actions.md) | Leave bookkeeping actions out of the graph, and keep their results as guards | Accepted |
 | [0015](0015-graph-diff-by-path.md) | Diff action graphs by stable path, and pair moved actions | Accepted |
 | [0016](0016-simplified-guards.md) | Simplify guards after the walk, by default, over the checks the walk tells apart | Accepted |
-| [0016](0016-gap-report-and-lint-rules.md) | Find gaps with lint rules, and keep the noise low | Accepted |
+| [0020](0020-gap-report-and-lint-rules.md) | Find gaps with lint rules, and keep the noise low | Accepted |
 
 To propose a decision, copy [the template](template.md), take the next number,
 and open a pull request. Discussion happens on the pull request.
