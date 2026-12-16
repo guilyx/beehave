@@ -28,6 +28,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from beehave._escape import code_span
 from beehave.graph import START, VertexKind
 from beehave.hashing import graph_hash
 
@@ -330,9 +331,15 @@ class GraphDiff:
         return "\n".join(lines) + "\n"
 
     def to_markdown(self) -> str:
-        """Render the diff as Markdown, for a pull-request comment."""
-        title = f"### Action graph diff: `{self.old_tree}` → `{self.new_tree}`\n\n"
-        moved = "".join(f"- `{a}` → `{b}`\n" for a, b in self.moved_actions)
+        """Render the diff as Markdown, for a pull-request comment.
+
+        Every name from the trees is a code span that nothing in it can end,
+        so a tree cannot write a heading, a link, an image, HTML or a mention
+        into the comment.
+        """
+        code = code_span
+        title = f"### Action graph diff: {code(self.old_tree)} → {code(self.new_tree)}\n\n"
+        moved = "".join(f"- {code(str(a))} → {code(str(b))}\n" for a, b in self.moved_actions)
         moved = f"\n**Actions moved** (path changed only)\n\n{moved}" if moved else ""
         if not self.changed:
             return title + "No change to the action graph.\n" + moved
@@ -354,33 +361,33 @@ class GraphDiff:
             ),
         ]
         sections = [
-            ("Actions added", [f"`{self._name(k)}`" for k in self.added_actions]),
-            ("Actions removed", [f"`{self._name(k)}`" for k in self.removed_actions]),
+            ("Actions added", [code(self._name(k)) for k in self.added_actions]),
+            ("Actions removed", [code(self._name(k)) for k in self.removed_actions]),
             (
                 "Actions changed",
                 [
-                    f"`{self._name(c.key)}`: {name} `{_show(old)}` → `{_show(new)}`"
+                    f"{code(self._name(c.key))}: {name} {code(_show(old))} → {code(_show(new))}"
                     for c in self.changed_actions
                     for name, (old, new) in c.changes.items()
                 ],
             ),
-            ("Transitions added", [f"`{self._arrow(t)}`" for t in self.added_transitions]),
-            ("Transitions removed", [f"`{self._arrow(t)}`" for t in self.removed_transitions]),
+            ("Transitions added", [code(self._arrow(t)) for t in self.added_transitions]),
+            ("Transitions removed", [code(self._arrow(t)) for t in self.removed_transitions]),
             (
                 "Guards changed",
                 [
-                    f"`{self._arrow(Transition(g.source, g.outcome, g.target))}`: "
+                    f"{code(self._arrow(Transition(g.source, g.outcome, g.target)))}: "
                     + ", ".join(
-                        [f"removed `[{_text(old)}]`" for old in g.removed]
-                        + [f"added `[{_text(new)}]`" for new in g.added]
+                        [f"removed {code(f'[{_text(old)}]')}" for old in g.removed]
+                        + [f"added {code(f'[{_text(new)}]')}" for new in g.added]
                     )
                     for g in self.changed_guards
                 ],
             ),
             (
                 "Reachability",
-                [f"`{self._name(k)}` became reachable" for k in self.became_reachable]
-                + [f"`{self._name(k)}` became unreachable" for k in self.became_unreachable],
+                [f"{code(self._name(k))} became reachable" for k in self.became_reachable]
+                + [f"{code(self._name(k))} became unreachable" for k in self.became_unreachable],
             ),
         ]
         for heading, items in sections:

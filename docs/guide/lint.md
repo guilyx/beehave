@@ -354,6 +354,17 @@ $ beehave lint trees/mission.xml -q --exit-code --fail-on error  # fails on erro
 $ beehave lint trees/mission.xml -f markdown -o gaps.md --exit-code
 ```
 
+The tree may come from someone else's pull request, and the comment is posted
+under your bot's name. So every name from a tree is written as a code span
+that nothing inside it can end, and line breaks and control characters in a
+name are written out (`\n`). A tree cannot put a heading, a link, an image,
+HTML or an `@mention` in the comment: GitHub leaves code spans alone. The
+message of a finding is a sentence with names in it: its Markdown characters
+are escaped, and a word with `@`, `://` or `www.` in it is written as a code
+span, because GitHub links mentions and bare URLs after the Markdown is
+rendered, where an escape no longer shows.
+What a name can still do is read like a sentence, inside its code span.
+
 `-t`, `--py-trees`, `--kwargs`, `-c`, `--package`, `--raw-guards` and `-q`
 work like in `beehave graph`.
 

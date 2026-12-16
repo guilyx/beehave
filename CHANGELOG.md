@@ -38,6 +38,16 @@ listed here under **Changed** or **Removed**.
   `javascript:` link, or a Mermaid `%%{init: ...}%%` directive. Control
   characters in the comment are now written out (`\n`), and the Mermaid
   comment never has two `%` in a row. Quoted labels were already safe.
+- `beehave diff -f markdown` and `beehave lint -f markdown` no longer let a
+  name from a tree write Markdown into the pull-request comment they are
+  made for. A name with a backtick and a line break in it ended its code
+  span and went on as a heading, a link, an image, raw HTML and an
+  `@mention`, under the name of whoever posts the comment. Every name is now
+  a code span with a delimiter longer than any run of backticks inside, with
+  control characters written out; the message of a lint finding has its
+  Markdown characters escaped, and its words with `@`, `://` or `www.` are
+  code spans. A location such as `<string>:1` is now written `\<string>:1`,
+  which reads the same once rendered.
 
 ### Fixed
 

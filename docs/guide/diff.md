@@ -100,6 +100,13 @@ $ git show main:trees/mission.xml > /tmp/base.xml
 $ beehave diff /tmp/base.xml trees/mission.xml -f markdown -o graph-diff.md --exit-code
 ```
 
+The tree may come from someone else's pull request, and the comment is posted
+under your bot's name. So every name from a tree is written as a code span
+that nothing inside it can end, and line breaks and control characters in a
+name are written out (`\n`). A tree cannot put a heading, a link, an image,
+HTML or an `@mention` in the comment: GitHub leaves code spans alone.
+What a name can still do is read like a sentence, inside its code span.
+
 `-t` picks the tree in both, and `-c` and `--package` work like in
 `beehave graph`: the config applies to both sides. Operator labels from the
 config's [ontology](configuration.md#operator-labels) are not compared: the

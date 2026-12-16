@@ -48,6 +48,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from beehave._escape import code_span, markdown_text
 from beehave.config import Config
 from beehave.diagnostics import Severity
 from beehave.graph import FAILURE, START, SUCCESS, Outcome, VertexKind
@@ -254,25 +255,32 @@ class GapReport:
     def to_markdown(self, labels: Labels | str = Labels.NODE) -> str:
         """Render the report as Markdown, for a pull-request comment.
 
+        Names from the tree are code spans and the messages are escaped, so
+        nothing in a tree is Markdown in the comment: no heading, link,
+        image, HTML or mention.
+
         Args:
             labels: Which names the witness edges show, as for :meth:`to_text`.
         """
         names = display_names(self.graph, labels)
-        out = [f"### Gap report: `{self.graph.tree}`\n\n", self._summary().capitalize() + ".\n"]
+        title = f"### Gap report: {code_span(self.graph.tree)}\n\n"
+        out = [title, self._summary().capitalize() + ".\n"]
         for f in self.findings:
             level = f.severity.value + (", under approximation" if f.approximate else "")
             out.append(f"\n- **{level}** `{f.rule.id}` [{f.rule.name}]({f.rule.help_url}): ")
-            out.append(f"{f.message}\n")
+            out.append(f"{markdown_text(f.message)}\n")
             if f.path:
-                where = f" ({f.location})" if f.location else ""
-                out.append(f"    - node `{f.path}`{where}\n")
+                where = markdown_text(f" ({f.location})") if f.location else ""
+                out.append(f"    - node {code_span(f.path)}{where}\n")
             out += [
-                f"    - edge `{_arrow(e, names, labels)}`{self._origin(e, f)}\n" for e in f.edges
+                f"    - edge {code_span(_arrow(e, names, labels))}"
+                f"{markdown_text(self._origin(e, f))}\n"
+                for e in f.edges
             ]
             if f.approximate:
-                nodes = ", ".join(f"`{p}`" for p in f.approximated_by)
+                nodes = ", ".join(code_span(p) for p in f.approximated_by)
                 out.append(f"    - approximated: {nodes}\n")
-        out += [f"\nNote: {note}.\n" for note in self.notes]
+        out += [f"\nNote: {markdown_text(note)}.\n" for note in self.notes]
         return "".join(out)
 
     def _exactly(self, severity: Severity) -> int:
