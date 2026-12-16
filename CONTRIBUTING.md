@@ -296,7 +296,8 @@ Custom (user-defined) nodes need no code: they are classified by
 
 The JSON output is a contract. `tests/unit/test_schema.py` renders every
 example and public tree and checks it against
-`src/beehave/schemas/action-graph-1.json`, in a strict form that refuses any
+`src/beehave/schemas/action-graph-2.json`, with simplified and with raw
+guards, in a strict form that refuses any
 field the schema does not describe. So a new field needs a schema entry in
 the same change, and a copy of the schema in `docs/schema/`. Only add
 fields: removing or redefining one is a new major version

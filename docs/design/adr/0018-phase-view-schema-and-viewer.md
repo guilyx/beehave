@@ -28,6 +28,10 @@ Forces:
   ([ADR 0005](0005-python-minimal-dependencies.md)).
 - Hashes and committed outputs must not move when a config gains phases
   ([ADR 0012](0012-graph-and-tree-hashes.md), ADR 0017).
+- A guard is a formula, and the edges between two actions are already merged
+  ([ADR 0016](0016-simplified-guards.md)). The JSON document is version 2
+  because of it. A check is a condition key at an epoch, and epochs are
+  counted from the action a transition leaves.
 - A ground station is often offline, and its screen is crowded.
 - The strings of a tree (node names, port values, labels) are untrusted
   input: a tree file may come from anywhere.
@@ -64,16 +68,46 @@ still wants one row per phase name can group visits by their `phase`.
   one say what to add to the config.
 - **Edges.** Each transition between two different boxes gives a phase edge;
   transitions inside a box are the box's own detail. Transitions with the
-  same source box, target box and outcome are merged into one edge. Its guard
-  is the part every merged transition shares; `exact` says whether that is
-  the whole guard of each of them, and `transitions` lists them (indexes into
-  the graph's edges), so a UI can expand an edge like it expands a box. The
-  outcome of a phase edge is the outcome of the action the phase was left
-  from, not a verdict on the phase. So two edges may leave one box with the
-  same words (`Pick --[success]--> Place` after the lift,
-  `Pick --[success]--> Abort` after a safe release); the renderers then name
-  the action each one leaves from (`LiftObject: success`). No guard is
-  simplified here; that stays with Phase 2.
+  same source box, target box and outcome are merged into one edge, and
+  `transitions` lists them (indexes into the graph's edges), so a UI can
+  expand an edge like it expands a box. The outcome of a phase edge is the
+  outcome of the action the phase was left from, not a verdict on the phase.
+  So two edges may leave one box with the same words
+  (`Pick --[success]--> Place` after the lift, `Pick --[success]--> Abort`
+  after a safe release); the renderers then name the action each one leaves
+  from (`LiftObject: success`).
+- **The guard of a phase edge** is a `Guard`, a formula like a transition's.
+  The rule: it never names a condition that does not hold on every
+  transition the edge stands for. It is built in two steps.
+    1. *Per action.* The transitions that leave one action with one outcome
+       are ways out of one decision, over the same checks. So the guards of
+       those that reach the target box are merged with the minimiser of
+       ADR 0016, by the same argument: their disjunction is exactly "this
+       action leads to that box". `A and B` into one action of the box and
+       `A and not B` into another is `A`.
+    2. *Across actions.* When every action the edge leaves from gives the
+       same formula, that formula is the guard, and `exact` is true: each of
+       them goes on to the target box exactly when it holds. When they
+       differ, nothing is merged across them. Two actions do not share a
+       check: an epoch is counted from the action, so the same key at the
+       same epoch after two actions is two checks made at two times, and a
+       formula over both would be read as one condition. The guard then
+       keeps only the terms that every alternative of every one of those
+       formulas has, as one conjunction, and `exact` is false. The same is
+       done when the transitions of one edge check more than 16 different
+       things, the cap of ADR 0016.
+  `exact` therefore means "this is the whole condition for going from one box
+  to the other", not "each merged transition has exactly this guard": which
+  action of the target box comes next is the box's detail. Showing the
+  disjunction of what the actions require (`C or E`) was rejected: it is
+  true, but an operator reads it as "C is enough", which it is not after the
+  action that needs `E`. When unsure the view shows less and says so.
+- **Raw guards.** The view is computed from the graph it is given.
+  `--raw-guards --view phases` gives the same boxes and the same edges; step 1
+  merges the ways through the tree itself, so the guards say the same (up to
+  the cap, above which the raw view shows less). `transitions` then index the
+  raw edges. A raw phase view with one edge per way was rejected: a phase
+  edge is a merge by definition, and its `transitions` already give the ways.
 - `START`, `SUCCESS`, `FAILURE` and `SKIPPED` are kept as they are.
 - The view is hierarchical: phase visit → its actions → the action graph. It
   is computed from the annotated graph by `beehave.phase_view(graph)`. The
@@ -90,9 +124,21 @@ still wants one row per phase name can group visits by their `phase`.
   on one `graph_hash`, and two files can drift apart.
 - The document is described by a JSON Schema (draft-07, the draft with the
   widest tool support), shipped in the package
-  (`beehave/schemas/action-graph-1.json`), printed by `beehave schema`,
+  (`beehave/schemas/action-graph-2.json`), printed by `beehave schema`,
   returned by `beehave.json_schema()`, and served by the docs site at its
   `$id`.
+- **The schema is for version 2, and there is none for version 1.** The
+  document became version 2 when guards became formulas (ADR 0016), before
+  any schema was released. The promise below says a major change publishes a
+  new file "next to the old one"; here there is no old one to keep. A schema
+  for version 1 would describe documents that were never published with a
+  schema, and that no code in the repository writes any more, so the tests
+  could not hold it to a renderer. Readers of version 1 documents have the
+  0.4.0 documentation. The schema of version 2 requires every field the
+  renderer writes, `guards`, `epoch`, `text`, `operator`, `operator_label`
+  and `phase_view` included: version 2 has not been released without them.
+  `phase_view.edges[].guard` uses the same guard language as `edges[].guard`:
+  a list of alternatives, each a non-empty list of terms.
 - **Compatibility promise.** `version` in the document is the major version
   and the number in the schema's file name. Within one major version we only
   add: a new optional field, a new value where the schema says a string is
@@ -160,7 +206,13 @@ RT8. Both sides meet at this event and at the vertex ids of the document.
   small: a mission that alternates between two phases ten times has twenty
   visits. That is the honest picture of that mission.
 - Merged edges can hide detail: `exact: false` means "open the edge". The
-  text form shows it as `and ...`.
+  text form shows it as `and ...`. An edge left from several actions that
+  require different things often shows no condition at all, only `and ...`.
+- The phase view depends on the minimiser of ADR 0016, like the graph's own
+  guards. It is outside the graph hash, so a change to the minimiser moves
+  the phase view's guards without moving a hash.
+- An exact phase edge may show a shorter guard than any transition behind
+  it. A UI that expands the edge shows more terms, not other ones.
 - Collapsing is still an abstraction. A path through two phase edges exists
   only if some action inside the middle box links them; the expanded box
   shows whether it does.
@@ -169,8 +221,16 @@ RT8. Both sides meet at this event and at the vertex ids of the document.
   there are two files to keep identical (a test checks that too).
 - The viewer's layout is deliberately plain. It reads well up to a few dozen
   boxes; beyond that a UI should draw the document its own way.
-- The merge of transitions exists twice, in Python for the document and in
-  the viewer's script for a half-open view. They must agree.
+- The viewer does not repeat the merge. For an arc between two boxes of the
+  phase view it reads `guard` and `exact` from the document. For a half-open
+  view (one phase open, its neighbour closed) the document has no edge, and
+  the script has no minimiser: it shows one guard as it is, equal guards
+  once, and otherwise the terms every alternative of every transition has,
+  followed by "…". That is the conservative half of the rule above, so a
+  half-open arc can show less than the closed one, never something else.
+- The viewer writes a formula the way the text output does (`A or (B and
+  not C)`), with each term in the operator's words where the ontology has
+  them. The two are kept in step by the browser tests.
 - No JavaScript runtime is part of the test dependencies. The unit tests
   check from Python what the page embeds and escapes; a second set of tests
   runs the script in a headless browser and is skipped where none is

@@ -60,31 +60,43 @@ listed here under **Changed** or **Removed**.
   `Literal.operator_label`, `Analysis.ontology` and `Stats.ontology`;
   `Guard.format(text)` writes a guard's formula with each literal in the
   caller's words.
-
 - JSON Schema: the document `beehave graph -f json` writes is described by a
   published schema (draft-07). `beehave schema` prints it,
   `beehave.json_schema()` returns it, it ships in the package
-  (`beehave/schemas/action-graph-1.json`) and the docs site serves it at its
-  `$id`. `version` in the document is the major version: within one version
-  fields are only added, and readers must ignore the ones they do not know.
-  Every example and public tree is checked against the schema in the tests;
-  Beehave gains no dependency.
+  (`beehave/schemas/action-graph-2.json`) and the docs site serves it at its
+  `$id`. It describes version 2 of the document: a guard as a list of
+  alternatives of terms, `epoch`, `guards`, `operator`, `operator_label`,
+  `text` and `phase_view`, all required. There is no schema for version 1,
+  which was never published with one. `version` in the document is the major
+  version: within one version fields are only added, and readers must ignore
+  the ones they do not know. Every example and public tree is checked against
+  the schema in the tests, with simplified and with raw guards; Beehave gains
+  no dependency.
 - Phase view: `beehave graph --view phases` (and `view="phases"` on `to_text`,
   `to_mermaid` and `to_dot`) collapses the action graph into the task phases
   of the ontology: `Transit --[failure]--> Return`. A box is a phase *visit*:
   actions of one phase linked by transitions inside it, so a phase reached at
   two places gives `Land#1` and `Land#2`. Transitions with the same ends and
-  outcome are merged, keeping the guard terms they share (`and ...` when
-  there is more). Actions without a phase stay as themselves and are reported
-  once (`phase-unphased`). Without an ontology or without phases the command
-  says what to add.
+  outcome are merged into one arrow. Its guard is a formula like a
+  transition's (`success and (DoorOpen or HasKey)`): the guards one action
+  has into the target box are merged and simplified, and when the actions
+  the arrow leaves from require different things it keeps only what they all
+  require and ends with `and ...`. It never names a condition that does not
+  hold on a transition it stands for. `--raw-guards` gives the same phase
+  view over the raw edges. Actions without a phase stay as themselves and
+  are reported once (`phase-unphased`). Without an ontology or without phases
+  the command says what to add
+  ([ADR 0018](docs/design/adr/0018-phase-view-schema-and-viewer.md)).
 - JSON: `phase_view` holds that view (`order`, `nodes`, `edges`, `unphased`),
-  each phase listing its actions and each edge the transitions it stands
-  for; `null` when no action has a phase. The schema version stays 1.
+  each phase listing its actions and each edge its `guard` (alternatives of
+  terms, like `edges[].guard`), whether that is the whole condition
+  (`exact`) and the `transitions` it stands for; `null` when no action has a
+  phase. It is part of version 2 and does not bump it.
 - Viewer: `beehave graph -f html` (and `beehave.to_html(graph)`) writes one
   self-contained HTML page that draws the phase view: no build step, no
   framework, no network request. A phase opens into its actions, with guards
-  on the arcs, and a button switches between operator labels and node names.
+  on the arcs, written as formulas (`door open or (has key and not locked)`),
+  and a button switches between operator labels and node names.
   A host page drives it live through `window.beehaveViewer`:
   `setStatus({action, status})`, `setTerminal("SUCCESS" | "FAILURE" | null)`
   and `reset()`, or the same events as JSON lines through `receive(text)` and
@@ -92,8 +104,8 @@ listed here under **Changed** or **Removed**.
   phase and its ways out are highlighted ("on failure, if battery low →
   Flying home"), and the path taken stays marked. Strings from the tree are
   only ever written as text.
-- JSON: every guard term has `text`, the term as the text output shows it
-  (`not IsBatteryOK`).
+- JSON: every guard term (`edges[].guard[][]`) has `text`, the term as the
+  text output shows it (`not IsBatteryOK`).
 - Python: `beehave.phase_view`, `require_phase_view`, `PhaseView`, `Phase`,
   `PhaseEdge`, `View` and `to_html`; `Analysis.phase_view` and
   `ActionGraph.phases`.

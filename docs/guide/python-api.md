@@ -151,6 +151,8 @@ data.
 view = result.phase_view  # or beehave.phase_view(result.graph)
 [phase.label for phase in view.phases]  # ['Takeoff', 'Transit', ..., 'Land#1', 'Land#2']
 view.outgoing("p1")  # the PhaseEdges leaving Takeoff
+[(str(edge.guard), edge.exact) for edge in view.outgoing("p1")]
+# [('IsBatteryOK', True), ('not IsBatteryOK', True), ('', True)]
 view.unphased  # ids of the actions without a phase
 
 beehave.to_text(result.graph, view="phases")  # also to_mermaid and to_dot
@@ -162,7 +164,13 @@ The view is empty (and false) when no action has a phase;
 `beehave.require_phase_view(graph)` raises a `BeehaveError` that says what
 to add, and so do the renderers with `view="phases"`. Phases are an
 annotation, like the labels: outside the hash, equality and `diff_graphs`.
-See [Phase view, schema and viewer](operator-view.md).
+
+The guard of a `PhaseEdge` is a `Guard`, like an `Edge`'s. It never says more
+than every transition behind the edge requires; `exact` is false when it
+says less ([Guards on the arrows](operator-view.md#guards-on-the-arrows)).
+The view is made from the graph it is given: from one built with
+`simplify=False` it has the same boxes and edges, and `transitions` index
+the raw edges. See [Phase view, schema and viewer](operator-view.md).
 
 ## Node ids
 
@@ -213,7 +221,7 @@ See [Comparing two trees](diff.md).
 | `Ontology`, `OntologyEntry` | The `ontology` section of the config. |
 | `PhaseView` | The graph collapsed into phases: `order`, `phases`, `boxes`, `edges`, `unphased`, `diagnostics`; `box_of(id)`, `phase(id)`, `outgoing(id)`, `sources(edge, graph)`. |
 | `Phase` | One phase visit: `id` (`p1`…), `name`, `visit` out of `visits`, `actions`, and `label` (`Land#1`). |
-| `PhaseEdge` | `source`, `target`, `outcome`, the shared `guard`, `exact`, and `transitions` (indexes into `ActionGraph.edges`). |
+| `PhaseEdge` | `source`, `target`, `outcome`, `guard` (a `Guard`: what holds whenever the mission goes this way), `exact` (whether that is the whole condition, or only the terms the actions it leaves from all require), and `transitions` (indexes into `ActionGraph.edges`). |
 | `Labels`, `View` | The choices of `labels=` (`node`, `operator`) and `view=` (`actions`, `phases`). |
 | `NodeRef` | Where a vertex or a condition comes from: `path`, `uid`, `index`, `runtime_path`, `runtime_id(scheme)`. |
 | `IdScheme` | `BTCPP_V4` (from 1) or `PREORDER` (from 0). |

@@ -34,7 +34,7 @@ skips it and renders the walk's graph.
 | Walk | `beehave.walk` | `FlatTree` | `ActionGraph` | For each action: what runs next on success, on failure, and under which guard. |
 | Simplify | `beehave.simplify` | `ActionGraph` | `ActionGraph` | Merge the edges between two vertices and minimise their guard (`beehave.logic`). |
 | Label | `beehave.ontology` | `ActionGraph` + `FlatTree` + `Ontology` | `ActionGraph` | Add operator labels, phases and tags from the config. Optional; changes no name, edge or hash. |
-| Collapse | `beehave.phases` | `ActionGraph` | `PhaseView` | Group the actions into phase visits and merge the transitions between them. Optional; needs phases from the ontology. |
+| Collapse | `beehave.phases` | `ActionGraph` | `PhaseView` | Group the actions into phase visits and merge the transitions between them; the guards one action has into a box are merged with the minimiser of Simplify. Optional; needs phases from the ontology. Works on the simplified graph and on the raw one. |
 | Render | `beehave.render` | `ActionGraph` | `str` | Text, Mermaid, Graphviz DOT, JSON, HTML. Each takes the action graph or its phase view. |
 | Stats | `beehave.stats` | `FlatTree` + `ActionGraph` | `Stats` | Size, reduction, longest guard, breakage. |
 
@@ -185,5 +185,5 @@ See [ADR 0005](adr/0005-python-minimal-dependencies.md).
 | Support a new built-in node | `BUILTINS` in the parser, a `Semantics` member, a rule in `walk.py`, tests. |
 | Support a new tree format | A new module in `beehave/parsers/` producing a `Document`. |
 | Add an output format | A new module in `beehave/render/` and an entry in `FORMATS`. |
-| Add a field to the JSON | `beehave/render/json.py` and `beehave/schemas/action-graph-1.json` (and its copy in `docs/schema/`); the tests refuse a field the schema does not describe. Only add: see the compatibility promise in [ADR 0018](adr/0018-phase-view-schema-and-viewer.md). |
+| Add a field to the JSON | `beehave/render/json.py` and `beehave/schemas/action-graph-2.json` (and its copy in `docs/schema/`); the tests refuse a field the schema does not describe. Only add: see the compatibility promise in [ADR 0018](adr/0018-phase-view-schema-and-viewer.md). |
 | Add a metric | `beehave/stats.py`. |

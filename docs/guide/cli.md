@@ -35,7 +35,7 @@ Builds the action graph of one tree.
 | `--kwargs JSON` | Arguments for the `--py-trees` function, as a JSON object, e.g. `'{"level": "all"}'`. |
 | `-f`, `--format FORMAT` | `text` (default), `mermaid`, `dot`, `json` or `html`. `html` is one self-contained page that draws the phase view and takes live status events ([the viewer](operator-view.md#the-viewer)); it needs phases, like `--view phases`. |
 | `--labels LABELS` | `node` (default): the names the tree uses. `operator`: the labels of the [ontology](configuration.md#operator-labels) in the config, where it has one, in the same guard formulas (`failure and (battery low or not GPS OK)`). Works with `--raw-guards`. JSON always has both; `html` starts with `operator` and has a button to switch. |
-| `--view VIEW` | `actions` (default): one box per action. `phases`: the graph collapsed into [phase visits](operator-view.md#the-phase-view), from the phases the ontology gives the actions. Fails with a message that says what to add when there is no ontology or no action has a phase. JSON always has both. |
+| `--view VIEW` | `actions` (default): one box per action. `phases`: the graph collapsed into [phase visits](operator-view.md#the-phase-view), from the phases the ontology gives the actions. Fails with a message that says what to add when there is no ontology or no action has a phase. With `--raw-guards` the phase view is the same picture; only the transitions behind each arrow are the raw ones. JSON always has both. |
 | `-o`, `--output FILE` | Write to a file instead of stdout. |
 | `--print-hash` | Print the graph hash and the tree hash instead of the graph ([Hashes](output-formats.md#hashes)). |
 | `--raw-guards` | Do not merge edges or simplify guards: one edge per way through the tree ([Guards](guards.md)). |
@@ -97,13 +97,13 @@ ReturnToLaunch
 ## `beehave schema`
 
 Prints the JSON Schema (draft-07) of the document `beehave graph -f json`
-writes. `NAME` is the document; `action-graph` is the default and the only
-one for now. `-o FILE` writes it to a file. See
+writes (version 2). `NAME` is the document; `action-graph` is the default
+and the only one for now. `-o FILE` writes it to a file. See
 [The JSON Schema](operator-view.md#the-json-schema) for what a version
 means.
 
 ```console
-$ beehave schema -o action-graph-1.json
+$ beehave schema -o action-graph-2.json
 ```
 
 ## py_trees trees

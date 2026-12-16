@@ -60,7 +60,15 @@ phase visit          Transit                       where in the mission
   outcome is carried by the line (solid or dashed) and the side (right or
   left), so it needs no words.
 - A **guard** is the condition on a transition. It is the only thing written
-  on an arrow.
+  on an arrow. It is a formula: "battery low", or "door open or (has key and
+  not locked)".
+- An arrow **between two phases** stands for every transition from an action
+  of the first to an action of the second. Its guard says what must hold for
+  the mission to go that way, and never more than each of those transitions
+  requires. When the actions it leaves from require different things, it
+  keeps what they all require and ends with "…": the operator is told that
+  there is more, not shown a condition that may not hold. Opening the phase
+  shows each transition.
 
 ## Three levels of detail
 

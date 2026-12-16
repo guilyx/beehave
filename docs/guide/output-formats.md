@@ -62,6 +62,13 @@ phases:
   ...
 ```
 
+An arrow's guard is a formula like a transition's
+(`success and (DoorOpen or HasKey)`). It ends with `and ...` when the
+actions the arrow leaves from require different things: the label then has
+only what they all require
+([Guards on the arrows](operator-view.md#guards-on-the-arrows)). With
+`--raw-guards` the phase view is the same picture.
+
 In Mermaid and DOT a phase is a heavier box that lists its actions. The
 default is `actions`, so phases never change a graph that is committed. JSON
 always carries both views. See
@@ -190,8 +197,10 @@ Adding fields does not bump it, so a reader must ignore the fields it does
 not know ([What a version means](operator-view.md#what-a-version-means)).
 Version 2 made `edges[].guard` a list of
 alternatives (in version 1 it was one flat list of terms, all of which had to
-hold) and added `guards` and `epoch`. `operator`, `operator_label`, `text`
-and `phase_view` were added without a bump.
+hold) and added `guards` and `epoch`. It also has `operator`,
+`operator_label`, `text` and `phase_view`. The published
+[JSON Schema](operator-view.md#the-json-schema) describes version 2 and
+requires every field shown here.
 
 ## HTML
 

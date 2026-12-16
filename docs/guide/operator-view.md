@@ -69,12 +69,55 @@ works with `-f text`, `mermaid` and `dot`, and with `--labels node` or
 - **The outcome is that of the action the phase was left from**, not a
   verdict on the phase. `Takeoff --[failure]--> FAILURE` means: an action of
   Takeoff failed, and the tree ended.
-- **The guard is what the merged transitions share.** When they differ
-  beyond that, the label ends with `and ...`: open the phase to see each.
+- **The guard is a formula, like a transition's**:
+  `Prepare --[success and (DoorOpen or HasKey)]--> Work`. It is what must
+  hold for the mission to go from one box to the other, whichever action of
+  the target box comes next
+  ([Guards on the arrows](#guards-on-the-arrows)).
+- **A label that ends with `and ...` is not the whole condition.** The
+  actions the arrow leaves from require different things; the label shows
+  what they all require, and nothing else. Open the phase to see each.
 - **When two arrows leave one box with the same words**, each names the
   action it leaves from: `Pick --[LiftObject: success]--> Place` and
   `Pick --[SafeRelease: success]--> Abort`.
 - `START`, `SUCCESS`, `FAILURE` and `SKIPPED` are kept as they are.
+
+### Guards on the arrows
+
+An arrow of the phase view never says more than every transition it stands
+for requires. Beehave works it out per action:
+
+1. Take one action the arrow leaves from. Its transitions into the target
+   box are the ways out of one decision, so their guards are merged and
+   simplified exactly like the edges between two actions
+   ([Guards](guards.md)). `success and E and C` into one action of the box
+   and `success and E and not C` into another give `success and E`: `C` only
+   picks the action inside the box.
+2. When every action the arrow leaves from gives the same formula, that is
+   the guard, and it is the whole condition: the mission goes that way
+   exactly when it holds.
+3. When they differ, nothing is merged across them, because two actions
+   never make the same check: each makes its own, at its own time. The arrow
+   keeps the terms that every one of them requires and ends with `and ...`.
+
+```text
+A --[success and C and G]--> D        Prepare --[success and G and ...]--> Work
+B --[success and E and G]--> D
+```
+
+Here `A` and `B` are both in `Prepare`. `G` holds whichever of them the
+mission leaves from, so the arrow says `G`; it says neither `C` nor `E`,
+and not `C or E` either.
+
+Step 3 also applies when the transitions of one arrow check more than 16
+different things: Beehave does not merge that many
+([Large guards](guards.md#large-guards)).
+
+With `--raw-guards` the phase view is the same picture: the same boxes, the
+same arrows, and guards that say the same. Only the transitions behind each
+arrow are the raw ones, one per way through the tree. (Where those ways check
+more than 16 different things, the raw view shows less and ends with
+`and ...`.)
 
 ### Actions without a phase
 
@@ -102,7 +145,8 @@ graph, under `phase_view` (`null` when no action has a phase):
 ```json
 {
   "schema": "beehave.action-graph",
-  "version": 1,
+  "version": 2,
+  "guards": "simplified",
   "nodes": ["..."],
   "edges": ["..."],
   "phase_view": {
@@ -118,7 +162,9 @@ graph, under `phase_view` (`null` when no action has a phase):
         "from": "p1",
         "to": "p4",
         "outcome": "success",
-        "guard": [{"condition": "IsBatteryOK", "holds": false, "text": "not IsBatteryOK", "operator_label": "battery too low for the survey", "...": "..."}],
+        "guard": [
+          [{"condition": "IsBatteryOK", "epoch": 0, "holds": false, "text": "not IsBatteryOK", "operator_label": "battery too low for the survey", "...": "..."}]
+        ],
         "exact": true,
         "transitions": [7]
       }
@@ -133,9 +179,9 @@ graph, under `phase_view` (`null` when no action has a phase):
 | `order` | The phase names this tree uses, in mission order. Enough for a strip of chips. |
 | `nodes` | The boxes in drawing order. A phase visit has `kind: "phase"`, its `visit` number out of `visits`, and the ids of its `actions`. Every other box is a node of the graph with the same id. |
 | `nodes[].id` | `p1`, `p2`… in mission order. Display ids, like `a1`: they change when the tree or the phase list does. |
-| `edges[].guard` | The terms every merged transition requires, in the same form as the graph's guards. |
-| `edges[].exact` | `false` when the merged transitions require more than `guard` says. |
-| `edges[].transitions` | The transitions the arrow stands for, as indexes into the document's `edges`. |
+| `edges[].guard` | What holds whenever the mission goes this way, in the same form as the graph's guards: a list of alternatives, each a list of terms. `[]` is no guard. Every transition the arrow stands for requires at least this ([Guards on the arrows](#guards-on-the-arrows)). |
+| `edges[].exact` | `true` when `guard` is the whole condition: each action the arrow leaves from goes on to the box `to` exactly when it holds. `false` when those actions require different things; `guard` then has only the terms they all require. Show it as "and more". |
+| `edges[].transitions` | The transitions the arrow stands for, as indexes into the document's `edges`: merged transitions with `"guards": "simplified"`, ways through the tree with `"guards": "raw"`. |
 | `unphased` | The ids of the actions without a phase. |
 
 It is hierarchical: a phase lists its actions, an action is a node of the
@@ -157,12 +203,18 @@ import beehave
 schema = beehave.json_schema()  # a dict
 ```
 
-It ships in the package (`beehave/schemas/action-graph-1.json`) and is
+It ships in the package (`beehave/schemas/action-graph-2.json`) and is
 published at
-<https://guilyx.github.io/beehave/schema/action-graph-1.json>, which is its
+<https://guilyx.github.io/beehave/schema/action-graph-2.json>, which is its
 `$id`. It describes the source format, the provenance of every vertex and
-guard term (`tree_node`, `location`), the guard language, the approximation
-flags (`diagnostics`) and the phase view.
+guard term (`tree_node`, `location`), the guard language (alternatives of
+terms, each with its `key` and `epoch`), whether the guards are simplified
+or raw (`guards`), the approximation flags (`diagnostics`) and the phase
+view.
+
+There is one schema, for version 2, the version Beehave writes. Version 1
+documents (a guard as one flat list of terms) were written before any schema
+was published, so there is no `action-graph-1.json`.
 
 Beehave does not validate at run time and does not depend on a JSON Schema
 library. To check a document yourself, use any validator:
@@ -181,8 +233,8 @@ schema's file name.
 
 | Change | Example | Effect |
 | --- | --- | --- |
-| Minor: something is added | A new optional field (`phase_view`, a guard term's `text`); a new diagnostic code or source format. | `version` stays. The changelog lists it. |
-| Major: something a reader relies on changes | A field is removed or renamed; its type or meaning changes; a closed list (`kind`, `outcome`, `severity`) gains a value. | `version` goes up, and a new schema file is published next to the old one. |
+| Minor: something is added | A new optional field; a new diagnostic code or source format. | `version` stays. The changelog lists it. |
+| Major: something a reader relies on changes | A field is removed or renamed; its type or meaning changes (version 2: a guard became a list of alternatives); a closed list (`kind`, `outcome`, `severity`, `guards`) gains a value. | `version` goes up, and a new schema file is published next to the old one. |
 
 So a reader should:
 
@@ -210,7 +262,13 @@ from the network; it opens from disk. In Python: `beehave.to_html(graph)`.
 - `Operator labels` / `Node names` switches the words. The tooltip of an
   action always has its node name, id, path and ports.
 - Click an action to read what follows it: "on failure, if battery low →
-  Flying home · Return".
+  Flying home · Return". A guard with alternatives is written in full:
+  "on success, if door open or (has key and not locked) → …".
+- The guard on an arrow between two closed phases is the one of the
+  document's phase view. With one of them open, the page shows the
+  transitions as they are and simplifies nothing: where an arrow stands for
+  several transitions with different guards, it shows the terms they all
+  have, then "…".
 - It follows the system's light or dark theme; set `data-theme="light"` or
   `"dark"` on `<html>` to pin one.
 
@@ -325,7 +383,7 @@ view = result.phase_view  # or beehave.phase_view(result.graph)
 # ['Takeoff', 'Transit', 'Search', 'Return', 'Land#1', 'Land#2']
 
 for edge in view.outgoing("p1"):
-    edge.target, edge.outcome, [str(term) for term in edge.guard], edge.exact
+    edge.target, edge.outcome, str(edge.guard), edge.exact  # the guard is a beehave.Guard
     view.sources(edge, result.graph)  # the actions it leaves from: ('a3',)
 
 view.box_of("a4")  # 'p2': the box that holds an action
