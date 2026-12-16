@@ -10,6 +10,8 @@ listed here under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-16
+
 ### Added
 
 - JSON Schema: the document `beehave graph -f json` writes is described by a
@@ -294,7 +296,8 @@ BehaviorTree.CPP v3 and v4 and for py_trees.
   metrics recorded in the docs; on 39 public v4 trees, with v3/v4 pairs that
   must give the same graph; and on the py_trees demos.
 
-[Unreleased]: https://github.com/guilyx/beehave/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/guilyx/beehave/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/guilyx/beehave/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/guilyx/beehave/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/guilyx/beehave/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/guilyx/beehave/compare/v0.4.0...v0.5.0
