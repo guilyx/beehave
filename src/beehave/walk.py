@@ -23,6 +23,9 @@ Sequence or a Fallback compiles each child that may skip twice: once for "an
 earlier child ran" and once for "every earlier child was skipped". In a tree
 where nothing can skip, the skipped continuation is never used.
 
+The walk gives one edge per way through the tree, its guard the checks made
+on that way. :mod:`beehave.simplify` merges and shortens them afterwards.
+
 Nodes whose semantics Phase 1 cannot model exactly (reactive nodes, Parallel,
 loops, unknown custom nodes) are walked with a documented approximation and
 reported as diagnostics, so the output never silently pretends to be exact.
@@ -733,35 +736,38 @@ class _Walker:
 def _expand(target: _Target, limit: int) -> tuple[list[tuple[Guard, str | _Path]], bool]:
     """Expand branch points into (guard, destination) pairs, in a stable order.
 
-    Contradictory paths (a condition required both to hold and not to hold) are
-    dropped, and a condition checked twice on one path appears once. A write to
-    the blackboard ends what earlier checks decide.
+    Contradictory paths (a check required both to hold and not to hold) are
+    dropped, and a check made twice on one path appears once. A write to the
+    blackboard ends what earlier checks decide: the checks after it are in a
+    new epoch (see :class:`beehave.graph.Condition`), so they are other checks
+    than the ones before it, and the guard keeps both.
     """
     results: list[tuple[Guard, str | _Path]] = []
     truncated = False
 
-    def visit(node: _Target, guard: Guard, known: frozenset[Literal]) -> None:
+    def visit(node: _Target, guard: tuple[Literal, ...], epoch: int) -> None:
         nonlocal truncated
         if truncated or node is None:
             return
         if isinstance(node, _Effect):
-            visit(node.then, guard, frozenset())
+            visit(node.then, guard, epoch + 1)
             return
         if not isinstance(node, _Branch):
             if len(results) == limit:
                 truncated = True
                 return
-            results.append((guard, node))
+            results.append((Guard.all_of(*guard), node))
             return
+        condition = replace(node.condition, epoch=epoch) if epoch else node.condition
         for literal, nxt in (
-            (Literal(node.condition, True), node.on_true),
-            (Literal(node.condition, False), node.on_false),
+            (Literal(condition, True), node.on_true),
+            (Literal(condition, False), node.on_false),
         ):
-            if literal.negate() in known:
+            if literal.negate() in guard:
                 continue
-            visit(nxt, guard if literal in guard else (*guard, literal), known | {literal})
+            visit(nxt, guard if literal in guard else (*guard, literal), epoch)
 
-    visit(target, (), frozenset())
+    visit(target, (), 0)
     return results, truncated
 
 

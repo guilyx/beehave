@@ -14,7 +14,7 @@ nodes          5 (1 control, 1 decorator, 3 action)
 actions        3
 reduction      40% (5 nodes -> 3 actions)
 transitions    7
-longest guard  0 terms (not simplified)
+longest guard  0 terms (simplified)
 approximated   RetryUntilSuccessful ×1
 
 v4/btcpp-ros2/btcpp_ros2_samples/behavior_trees/door_closed.xml:5: warning: RetryUntilSuccessful: the retry loop is folded into a note; the loop edge is not shown yet [approximated]

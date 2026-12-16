@@ -30,7 +30,7 @@ nodes          13 (2 control, 2 decorator, 1 condition, 8 action)
 actions        7
 reduction      46% (13 nodes -> 7 actions)
 transitions    26
-longest guard  5 terms (not simplified)
+longest guard  5 terms (simplified)
 approximated   ActWhile ×1
 
 v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a6-script.xml:36: warning: ActWhile: _while is checked on every tick; the interrupt edges are not shown yet [approximated]

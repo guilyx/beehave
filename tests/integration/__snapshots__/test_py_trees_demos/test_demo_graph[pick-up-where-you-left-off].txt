@@ -14,7 +14,7 @@ nodes          16 (6 control, 1 decorator, 2 condition, 7 action)
 actions        3
 reduction      81% (16 nodes -> 3 actions)
 transitions    10
-longest guard  2 terms (not simplified)
+longest guard  2 terms (simplified)
 approximated   RunningIsFailure ×1, Selector(memory=False) ×3
 
 warning: Selector(memory=False) "Root": walked like a Fallback; its conditions are re-checked every tick, but preemption edges are not shown yet [approximated]

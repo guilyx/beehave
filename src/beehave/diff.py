@@ -33,7 +33,7 @@ from beehave.hashing import graph_hash
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from beehave.graph import ActionGraph, Edge, Vertex
+    from beehave.graph import ActionGraph, Edge, Literal, Vertex
 
 _TERMINALS = {
     VertexKind.START: "START",
@@ -79,6 +79,10 @@ class Term:
 @dataclass(frozen=True, order=True)
 class Transition:
     """A transition, as the diff sees it: endpoints by key, the guard as terms.
+
+    An edge whose guard has several alternatives (see
+    :class:`beehave.graph.Guard`) is one transition per alternative, so a
+    changed guard shows the alternatives that went and the ones that came.
 
     Attributes:
         source: Where it leaves from.
@@ -522,11 +526,18 @@ def _vertices(graph: ActionGraph) -> dict[VertexKey, Vertex]:
 
 def _transitions(graph: ActionGraph, vertices: Mapping[VertexKey, Vertex]) -> set[Transition]:
     by_id = {vertex.id: key for key, vertex in vertices.items()}
-    return {_transition(edge, by_id) for edge in graph.edges}
+    return {
+        _transition(edge, alternative, by_id)
+        for edge in graph.edges
+        for alternative in edge.guard.alternatives or ((),)
+    }
 
 
-def _transition(edge: Edge, by_id: Mapping[str, VertexKey]) -> Transition:
-    terms = sorted(Term(lit.condition.key, lit.positive, str(lit)) for lit in edge.guard)
+def _transition(
+    edge: Edge, alternative: tuple[Literal, ...], by_id: Mapping[str, VertexKey]
+) -> Transition:
+    # A check repeated after a blackboard write has the same key: it is one term here.
+    terms = sorted({Term(lit.condition.key, lit.positive, str(lit)) for lit in alternative})
     return Transition(
         by_id[edge.source],
         edge.outcome.value if edge.outcome else None,
