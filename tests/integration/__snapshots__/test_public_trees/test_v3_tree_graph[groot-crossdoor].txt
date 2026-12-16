@@ -20,7 +20,7 @@ nodes          13 (3 control, 2 decorator, 2 condition, 5 action, 1 subtree)
 actions        5
 reduction      62% (13 nodes -> 5 actions)
 transitions    13
-longest guard  1 term (not simplified)
+longest guard  1 term (simplified)
 approximated   RetryUntilSuccessful ×1
 
 groot/test_data/crossdoor_with_subtree.xml:9: warning: RetryUntilSuccessful: the retry loop is folded into a note; the loop edge is not shown yet [approximated]

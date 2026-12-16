@@ -1,6 +1,5 @@
 START --[Reset and Halt]--> Approve Scan Motion Plan Creation
-START --[Reset and not Halt]--> SUCCESS
-START --[not Reset]--> SUCCESS
+START --[not Reset or not Halt]--> SUCCESS
 Approve Scan Motion Plan Creation --[success]--> Load Trajectory From File
 Approve Scan Motion Plan Creation --[failure]--> SUCCESS
 Load Trajectory From File --[success]--> Publish Scan Motion Plan
@@ -70,8 +69,8 @@ tree           main (btcpp-v4)
 nodes          62 (11 control, 14 decorator, 3 condition, 31 action, 3 subtree)
 actions        31
 reduction      50% (62 nodes -> 31 actions)
-transitions    67
-longest guard  2 terms (not simplified)
+transitions    66
+longest guard  2 terms (simplified)
 approximated   KeepRunningUntilFailure ×1, Progress ×5, ReactiveSequence ×3, SNPSequenceWithMemory ×1, SetPage ×6
 
 v4/scan-n-plan/snp_application/config/snp.xml:63: warning: ReactiveSequence: walked like a Sequence; its conditions are re-checked every tick, but preemption edges are not shown yet [approximated]

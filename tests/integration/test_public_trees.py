@@ -211,7 +211,7 @@ def test_v3_tree_renders_in_every_format(name: str, relative: str) -> None:
 def test_nav2_conditions_come_from_the_models_file() -> None:
     result = _analyze(V3_TREES[7][1])
 
-    guards = {str(lit) for e in result.graph.edges for lit in e.guard}
+    guards = {str(lit) for e in result.graph.edges for lit in e.guard.literals}
     assert "GoalUpdated" in guards
 
 
