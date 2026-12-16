@@ -1,0 +1,15 @@
+groot/test_data/test_xml_key_reordering_issue.xml:17: warning: when Fly fails, Roll runs next, although it otherwise starts only when not OnAir [fall-through BH204]
+    node: Sequence/ExecutePath/Fallback/Sequence/Fly
+    edge: Fly --[failure and OnGround]--> Roll
+    edge: RunPlannerA --[success and not OnAir and OnGround]--> Roll  (Sequence/RunPlannerSubtree/Fallback/RunPlannerA, groot/test_data/test_xml_key_reordering_issue.xml:32)
+groot/test_data/test_xml_key_reordering_issue.xml:17: warning: when Fly or Roll fails, Swim runs next, although it otherwise starts only when not OnAir and not OnGround [fall-through BH204]
+    node: Sequence/ExecutePath/Fallback/Sequence/Fly
+    edge: Fly --[failure and not OnGround and OnWater]--> Swim
+    edge: Roll --[failure and OnWater]--> Swim  (Sequence/ExecutePath/Fallback/Sequence#2/Roll, groot/test_data/test_xml_key_reordering_issue.xml:21)
+    edge: RunPlannerA --[success and not OnAir and not OnGround and OnWater]--> Swim  (Sequence/RunPlannerSubtree/Fallback/RunPlannerA, groot/test_data/test_xml_key_reordering_issue.xml:32)
+info: 4 of 7 actions end the tree when they fail, with nothing else tried: ReceiveTargetPose, LoadConstraints, RunPlannerB and Swim [unhandled-failure BH201]
+    edge: ReceiveTargetPose --[failure]--> FAILURE  (Sequence/ReceiveTargetPose, groot/test_data/test_xml_key_reordering_issue.xml:6)
+    edge: LoadConstraints --[failure]--> FAILURE  (Sequence/LoadConstraints, groot/test_data/test_xml_key_reordering_issue.xml:7)
+    edge: RunPlannerB --[failure]--> FAILURE  (Sequence/RunPlannerSubtree/Fallback/RunPlannerB, groot/test_data/test_xml_key_reordering_issue.xml:33)
+    edge: Swim --[failure]--> FAILURE  (Sequence/ExecutePath/Fallback/Sequence#3/Swim, groot/test_data/test_xml_key_reordering_issue.xml:25)
+3 findings: 2 warnings, 1 info

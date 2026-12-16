@@ -21,6 +21,11 @@ ontology:
     Probe: Checking the sensor
   conditions:
     BatteryOK: {label: battery OK, negated: battery low}
+safety:
+  actions: [LandNow, EmergencyStop]
+lint:
+  masked-failure: off
+  fall-through: error
 ```
 
 | Key | Meaning |
@@ -31,6 +36,8 @@ ontology:
 | `bookkeeping` | Actions that do not act on the world, left out of the graph ([Bookkeeping actions](#bookkeeping-actions)). |
 | `packages` | Where `<include ros_pkg="…">` finds each ROS package, relative to this file. It wins over a sourced workspace. See [Subtrees and includes](subtrees.md). |
 | `ontology` | What actions and conditions mean to an operator: labels, task phases and tags ([Operator labels](#operator-labels)). |
+| `safety` | The actions the robot relies on to stay safe ([Lint rules and safety actions](#lint-rules-and-safety-actions)). |
+| `lint` | Lint rules to turn off or to give another severity. |
 
 For py_trees, a node type is a behaviour class, named by `__name__` (`IsAt`)
 or by `module.QualName` (`my_robot.checks.IsAt`). Naming a base class covers
@@ -387,3 +394,42 @@ and the count of a loop already read as what they check.
 
 Only the check a condition node makes gets its label. A script attached to it
 (`_skipIf`) is another check and keeps its own text.
+
+## Lint rules and safety actions
+
+Both sections are read by [`beehave lint`](lint.md) only; they do not change
+the graph.
+
+```yaml
+safety:
+  actions:            # by node type or by instance name
+    - LandNow
+    - EmergencyStop
+lint:
+  masked-failure: off     # a rule by name...
+  BH201: off              # ...or by ID
+  fall-through: error     # off, on, info, warning or error
+```
+
+`safety.actions` names the actions the robot relies on to stay safe. For
+them, a failure that the tree ignores or follows with the nominal path is an
+error ([`safety-fall-through`](lint.md#safety-fall-through)), and a failure
+with nothing else tried is a warning
+([`unhandled-safety-failure`](lint.md#unhandled-safety-failure)).
+
+A safety action is an action of the graph, so a name that another section
+says is something else is an error, like the ones the
+[ontology](#what-is-checked) gives:
+
+```text
+safety.actions.IsLanded: IsLanded is listed under conditions, so it is a check and not an action
+safety.actions.LogMessage: LogMessage is listed under bookkeeping, so it is left out of the graph
+safety.actions.IsLanded: IsLanded is described under ontology.conditions; a safety action is an action
+```
+
+A safety action can have an entry under `ontology.actions`: the two sections
+are independent. The ontology's `kind` is a free tag for operators, so
+`kind: safety` there does not tag a safety action.
+
+`lint` turns a rule off or changes its severity. `on` restores the rule's
+default. A rule name Beehave does not know is an error.

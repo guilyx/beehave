@@ -22,6 +22,7 @@ nav:
       - Guards: guide/guards.md
       - Node ids and paths: guide/node-ids.md
       - Comparing two trees: guide/diff.md
+      - Finding gaps: guide/lint.md
       - Live status: guide/live-status.md
       - Wire format: guide/wire-format.md
       - Command line: guide/cli.md
@@ -34,6 +35,7 @@ nav:
       - Architecture: design/architecture.md
       - Phase 1 specification: design/phase-1.md
       - Phase 1 results: design/phase-1-results.md
+      - Gap report results: design/gap-report-results.md
       - Roadmap: design/roadmap.md
       - Key concepts: design/concepts.md
       - Operator view: design/operator-view.md
@@ -58,6 +60,7 @@ nav:
           - 0017 Operator labels: design/adr/0017-operator-labels-from-an-ontology.md
           - 0018 Phase view, schema, viewer: design/adr/0018-phase-view-schema-and-viewer.md
           - 0019 Live status: design/adr/0019-live-status-without-a-transport.md
+          - 0020 Gap report and lint rules: design/adr/0020-gap-report-and-lint-rules.md
           - 0021 Loops, halted edges, regions: design/adr/0021-loops-halted-edges-and-parallel-regions.md
           - Template: design/adr/template.md
   - Research:

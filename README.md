@@ -139,7 +139,16 @@ flowchart TD
 
 "What if the emergency landing fails?" now takes one arrow to answer, and the
 answer is a gap: `LandNow` fails over to `Arm`, so the drone would start the
-mission again.
+mission again. `beehave lint` finds it without anyone looking:
+
+```console
+$ beehave lint examples/aerial/drone_mission.xml -q
+examples/aerial/drone_mission.xml:14: warning (under approximation): when LandNow fails, Arm runs next, although it otherwise starts only when not IsBatteryCritical [fall-through BH204]
+    node: mission_with_failsafe/failsafe/LandNow
+    edge: LandNow --[failure]--> Arm
+    edge: START --[not IsBatteryCritical]--> Arm
+    ...
+```
 
 The same works for any robot. The [`examples/`](examples/) folder has three
 generic trees:
@@ -195,7 +204,9 @@ request, where reviewers already look.
 Every failure transition is listed, with the conditions that lead to it. A
 hazard review (an FMEA, a test-flight briefing) can walk them one by one
 instead of rebuilding them from the XML. That is how the `LandNow` gap above
-shows up. Safety engineers, test pilots and operators can read the graph
+shows up, and [`beehave lint`](docs/guide/lint.md) reports such gaps for you:
+failures nothing handles, branches that never run, and, for the actions you
+tag as safety actions, a failure the tree carries on from. Safety engineers, test pilots and operators can read the graph
 without reading the XML.
 
 ### A CI check that needs no robot

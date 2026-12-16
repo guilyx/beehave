@@ -1,0 +1,16 @@
+v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a6-script.xml:35: info (under approximation): ForceSuccess hides the failure of ActWhile: the tree goes on as if it worked [masked-failure BH101]
+    node: Sequence/ForceSuccess
+    edge: ActWhile --[failure]--> ActPostF  (Sequence/ForceSuccess/ActWhile, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a6-script.xml:36)
+    approximated: Sequence/ForceSuccess/ActWhile
+v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a6-script.xml:24: info: Inverter turns the failure of ActFail into a success; if ActFail only checks something, list it under 'conditions' in beehave.yaml [masked-failure BH101]
+    node: Sequence/Inverter
+    edge: ActFail --[failure and grade == 'high' and n > 10 and keep == true]--> ActWhile  (Sequence/Inverter/ActFail, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a6-script.xml:25)
+    edge: ActFail --[failure and grade == 'high' and n > 10 and !(keep == true)]--> ActPostF  (Sequence/Inverter/ActFail, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a6-script.xml:25)
+    edge: ActFail --[failure and grade == 'high' and !(n > 10)]--> ActSkip  (Sequence/Inverter/ActFail, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a6-script.xml:25)
+    edge: ActFail --[failure and !(grade == 'high')]--> ActSucc  (Sequence/Inverter/ActFail, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a6-script.xml:25)
+info: 4 of 7 actions end the tree when they fail, with nothing else tried: ActSucc, ActSkip, ActPostS and ActScriptEnd [unhandled-failure BH201]
+    edge: ActSucc --[failure]--> FAILURE  (Sequence/ActSucc, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a6-script.xml:29)
+    edge: ActSkip --[failure]--> FAILURE  (Sequence/ActSkip, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a6-script.xml:32)
+    edge: ActPostS --[failure]--> FAILURE  (Sequence/Fallback/ActPostS, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a6-script.xml:42)
+    edge: ActScriptEnd --[failure]--> FAILURE  (Sequence/ActScriptEnd, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a6-script.xml:46)
+3 findings: 3 info

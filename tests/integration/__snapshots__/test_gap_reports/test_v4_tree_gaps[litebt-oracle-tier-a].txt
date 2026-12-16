@@ -1,0 +1,17 @@
+v4/litebt/tools/btcpp-oracle/samples/tier-a.xml:34: info (under approximation): ForceSuccess hides the failure of ActE: the tree goes on as if it worked [masked-failure BH101]
+    node: Sequence/Parallel/ForceSuccess
+    edge: ActE --[failure and phase == 0 and phase >= 0]--> ActG  (Sequence/Parallel/ForceSuccess/ActE, v4/litebt/tools/btcpp-oracle/samples/tier-a.xml:35)
+    edge: ActE --[failure and phase == 0 and !(phase >= 0)]--> FAILURE  (Sequence/Parallel/ForceSuccess/ActE, v4/litebt/tools/btcpp-oracle/samples/tier-a.xml:35)
+    edge: ActE --[failure and !(phase == 0)]--> ActF  (Sequence/Parallel/ForceSuccess/ActE, v4/litebt/tools/btcpp-oracle/samples/tier-a.xml:35)
+    approximated: Sequence/Parallel
+v4/litebt/tools/btcpp-oracle/samples/tier-a.xml:31: info (under approximation): Inverter turns the failure of ActD into a success; if ActD only checks something, list it under 'conditions' in beehave.yaml [masked-failure BH101]
+    node: Sequence/Parallel/Inverter
+    edge: ActD --[failure]--> ActE  (Sequence/Parallel/Inverter/ActD, v4/litebt/tools/btcpp-oracle/samples/tier-a.xml:32)
+    approximated: Sequence/Parallel
+info (under approximation): 4 of 7 actions end the tree when they fail, with nothing else tried: ActB, ActC, ActF and ActG [unhandled-failure BH201]
+    edge: ActB --[failure]--> FAILURE  (Sequence/Fallback/ActB, v4/litebt/tools/btcpp-oracle/samples/tier-a.xml:20)
+    edge: ActC --[failure]--> FAILURE  (Sequence/ReactiveSequence/ActC, v4/litebt/tools/btcpp-oracle/samples/tier-a.xml:26)
+    edge: ActF --[failure]--> FAILURE  (Sequence/ActF, v4/litebt/tools/btcpp-oracle/samples/tier-a.xml:41)
+    edge: ActG --[failure]--> FAILURE  (Sequence/Precondition/ActG, v4/litebt/tools/btcpp-oracle/samples/tier-a.xml:45)
+    approximated: Sequence/ReactiveSequence
+3 findings: 3 info

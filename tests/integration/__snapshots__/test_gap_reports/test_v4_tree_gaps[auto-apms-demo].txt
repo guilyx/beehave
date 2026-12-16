@@ -1,0 +1,7 @@
+v4/auto-apms/auto_apms_examples/behavior/demo.xml:11: info: ForceSuccess hides the failure of GetParameterString: the tree goes on as if it worked [masked-failure BH101]
+    node: Sequence/Sequence/ForceSuccess
+    edge: GetParameterString --[failure]--> Logger#2  (Sequence/Sequence/ForceSuccess/GetParameterString, v4/auto-apms/auto_apms_examples/behavior/demo.xml:12)
+info: 2 of 5 actions end the tree when they fail, with nothing else tried: Logger#1 and Logger#2 [unhandled-failure BH201]
+    edge: Logger#1 --[failure]--> FAILURE  (Sequence/Logger, v4/auto-apms/auto_apms_examples/behavior/demo.xml:6)
+    edge: Logger#2 --[failure]--> FAILURE  (Sequence/Sequence/Logger, v4/auto-apms/auto_apms_examples/behavior/demo.xml:16)
+2 findings: 2 info

@@ -1,0 +1,6 @@
+info: 4 of 5 actions end the tree when they fail, with nothing else tried: SaySomething#1, sleepA, SaySomething#2 and SaySomething#3 [unhandled-failure BH201]
+    edge: SaySomething#1 --[failure]--> FAILURE  (Sequence/SaySomething, v4/btcpp-ros2/btcpp_ros2_samples/behavior_trees/sleep_action.xml:4)
+    edge: sleepA --[failure]--> FAILURE  (Sequence/sleepA, v4/btcpp-ros2/btcpp_ros2_samples/behavior_trees/sleep_action.xml:5)
+    edge: SaySomething#2 --[failure]--> FAILURE  (Sequence/SaySomething#2, v4/btcpp-ros2/btcpp_ros2_samples/behavior_trees/sleep_action.xml:6)
+    edge: SaySomething#3 --[failure]--> FAILURE  (Sequence/Fallback/SaySomething, v4/btcpp-ros2/btcpp_ros2_samples/behavior_trees/sleep_action.xml:11)
+1 finding: 1 info

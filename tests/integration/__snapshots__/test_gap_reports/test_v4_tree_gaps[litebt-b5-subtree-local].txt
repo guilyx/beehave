@@ -1,0 +1,4 @@
+info: 2 of 2 actions end the tree when they fail, with nothing else tried: ActWork and ActEnd [unhandled-failure BH201]
+    edge: ActWork --[failure]--> FAILURE  (Sequence/Worker/Sequence/ActWork, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/b5-subtree-local.xml:21)
+    edge: ActEnd --[failure]--> FAILURE  (Sequence/ActEnd, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/b5-subtree-local.xml:14)
+1 finding: 1 info

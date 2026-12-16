@@ -1,0 +1,7 @@
+v4/btcpp-ros2/btcpp_ros2_samples/behavior_trees/cross_door.xml:5: info: Inverter turns the failure of IsDoorClosed into a success; if IsDoorClosed only checks something, list it under 'conditions' in beehave.yaml [masked-failure BH101]
+    node: Sequence/Fallback/Inverter
+    edge: IsDoorClosed --[failure]--> PassThroughDoor  (Sequence/Fallback/Inverter/IsDoorClosed, v4/btcpp-ros2/btcpp_ros2_samples/behavior_trees/cross_door.xml:6)
+info: 2 of 5 actions end the tree when they fail, with nothing else tried: SmashDoor and PassThroughDoor [unhandled-failure BH201]
+    edge: SmashDoor --[failure]--> FAILURE  (Sequence/Fallback/DoorClosed/Fallback/SmashDoor, v4/btcpp-ros2/btcpp_ros2_samples/behavior_trees/door_closed.xml:8)
+    edge: PassThroughDoor --[failure]--> FAILURE  (Sequence/PassThroughDoor, v4/btcpp-ros2/btcpp_ros2_samples/behavior_trees/cross_door.xml:10)
+2 findings: 2 info

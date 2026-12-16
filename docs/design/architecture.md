@@ -208,4 +208,5 @@ See [ADR 0005](adr/0005-python-minimal-dependencies.md).
 | Add an output format | A new module in `beehave/render/` and an entry in `FORMATS`. |
 | Add a field to the JSON | `beehave/render/json.py` and `beehave/schemas/action-graph-3.json` (and its copy in `docs/schema/`); the tests refuse a field the schema does not describe. Only add: see the compatibility promise in [ADR 0018](adr/0018-phase-view-schema-and-viewer.md). |
 | Add a metric | `beehave/stats.py`. |
+| Add a lint rule | A `Rule` in `beehave/rules.py` (a new ID, never a reused one), a check in `beehave/gaps.py`, tests, and a run on the public trees ([results](gap-report-results.md)). |
 | Feed live status from a runtime | Nothing in Beehave: call `beehave.live.Tracker.feed` from your adapter, or write trace lines. |

@@ -1,0 +1,5 @@
+info (under approximation): 2 of 3 actions end the tree when they fail, with nothing else tried: Condition 1 and Condition 2 [unhandled-failure BH201]
+    edge: Condition 1 --[failure]--> FAILURE  (Eternal Guard/Condition 1)
+    edge: Condition 2 --[failure]--> FAILURE  (Eternal Guard/Condition 2)
+    approximated: Eternal Guard
+1 finding: 1 info

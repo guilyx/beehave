@@ -34,7 +34,6 @@ listed here under **Changed** or **Removed**.
   (actions take time, conditions change, nodes are halted) and checks every
   start, end and halt against the graph, for the way loops go round in BT.CPP
   v3, BT.CPP v4 and py_trees.
-
 - Operator labels on the new parts of the graph: with `--labels operator` a
   halted transition reads `interrupted because battery critical`; a parallel
   region can have an entry under `ontology: actions:`, by the type of its
@@ -109,6 +108,42 @@ listed here under **Changed** or **Removed**.
   example changed with its graph.
 - `beehave diff` reports halted transitions, edges that start a branch
   (`branch 1`) and parallel regions (matched by path, like actions).
+
+## [0.10.0] - 2026-12-16
+
+### Added
+
+- Gap report: `beehave lint` and `beehave.find_gaps(graph, tree)` report what
+  a reviewer would want to be told about a tree. Tree rules: a failure hidden
+  by `ForceSuccess` or `Inverter` (`masked-failure`), a child that can never
+  run (`dead-branch`), a condition checked twice in a row (`repeated-check`).
+  Graph rules: failures nothing handles (`unhandled-failure`, one finding per
+  tree), actions and a `SUCCESS` end no path reaches (`unreachable-action`,
+  `unreachable-end`), and a failed action that starts another branch of the
+  nominal path (`fall-through`): the drone example's `LandNow → Arm`. Every
+  finding names its node by stable path and source location and lists its
+  witness edges; one that rests on an approximated node says "under
+  approximation". Text, Markdown and JSON (schema `beehave.gap-report`), and
+  `--exit-code` with `--fail-on` for CI. The findings are the same with
+  simplified guards and with `--raw-guards`; the witness edges are the ones
+  `beehave graph` prints with the same flags
+  ([ADR 0020](docs/design/adr/0020-gap-report-and-lint-rules.md)).
+- `beehave lint --labels operator` (and `GapReport.to_text(labels=...)`,
+  `to_markdown(labels=...)`) writes the witness edges with the operator
+  labels of the ontology. A finding always names its node the way the tree
+  does and gives its stable path, an ontology changes no finding, and the
+  JSON report has both names (`operator_label`).
+- Safety actions: `safety: actions:` in `beehave.yaml` tags the actions the
+  robot relies on to stay safe. For them, a failure followed by the nominal
+  path or by `SUCCESS` is an error (`safety-fall-through`), and one with
+  nothing else tried is a warning (`unhandled-safety-failure`). A safety
+  action that `conditions`, `bookkeeping`, `nodes` or `ontology.conditions`
+  says is not an action is a config error that names both sections.
+- A rule registry (`beehave.RULES`): every lint rule has a stable ID
+  (`BH101`…), a name, a default severity, a short and a long description and
+  a help link. `lint:` in `beehave.yaml` turns a rule off or changes its
+  severity, by ID or by name.
+- `beehave.Severity` is exported.
 
 ## [0.9.0] - 2026-12-16
 
@@ -439,7 +474,8 @@ BehaviorTree.CPP v3 and v4 and for py_trees.
   metrics recorded in the docs; on 39 public v4 trees, with v3/v4 pairs that
   must give the same graph; and on the py_trees demos.
 
-[Unreleased]: https://github.com/guilyx/beehave/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/guilyx/beehave/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/guilyx/beehave/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/guilyx/beehave/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/guilyx/beehave/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/guilyx/beehave/compare/v0.6.0...v0.7.0

@@ -206,6 +206,27 @@ result.score.precision, result.score.recall, result.score.f1
 
 See [Comparing two trees](diff.md).
 
+## Finding gaps
+
+```python
+config = beehave.Config(safety=frozenset({"LandNow"}), lint={"BH101": None})
+result = beehave.analyze("mission.xml", config=config)
+report = beehave.find_gaps(result.graph, result.tree, config=config)
+for finding in report.findings:
+    finding.rule.id, finding.severity, finding.message
+    finding.path, finding.location  # the node it is about
+    finding.edges  # the witness edges
+    finding.approximate, finding.approximated_by  # under approximation?
+report.count(beehave.Severity.WARNING)  # findings at least this severe
+report.to_text(), report.to_markdown(), report.to_json()
+report.to_text(labels="operator")  # witness edges in the operator's words
+```
+
+`Config.lint` maps a rule ID to a `beehave.Severity`, or to `None` to turn
+the rule off. `beehave.RULES` lists every rule. The findings are the same for
+a graph with simplified guards and for the walk's (`simplify=False`); the
+witness edges are edges of the graph you pass. See [Finding gaps](lint.md).
+
 ## Live status
 
 `beehave.live` follows a run as actions

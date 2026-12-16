@@ -1,0 +1,396 @@
+# Finding gaps
+
+`beehave lint` reads a tree and reports what a reviewer would want to be
+told: a failure nothing handles, a branch that can never run, a failed action
+that quietly starts another branch. It looks at the tree and at its action
+graph, and at nothing else.
+
+```console
+$ beehave lint examples/aerial/drone_mission.xml -q
+examples/aerial/drone_mission.xml:14: warning (under approximation): when LandNow fails, Arm runs next, although it otherwise starts only when not IsBatteryCritical [fall-through BH204]
+    node: mission_with_failsafe/failsafe/LandNow
+    edge: LandNow --[failure]--> Arm
+    edge: START --[not IsBatteryCritical]--> Arm
+    approximated: mission_with_failsafe, mission_with_failsafe/failsafe
+examples/aerial/drone_mission.xml:19: info (under approximation): ForceSuccess hides the failure of FlyToWaypoint and CaptureImage: the tree goes on as if it worked [masked-failure BH101]
+    node: mission_with_failsafe/mission/ForceSuccess
+    edge: FlyToWaypoint --[failure]--> FlyHome  (mission_with_failsafe/mission/ForceSuccess/survey/RetryUntilSuccessful/FlyToWaypoint, examples/aerial/drone_mission.xml:23)
+    edge: CaptureImage --[failure]--> FlyHome  (mission_with_failsafe/mission/ForceSuccess/survey/CaptureImage, examples/aerial/drone_mission.xml:25)
+    approximated: mission_with_failsafe, mission_with_failsafe/mission/ForceSuccess/survey/RetryUntilSuccessful
+info (under approximation): 6 of 10 actions end the tree when they fail, with nothing else tried: Arm, TakeOff, FindLandingSpot, FlyToLandingSpot, Land and Disarm [unhandled-failure BH201]
+    edge: Arm --[failure]--> FAILURE  (mission_with_failsafe/mission/Arm, examples/aerial/drone_mission.xml:17)
+    edge: TakeOff --[failure]--> FAILURE  (mission_with_failsafe/mission/TakeOff, examples/aerial/drone_mission.xml:18)
+    ...
+3 findings: 1 warning, 2 info
+```
+
+The first finding is the gap in the drone example: when the emergency landing
+fails, the drone arms and starts the mission again.
+
+## Reading a finding
+
+| Part | Meaning |
+| --- | --- |
+| `file:line` | Where the node the finding is about was read from. |
+| `warning`, `info`, `error` | The severity: the rule's, unless `beehave.yaml` changes it. |
+| `(under approximation)` | The finding rests on a node the walk approximated; see below. |
+| `[fall-through BH204]` | The rule: its name and its stable ID. |
+| `node:` | The [stable path](node-ids.md#paths) of that node. |
+| `edge:` | A witness edge: a transition of the graph that shows the finding, written as `beehave graph` prints it. When it leaves another action than the finding's node, that action's path and location follow. |
+| `approximated:` | The paths of the approximated nodes the finding rests on. |
+| `note:` | What a rule could not judge, when that leaves no finding to say it. |
+
+### Under approximation
+
+Beehave walks some nodes with an approximation and says so
+([what "approximated" means](../design/concepts.md)). A finding on or under
+such a node holds for the graph as drawn; the tree may behave differently
+there, so the finding says "under approximation" instead of asserting. In the
+drone example the failsafe sits under a `ReactiveFallback`, whose preemption
+edges are not drawn yet. The gap is real all the same: follow the witness
+edge in the tree to check.
+
+### Guards and witness edges
+
+Beehave [merges the edges](guards.md) between two actions and simplifies
+their guard, so one edge can stand for several ways through the tree. The
+rules do not depend on that: they are decided on the ways through the tree,
+one by one, and **the findings are the same with and without
+`--raw-guards`**. Only the witness edges differ. They are always edges of the
+graph that `beehave graph` prints with the same flags:
+
+```xml
+<Fallback>
+  <Sequence><IsLow/><Dock/></Sequence>
+  <Sequence><ForceSuccess><IsLow/></ForceSuccess><Work/></Sequence>
+</Fallback>
+```
+
+After a failed `Dock` the tree checks `IsLow` again and goes on to `Work`
+either way. Those are two ways, and one merged edge with no guard left:
+
+```console
+$ beehave lint tree.xml
+tree.xml:2: warning: when Dock fails, Work runs next, although it otherwise starts only when not IsLow [fall-through BH204]
+    node: Fallback/Sequence/Dock
+    edge: Dock --[failure]--> Work
+    edge: START --[not IsLow]--> Work
+...
+$ beehave lint tree.xml --raw-guards
+tree.xml:2: warning: when Dock fails, Work runs next, although it otherwise starts only when not IsLow [fall-through BH204]
+    node: Fallback/Sequence/Dock
+    edge: Dock --[failure and IsLow]--> Work
+    edge: START --[not IsLow]--> Work
+...
+```
+
+With `--raw-guards` the witness is the exact way through the tree: the one
+on which `IsLow` still holds. Use it when a merged edge does not show why a
+finding was made.
+
+## The rules
+
+Rules named `BH1xx` read the flattened tree; rules named `BH2xx` read the
+action graph. Every rule can be turned off or given another severity.
+
+| ID | Name | Default | Finds |
+| --- | --- | --- | --- |
+| `BH101` | [`masked-failure`](#masked-failure) | info | A decorator turns the failure of an action into a success. |
+| `BH102` | [`dead-branch`](#dead-branch) | warning | A child can never run, because the sibling before it always ends its parent. |
+| `BH103` | [`repeated-check`](#repeated-check) | info | A condition is checked again with nothing in between that could change it. |
+| `BH201` | [`unhandled-failure`](#unhandled-failure) | info | Actions whose failure ends the tree with nothing else tried. |
+| `BH202` | [`unreachable-action`](#unreachable-action) | warning | No path from `START` reaches this action. |
+| `BH203` | [`unreachable-end`](#unreachable-end) | warning | The tree can never end with `SUCCESS`. |
+| `BH204` | [`fall-through`](#fall-through) | warning | A failed action falls through to another branch of the nominal path. |
+| `BH205` | [`safety-fall-through`](#safety-fall-through) | error | A failed safety action is followed by the nominal path, or by `SUCCESS`. |
+| `BH206` | [`unhandled-safety-failure`](#unhandled-safety-failure) | warning | The failure of a safety action ends the tree with nothing else tried. |
+
+### masked-failure
+
+`ForceSuccess` over an action, or over a branch with actions, makes the tree
+go on as if they had worked. That is often meant, a best-effort step, so it
+is information: the list of failures the tree ignores. py_trees'
+`FailureIsSuccess` is reported the same way. A failure is attributed to the
+closest decorator around it.
+
+An `Inverter` directly over an action is reported too, with a hint: it
+usually means the node only checks something. List it under
+[`conditions`](configuration.md) and it becomes a guard instead of a box.
+
+Decorators over conditions only are not reported.
+
+### dead-branch
+
+In a `Fallback`, nothing runs after a child that can never fail. In a
+`Sequence`, nothing runs after a child that can never succeed.
+
+```xml
+<Fallback>
+  <ForceSuccess><Scan/></ForceSuccess>
+  <Recover/>          <!-- never runs -->
+</Fallback>
+```
+
+```text
+warning: Recover never runs: ForceSuccess, before it in Fallback, can never fail [dead-branch BH102]
+```
+
+The rule is reported once, at the first dead child. It knows `AlwaysSuccess`,
+`AlwaysFailure`, `ForceSuccess`, `ForceFailure`, `Inverter`,
+`KeepRunningUntilFailure`, blackboard writes, and the nodes that pass their
+child's result through. Anything else, and any child that may be skipped
+(BT.CPP v4), is taken as able to succeed and to fail. A subtree that is a
+placeholder (`<AlwaysSuccess/>`) does make what follows dead, until it is
+filled in.
+
+### repeated-check
+
+Within one tick, two checks of the same condition agree. When only other
+checks sit between them, the second is decided in advance: it always holds,
+or it can never hold and what it guards is dead.
+
+```text
+info: IsReady always holds here: it was just checked, and nothing in between can change it [repeated-check BH103]
+```
+
+Only plain `Sequence`, `Fallback`, `Inverter` and `ForceSuccess` nodes are
+followed. Any action, blackboard write, script or other node in between ends
+what is known, so a check repeated after an action is never reported.
+
+### unhandled-failure
+
+An action whose every failure edge goes straight to `FAILURE`: when it fails,
+nothing else is tried. In a plain `Sequence` that is true of every action and
+is usually meant, so the rule gives **one finding per tree**, with the share
+of actions concerned and one witness edge each, instead of one finding per
+action. Read the list once and ask of each: is ending the mission the right
+answer here? For the drone, `Arm` failing on the ground is fine; `Land`
+failing is not.
+
+Actions under a custom control or decorator of unknown behaviour are left
+out, and the finding or a note says how many: such a node may well handle the
+failure (Nav2's `RecoveryNode` does). Give the node a
+[preset](configuration.md#presets) to have them judged.
+
+### unreachable-action
+
+The action is in the tree but no transition leads to it: it sits behind
+checks that contradict each other, or after a node that never finishes.
+Actions under a child already reported by `dead-branch` are not reported
+again.
+
+### unreachable-end
+
+No path from `START` reaches `SUCCESS`: whatever happens, the tree ends with
+`FAILURE`. A tree with an action that never finishes is written to run
+forever and is not reported; neither is a tree that can never reach
+`FAILURE`.
+
+### fall-through
+
+The **nominal path** is what lies between `START` and `SUCCESS` when nothing
+fails. This rule reports a failure that jumps sideways on it: the failed
+action leads to an action of the nominal path that is neither after it (the
+failure would only skip ahead) nor before it (it would go back to retry), and
+the guard into that action cannot hold with what the failure arrives knowing:
+every nominal way into the action checks something whose opposite was just
+checked on the way of the failure, or held on every way to the failed action.
+
+That is a `Fallback` written as an `if`/`else`:
+
+```xml
+<Fallback>
+  <Sequence><IsBatteryCritical/><LandNow/></Sequence>   <!-- if critical: land -->
+  <Sequence><Arm/><TakeOff/></Sequence>                 <!-- else: fly the mission -->
+</Fallback>
+```
+
+The second branch is meant for "battery not critical", but a `Fallback` also
+runs it when `LandNow` fails. Several failures that fall into the same branch
+are one finding.
+
+When the guard into the branch has alternatives, the failure must contradict
+each of them. Here `Work` starts when `IsLow` does not hold, or when
+`IsReady` does not, and a failed `Dock` arrives with both holding:
+
+```xml
+<Fallback>
+  <Sequence><IsLow/><IsReady/><Dock/></Sequence>
+  <Work/>
+</Fallback>
+```
+
+```text
+warning: when Dock fails, Work runs next, although it otherwise starts only when not IsLow or not IsReady [fall-through BH204]
+    node: Fallback/Sequence/Dock
+    edge: Dock --[failure]--> Work
+    edge: START --[not IsLow or not IsReady]--> Work
+```
+
+The rule goes by what was checked, not by what is true: a check is taken to
+stand until the same condition is checked again, also across an action and
+across a blackboard write that no check follows. When a condition is read
+again after a write on one way, the later answer counts.
+
+Not reported: a branch that checks the condition again, a recovery branch
+that can only end in `FAILURE`, and a failure that a decorator turns into a
+success (that is [`masked-failure`](#masked-failure)). If your tree means
+"try this, else that" on purpose, turn the rule off or lower it.
+
+### safety-fall-through
+
+For an action tagged as a [safety action](#safety-actions), a failure must
+lead to another attempt, to a recovery or to `FAILURE`. This rule reports a
+failed safety action followed by an action of the nominal path, with or
+without a bypassed guard, and a tree that ends with `SUCCESS` although the
+safety action failed (a `ForceSuccess` over it).
+
+### unhandled-safety-failure
+
+For a safety action, every failure edge goes straight to `FAILURE`: when it
+does not work, the tree has no second line of defence.
+
+## Safety actions
+
+Tell Beehave which actions the robot relies on to stay safe, by node type or
+by instance name:
+
+```yaml
+# beehave.yaml
+safety:
+  actions:
+    - LandNow
+    - EmergencyStop
+```
+
+The drone's gap is then an error:
+
+```console
+$ beehave lint examples/aerial/drone_mission.xml -q
+examples/aerial/drone_mission.xml:14: error (under approximation): when safety action LandNow fails, Arm runs next: the tree carries on with the nominal path [safety-fall-through BH205]
+    node: mission_with_failsafe/failsafe/LandNow
+    edge: LandNow --[failure]--> Arm
+    edge: START --[not IsBatteryCritical]--> Arm
+    approximated: mission_with_failsafe, mission_with_failsafe/failsafe
+...
+3 findings: 1 error, 2 info
+```
+
+## Turning rules off, or up
+
+```yaml
+# beehave.yaml
+lint:
+  masked-failure: off        # by name
+  BH201: off                 # or by ID
+  fall-through: error
+  repeated-check: warning
+```
+
+A rule takes `off`, `on` (its default severity), `info`, `warning` or
+`error`. An unknown rule name is an error, so a typo does not silently leave
+a rule on.
+
+## Formats and CI
+
+`-f markdown` writes the findings as a list with a link to each rule, for a
+pull-request comment. `-f json` writes a document (schema
+`beehave.gap-report`, version 1) with the findings, the graph and tree
+hashes, and the rule registry: every rule's ID, name, default and effective
+severity, short and long description and help link. The guard of a witness
+edge is written like in the [graph's JSON](output-formats.md#json): a list of
+alternatives, each a list of terms with `condition`, `key`, `epoch`,
+`holds` and `operator_label`. `guards` says whether the witness edges are
+`simplified` or `raw`.
+
+There is no published JSON Schema for this document yet: `beehave schema`
+describes the graph's document only
+([The JSON Schema](operator-view.md#the-json-schema)). Read it the same way:
+check `schema` and `version`, and ignore the fields you do not know.
+
+`--exit-code` exits with 3 when a finding is at least as severe as
+`--fail-on` (`warning` by default), so `info` findings never fail a build
+unless you ask:
+
+```console
+$ beehave lint trees/mission.xml -q --exit-code                  # fails on warnings and errors
+$ beehave lint trees/mission.xml -q --exit-code --fail-on error  # fails on errors only
+$ beehave lint trees/mission.xml -f markdown -o gaps.md --exit-code
+```
+
+`-t`, `--py-trees`, `--kwargs`, `-c`, `--package`, `--raw-guards` and `-q`
+work like in `beehave graph`.
+
+### Operator labels
+
+A finding is written for whoever maintains the tree, so it always names its
+node the way the tree does and gives its stable path. A project with an
+[ontology](configuration.md#operator-labels) gets exactly the same findings
+as one without. `--labels operator` only changes how the witness edges read,
+to match what `beehave graph --labels operator` prints:
+
+```console
+$ beehave lint examples/aerial/drone_mission.xml -c examples/beehave.yaml --labels operator -q
+examples/aerial/drone_mission.xml:14: warning (under approximation): when LandNow fails, Arm runs next, although it otherwise starts only when not IsBatteryCritical [fall-through BH204]
+    node: mission_with_failsafe/failsafe/LandNow
+    edge: Emergency landing --[failure]--> Arming the motors
+    edge: START --[battery not critical]--> Arming the motors
+    approximated: mission_with_failsafe, mission_with_failsafe/failsafe
+...
+```
+
+It works with `-f markdown` too. The JSON report always has both: each action
+of a witness edge has its `label`, its `path` and its `operator_label`, and
+each guard term its `condition` and its `operator_label` (`null` where the
+ontology has no entry).
+
+An ontology entry and a safety tag are independent. An action can have both;
+the ontology's `kind` is a free tag for operators, so `kind: safety` does not
+make an action a safety action: only
+[`safety.actions`](configuration.md#lint-rules-and-safety-actions) does.
+
+### From Python
+
+```python
+import beehave
+
+config = beehave.load_config("beehave.yaml")
+result = beehave.analyze("mission.xml", config=config)
+report = beehave.find_gaps(result.graph, result.tree, config=config)
+
+for finding in report.findings:
+    print(finding.rule.id, finding.severity.value, finding.path, finding.message)
+    print(finding.location, finding.approximate, len(finding.edges))
+print(report.count(beehave.Severity.WARNING))  # findings that are warnings or errors
+print(report.to_text(labels="operator"))  # witness edges in the operator's words
+```
+
+`beehave.RULES` is the registry: every rule by ID.
+
+`find_gaps` takes the graph with simplified guards or the walk's
+(`analyze(..., simplify=False)`), and gives the same findings for both. For a
+simplified graph it walks `result.tree` again to tell the ways through the
+tree apart; if you built the graph with another `max_paths`, pass the same
+value to `find_gaps`.
+
+## What is not checked
+
+- **Loops with no exit.** The graph has no loop edges yet; the rule comes
+  with them.
+- **Guards that overlap, leave a hole or can never hold.** Beehave builds the
+  guards of one outcome as a decision tree, so they cannot overlap, and
+  merging and simplifying them keeps that: for any values of the checks, one
+  edge leaves an action. A hole is a place where the tree waits, or one a
+  diagnostic already reports. A guard such as `IsDoorOpen and not IsDoorOpen`
+  is the door checked before and after a blackboard write
+  ([two checks](guards.md#what-counts-as-one-check)), not a guard that can
+  never hold.
+- **A blackboard key read before any write.** Ports do not say which way they
+  go, and many keys are written by the application before the tree runs, so
+  the rule would report every goal and every pose.
+- **Timing and data.** Beehave does not know what an action does, how long it
+  takes, or what a condition means: `OnAir` and `OnGround` may exclude each
+  other in the world, but not in the tree.
+
+How each rule was tuned, and what it finds on public trees, is on the
+[gap report results](../design/gap-report-results.md) page.
