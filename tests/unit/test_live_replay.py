@@ -567,3 +567,164 @@ def test_replay_needs_a_trace(capsys: pytest.CaptureFixture[str]) -> None:
 
     assert exit_info.value.code == 2
     assert "--trace" in capsys.readouterr().err
+
+
+# --------------------------------------- simplified guards and --raw-guards ---
+
+# The tree, config and trace of "A guard with several alternatives" in the
+# live status guide. uid: 1 Fallback, 2 SurveyArea, 5 IsBatteryLow, 7 IsGpsOK,
+# 8 FlyHome, 9 Hover.
+RETURN_HOME = """\
+<root BTCPP_format="4" main_tree_to_execute="Survey">
+  <BehaviorTree ID="Survey">
+    <Fallback>
+      <SurveyArea/>
+      <Sequence>
+        <Fallback>
+          <IsBatteryLow/>
+          <Inverter>
+            <IsGpsOK/>
+          </Inverter>
+        </Fallback>
+        <FlyHome/>
+      </Sequence>
+      <Hover/>
+    </Fallback>
+  </BehaviorTree>
+  <TreeNodesModel>
+    <Condition ID="IsBatteryLow"/>
+    <Condition ID="IsGpsOK"/>
+  </TreeNodesModel>
+</root>
+"""
+RETURN_HOME_CONFIG = """\
+ontology:
+  actions:
+    FlyHome: Flying home
+  conditions:
+    IsBatteryLow: battery low
+    IsGpsOK: GPS OK
+"""
+GPS_LOST = (
+    HEADER + '{"t": 0.0, "node": 1, "status": "RUNNING"}\n'
+    '{"t": 0.0, "node": 2, "status": "RUNNING"}\n'
+    '{"t": 30.0, "node": 2, "status": "FAILURE"}\n'
+    '{"t": 30.0, "node": 5, "status": "FAILURE"}\n'
+    '{"t": 30.0, "node": 7, "status": "FAILURE"}\n'
+    '{"t": 30.0, "node": 8, "status": "RUNNING"}\n'
+    '{"t": 70.0, "node": 8, "status": "SUCCESS"}\n'
+    '{"t": 70.0, "node": 1, "status": "SUCCESS"}\n'
+)
+
+
+@pytest.fixture
+def return_home(tmp_path: Path) -> list[str]:
+    """The arguments of ``beehave replay`` for the tree with a merged guard."""
+    (tmp_path / "survey.xml").write_text(RETURN_HOME, encoding="utf-8")
+    (tmp_path / "beehave.yaml").write_text(RETURN_HOME_CONFIG, encoding="utf-8")
+    (tmp_path / "gps_lost.jsonl").write_text(GPS_LOST, encoding="utf-8")
+    trace, config = str(tmp_path / "gps_lost.jsonl"), str(tmp_path / "beehave.yaml")
+    return ["replay", str(tmp_path / "survey.xml"), "--trace", trace, "-c", config]
+
+
+def test_replay_writes_a_merged_guard_as_a_formula(
+    return_home: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main([*return_home, "--exit-code"]) == 0
+
+    assert capsys.readouterr().out == (
+        "START -> SurveyArea FAILED -> FlyHome ok -> SUCCESS\n"
+        "\n"
+        "     0.0s  SurveyArea running\n"
+        "             on success -> SUCCESS\n"
+        "             on failure -> FlyHome if IsBatteryLow or not IsGpsOK\n"
+        "             on failure -> Hover if not IsBatteryLow and IsGpsOK\n"
+        "    30.0s  SurveyArea FAILED\n"
+        "    30.0s  FlyHome running\n"
+        "             seen: not IsGpsOK\n"
+        "             on success -> SUCCESS\n"
+        "             on failure -> Hover\n"
+        "    70.0s  FlyHome ok\n"
+        "    70.0s  SUCCESS\n"
+    )
+
+
+def test_replay_writes_the_formula_in_the_operators_words(
+    return_home: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main([*return_home, "--labels", "operator"]) == 0
+
+    out = capsys.readouterr().out
+    assert "             on failure -> Flying home if battery low or not GPS OK\n" in out
+    assert "             on failure -> Hover if not battery low and GPS OK\n" in out
+    assert "             seen: not GPS OK\n" in out
+
+
+def test_replay_with_raw_guards_follows_the_run_on_the_walks_graph(
+    return_home: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main([*return_home, "--raw-guards", "--exit-code"]) == 0
+
+    out = capsys.readouterr().out
+    assert out.startswith("START -> SurveyArea FAILED -> FlyHome ok -> SUCCESS\n")
+    # One next action per way through the tree, and the way the run took.
+    assert (
+        "             on failure -> FlyHome if IsBatteryLow\n"
+        "             on failure -> Hover if not IsBatteryLow and IsGpsOK\n"
+        "             on failure -> FlyHome if not IsBatteryLow and not IsGpsOK\n"
+    ) in out
+    assert "             seen: not IsBatteryLow and not IsGpsOK\n" in out
+
+
+def test_both_guard_modes_give_the_same_events_and_frames_but_another_hello(
+    return_home: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    outputs = {}
+    for mode in ([], ["--raw-guards"]):
+        for form in ("events", "frames"):
+            assert main([*return_home, "-f", form, "--sync-period", "0", *mode]) == 0
+            outputs[form, bool(mode)] = capsys.readouterr().out
+
+    assert outputs["events", False] == outputs["events", True]
+    merged, walked = (outputs["frames", raw].splitlines() for raw in (False, True))
+    assert merged[1:] == walked[1:]
+    assert merged[-1] == "7 frames, 31 bytes: 1 HELLO = 12, 1 STATE = 4, 5 DELTA = 15"
+    # The graph hash covers the guards, so a receiver must hold the same graph.
+    assert merged[0] != walked[0]
+    assert merged[0].split()[1:5] == walked[0].split()[1:5] == ["HELLO", "b0", "01", "00"]
+
+
+def test_a_contradicted_merged_guard_is_flagged_in_both_guard_modes(
+    return_home: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The battery is fine and the GPS is fine, and FlyHome starts all the same.
+    odd = GPS_LOST.replace('"node": 7, "status": "FAILURE"', '"node": 7, "status": "SUCCESS"')
+    (tmp_path / "gps_lost.jsonl").write_text(odd, encoding="utf-8")
+
+    for mode in ([], ["--raw-guards"]):
+        assert main([*return_home, "--exit-code", "--no-next", "-q", *mode]) == 3
+        out = capsys.readouterr().out
+        assert "START -> SurveyArea FAILED !> FlyHome ok -> SUCCESS\n" in out
+        assert (
+            "! not an edge (unexplained): SurveyArea failure -> FlyHome: "
+            "the run shows that IsBatteryLow and not IsGpsOK did not hold\n"
+        ) in out
+
+
+def test_a_graph_hash_made_in_the_other_guard_mode_is_not_another_tree(tmp_path: Path) -> None:
+    (tmp_path / "survey.xml").write_text(RETURN_HOME, encoding="utf-8")
+    merged = beehave.analyze(tmp_path / "survey.xml")
+    walked = beehave.analyze(tmp_path / "survey.xml", simplify=False)
+    hashes = {beehave.graph_hash(merged.graph), beehave.graph_hash(walked.graph)}
+    assert len(hashes) == 2
+
+    for graph_hash in hashes:
+        header = f'{{"beehave-trace": 1, "graph_hash": "{graph_hash}"}}\n'
+        trace = parse_trace(GPS_LOST.replace(HEADER, header))
+        for result in (merged, walked):
+            assert not replay(result.graph, result.tree, trace).different_tree
+    # Without the tree, the walk's graph cannot be made from the simplified one.
+    header = f'{{"beehave-trace": 1, "graph_hash": "{beehave.graph_hash(walked.graph)}"}}\n'
+    trace = parse_trace(GPS_LOST.replace(HEADER, header))
+    assert replay(merged.graph, None, trace).different_tree
+    assert not replay(walked.graph, None, trace).different_tree

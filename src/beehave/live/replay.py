@@ -22,8 +22,12 @@ from beehave.live.tracker import (
 )
 from beehave.live.wire import Encoder
 from beehave.render._common import Labels, display_names
+from beehave.simplify import simplify_guards
+from beehave.walk import build_graph
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from beehave.flatten import FlatTree
     from beehave.graph import ActionGraph
     from beehave.live.trace import Trace
@@ -272,10 +276,14 @@ def replay(graph: ActionGraph, tree: FlatTree | None, trace: Trace) -> Replay:
     When the trace's header carries a graph hash (or, without one, a tree
     hash) that is not the hash of ``graph``, the run was recorded on another
     tree: the replay still runs, and every deviation is classified
-    ``different-tree``.
+    ``different-tree``. A graph hash is made with simplified guards or
+    without, and the two differ; the header may carry either, whichever way
+    ``graph`` was built (the other one is worked out from ``graph``, or from
+    ``tree`` with the default limits).
 
     Args:
-        graph: The action graph to follow the run on.
+        graph: The action graph to follow the run on, with simplified guards
+            or as the walk found it.
         tree: The flattened tree the graph was built from, if at hand (see
             :class:`~beehave.live.Tracker`).
         trace: The recorded run.
@@ -290,7 +298,7 @@ def replay(graph: ActionGraph, tree: FlatTree | None, trace: Trace) -> Replay:
     """
     different = False
     if trace.graph_hash is not None:
-        different = trace.graph_hash != graph_hash(graph)
+        different = trace.graph_hash not in _graph_hashes(graph, tree)
     elif trace.tree_hash is not None and tree is not None:
         different = trace.tree_hash != tree_hash(tree)
     tracker = Tracker(graph, tree, scheme=trace.scheme, different_tree=different)
@@ -307,6 +315,15 @@ def replay(graph: ActionGraph, tree: FlatTree | None, trace: Trace) -> Replay:
         tuple(tracker.unknown),
         tuple(tracker.ambiguous),
     )
+
+
+def _graph_hashes(graph: ActionGraph, tree: FlatTree | None) -> Iterator[str]:
+    """The hash of ``graph``, then the hash of the same graph in the other guard mode."""
+    yield graph_hash(graph)
+    if not graph.simplified:
+        yield graph_hash(simplify_guards(graph))
+    elif tree is not None:
+        yield graph_hash(build_graph(tree))
 
 
 __all__ = ["DEFAULT_SYNC_PERIOD", "Replay", "SentFrame", "frame_summary", "replay"]

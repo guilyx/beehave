@@ -140,6 +140,15 @@ def _parser() -> argparse.ArgumentParser:
     _raw_guards(diff)
     diff.set_defaults(run=_diff, parser=diff, check=_check_packages)
 
+    _replay_parser(commands)
+
+    trees = commands.add_parser("trees", help="list the trees defined in the files")
+    _inputs(trees)
+    trees.set_defaults(run=_trees, parser=trees, check=_check_inputs)
+    return parser
+
+
+def _replay_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     run = commands.add_parser(
         "replay", help="follow a recorded run on the action graph: timeline, events, frames"
     )
@@ -187,12 +196,8 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="exit with 3 when a step is neither an edge of the graph nor a known approximation",
     )
+    _raw_guards(run)
     run.set_defaults(run=_replay)
-
-    trees = commands.add_parser("trees", help="list the trees defined in the files")
-    _inputs(trees)
-    trees.set_defaults(run=_trees, parser=trees, check=_check_inputs)
-    return parser
 
 
 def _inputs(parser: argparse.ArgumentParser) -> None:
