@@ -16,13 +16,13 @@ if TYPE_CHECKING:
     from beehave.model import SourceLocation
 
 SCHEMA = "beehave.action-graph"
-VERSION = 2
+VERSION = 3
 
 
 def to_json(
     graph: ActionGraph, *, labels: Labels | str = Labels.NODE, view: View | str = View.ACTIONS
 ) -> str:
-    """Render the graph as a JSON document (schema ``beehave.action-graph``, version 2).
+    """Render the graph as a JSON document (schema ``beehave.action-graph``, version 3).
 
     The document always carries both the tree's names and the operator labels
     of the project's ontology, and both the action graph and its phase view
@@ -83,6 +83,7 @@ def _phase_view(graph: ActionGraph) -> dict[str, Any] | None:
                     "visit": phase.visit,
                     "visits": phase.visits,
                     "actions": list(phase.actions),
+                    "regions": list(phase.regions),
                 }
             )
         else:
@@ -96,6 +97,7 @@ def _phase_view(graph: ActionGraph) -> dict[str, Any] | None:
                 "from": edge.source,
                 "to": edge.target,
                 "outcome": edge.outcome.value if edge.outcome else None,
+                "branch": edge.branch,
                 "guard": _guard(edge.guard),
                 "exact": edge.exact,
                 "transitions": list(edge.transitions),
@@ -103,6 +105,7 @@ def _phase_view(graph: ActionGraph) -> dict[str, Any] | None:
             for edge in view.edges
         ],
         "unphased": list(view.unphased),
+        "regions": list(view.regions),
     }
 
 

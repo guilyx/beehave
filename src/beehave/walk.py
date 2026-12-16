@@ -1233,7 +1233,7 @@ class _Walker:
     def finish(self, flat: FlatTree, entry: _Target, max_paths: int) -> ActionGraph:
         places = sorted([*self.actions, *self.regions])
         ids = {path: f"a{n}" for n, path in enumerate(sorted(self.actions), start=1)}
-        ids |= {path: f"p{n}" for n, path in enumerate(sorted(self.regions), start=1)}
+        ids |= {path: f"r{n}" for n, path in enumerate(sorted(self.regions), start=1)}
 
         def vertex_id(target: str | _Path | _End) -> str:
             if isinstance(target, _End):

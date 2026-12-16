@@ -193,7 +193,7 @@ def test_json_document_shape() -> None:
     )
 
     assert data["schema"] == "beehave.action-graph"
-    assert data["version"] == 2
+    assert data["version"] == 3
     assert data["guards"] == "raw"
     assert data["tree"] == "Main"
     assert data["source_format"] == "btcpp-v3"
@@ -325,20 +325,20 @@ def test_text_shows_a_loop_as_an_edge_back() -> None:
 def test_mermaid_draws_a_region_as_a_subgraph_and_halted_edges_thick() -> None:
     lines = to_mermaid(_graph(_REGION, _COND)).splitlines()
 
-    start = lines.index('    subgraph p1_region["Parallel"]')
-    assert lines[start + 1].startswith('        p1{{"Parallel<br/><small>succeeds when all 2')
+    start = lines.index('    subgraph r1_region["Parallel"]')
+    assert lines[start + 1].startswith('        r1{{"Parallel<br/><small>succeeds when all 2')
     assert lines[start + 2 : start + 7] == [
         '        a1["A"]',
         '        a2["B"]',
-        '        p1_success(["branch succeeded"])',
-        '        p1_failure(["branch failed"])',
+        '        r1_success(["branch succeeded"])',
+        '        r1_failure(["branch failed"])',
         "    end",
     ]
-    assert '    p1 -->|"branch 1"| a1' in lines
-    assert '    p1 ==>|"halted and not C"| failure' in lines
+    assert '    r1 -->|"branch 1"| a1' in lines
+    assert '    r1 ==>|"halted and not C"| failure' in lines
     assert "    linkStyle 6 stroke:#063e7d,stroke-width:3px" in lines
-    assert "    class p1 parallel" in lines
-    assert any(line.startswith("    style p1_region fill:#fdfbf9") for line in lines)
+    assert "    class r1 parallel" in lines
+    assert any(line.startswith("    style r1_region fill:#fdfbf9") for line in lines)
 
 
 def test_mermaid_nests_regions_and_closes_them_in_order() -> None:
@@ -349,22 +349,22 @@ def test_mermaid_nests_regions_and_closes_them_in_order() -> None:
         )
     ).splitlines()
 
-    start = lines.index('    subgraph p1_region["Parallel"]')
+    start = lines.index('    subgraph r1_region["Parallel"]')
     assert [line.strip().split("[")[0].split("(")[0].split("{")[0] for line in lines[start:]][
         :14
     ] == [
-        "subgraph p1_region",
-        "p1",
+        "subgraph r1_region",
+        "r1",
         "a1",
-        "subgraph p2_region",
-        "p2",
+        "subgraph r2_region",
+        "r2",
         "a2",
         "a3",
-        "p2_success",
-        "p2_failure",
+        "r2_success",
+        "r2_failure",
         "end",
-        "p1_success",
-        "p1_failure",
+        "r1_success",
+        "r1_failure",
         "end",
         "a4",
     ]
@@ -382,45 +382,45 @@ def test_mermaid_only_styles_regions_that_exist() -> None:
 def test_dot_draws_a_region_as_a_cluster_and_halted_edges_bold() -> None:
     lines = to_dot(_graph(_REGION, _COND)).splitlines()
 
-    start = lines.index('  subgraph "cluster_p1" {')
+    start = lines.index('  subgraph "cluster_r1" {')
     assert lines[start + 1] == (
         '    label="Parallel"; style="rounded,dashed"; color="#4b4740"; fontcolor="#4b4740";'
     )
-    assert lines[start + 2].startswith('    "p1" [label="Parallel\\nsucceeds when all 2')
+    assert lines[start + 2].startswith('    "r1" [label="Parallel\\nsucceeds when all 2')
     assert lines[start + 7] == "  }"
-    assert '  "p1" -> "a1" [label="branch 1", color="#1b1813"];' in lines
-    assert '  "p1" -> "failure" [label="halted and not C", color="#063e7d", style=bold];' in lines
+    assert '  "r1" -> "a1" [label="branch 1", color="#1b1813"];' in lines
+    assert '  "r1" -> "failure" [label="halted and not C", color="#063e7d", style=bold];' in lines
 
 
 def test_json_carries_regions_branches_and_halted_edges() -> None:
     data = json.loads(to_json(_graph(_REGION, _COND)))
 
-    assert data["version"] == 2
+    assert data["version"] == 3
     assert data["regions"] == [
         {
-            "id": "p1",
+            "id": "r1",
             "kind": "parallel",
             "branches": 2,
             "success": 2,
             "failure": 1,
             "waits_for_all": False,
-            "nodes": ["a1", "a2", "p1_success", "p1_failure"],
+            "nodes": ["a1", "a2", "r1_success", "r1_failure"],
         }
     ]
     nodes = {node["id"]: node for node in data["nodes"]}
-    assert (nodes["p1"]["kind"], nodes["p1"]["region"]) == ("parallel", None)
-    assert nodes["p1"]["tree_node"]["path"] == "ReactiveSequence/Parallel"
-    assert nodes["a1"]["region"] == "p1"
-    assert nodes["p1_failure"] == {
-        "id": "p1_failure",
+    assert (nodes["r1"]["kind"], nodes["r1"]["region"]) == ("parallel", None)
+    assert nodes["r1"]["tree_node"]["path"] == "ReactiveSequence/Parallel"
+    assert nodes["a1"]["region"] == "r1"
+    assert nodes["r1_failure"] == {
+        "id": "r1_failure",
         "kind": "branch_failure",
         "label": "branch failed",
-        "region": "p1",
+        "region": "r1",
     }
     edges = [(e["from"], e["outcome"], e["branch"], e["to"]) for e in data["edges"]]
-    assert ("p1", None, 0, "a1") in edges
-    assert ("p1", "halted", None, "failure") in edges
-    assert ("start", None, None, "p1") in edges
+    assert ("r1", None, 0, "a1") in edges
+    assert ("r1", "halted", None, "failure") in edges
+    assert ("start", None, None, "r1") in edges
 
 
 def test_json_of_a_graph_without_regions_has_an_empty_list() -> None:

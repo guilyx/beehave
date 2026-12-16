@@ -237,3 +237,15 @@ RT8. Both sides meet at this event and at the vertex ids of the document.
   installed, as in CI today. Whoever changes the script must run them.
 - `postMessage` events are accepted from any window. They can only move a
   highlight; a host that needs more control calls the API itself.
+
+## Follow-up: version 3
+
+[ADR 0021](0021-loops-halted-edges-and-parallel-regions.md) added the
+`halted` outcome and the kinds of a parallel region to the graph. Both lists
+were closed, so the promise above applied as written: the document became
+version 3 with `action-graph-3.json`, and `action-graph-2.json` stays shipped
+and served next to it, unchanged, for the documents Beehave 0.5 to 0.9 wrote.
+This is the first time there is an old schema to keep. In version 3 `outcome`
+is an open list; `kind`, `severity` and `guards` stay closed. The same ADR
+says what the phase view and the viewer do with loops, halted transitions and
+regions.

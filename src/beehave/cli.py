@@ -39,7 +39,7 @@ from beehave.parsers.pytrees import from_py_trees, load_py_trees
 from beehave.phases import require_phase_view
 from beehave.render import FORMATS, Labels, View
 from beehave.render.json import node_ref
-from beehave.schema import SCHEMAS, schema_text
+from beehave.schema import SCHEMA_VERSIONS, SCHEMAS, schema_text
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -169,6 +169,12 @@ def _parser() -> argparse.ArgumentParser:
         choices=sorted(SCHEMAS),
         default="action-graph",
         help="the document (default: action-graph)",
+    )
+    schema.add_argument(
+        "--document-version",
+        type=int,
+        choices=sorted(SCHEMA_VERSIONS["action-graph"]),
+        help="the `version` of the documents to describe (default: the one this Beehave writes)",
     )
     schema.add_argument("-o", "--output", type=Path, help="write to a file instead of stdout")
     schema.set_defaults(run=_schema, parser=schema, check=lambda args: None)
@@ -478,7 +484,7 @@ def _trees(args: argparse.Namespace) -> int:
 
 
 def _schema(args: argparse.Namespace) -> int:
-    _write(schema_text(args.name), args.output)
+    _write(schema_text(args.name, args.document_version), args.output)
     return 0
 
 

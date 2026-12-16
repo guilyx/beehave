@@ -109,7 +109,7 @@ an ontology, `operator` and `operator_label` are `null`.
 ```json
 {
   "schema": "beehave.action-graph",
-  "version": 2,
+  "version": 3,
   "tree": "DroneMission",
   "source_format": "btcpp-v3",
   "graph_hash": "sha256:f2e3712b7691cf2254e7fdb2771f107dbd6b5d57a2da7a3f1c4951f52b84be53",
@@ -187,20 +187,20 @@ A parallel region is listed under `regions`:
 
 ```json
 {
-  "id": "p1",
+  "id": "r1",
   "kind": "parallel",
   "branches": 3,
   "success": 2,
   "failure": 2,
   "waits_for_all": false,
-  "nodes": ["a2", "a3", "a4", "p1_success", "p1_failure"]
+  "nodes": ["a2", "a3", "a4", "r1_success", "r1_failure"]
 }
 ```
 
 | Field | Meaning |
 | --- | --- |
 | `graph_hash`, `tree_hash` | Content hashes of the graph and of the inlined tree ([Hashes](#hashes)). |
-| `nodes[].id` | `start`, `success`, `failure`, `a1`, `a2`… for actions and `p1`, `p2`… for parallel regions, in document order, and `p1_success`, `p1_failure` for the ends of a region's branches. |
+| `nodes[].id` | `start`, `success`, `failure`, `a1`, `a2`… for actions and `r1`, `r2`… for parallel regions, in document order, and `r1_success`, `r1_failure` for the ends of a region's branches. |
 | `nodes[].kind` | `start`, `action`, `success`, `failure`, `skipped`, `parallel`, `branch_success` or `branch_failure`. |
 | `nodes[].region` | The parallel region the node is in (the innermost one), or `null`. |
 | `nodes[].ports` | Port values after subtree remapping. `{key}` is a blackboard entry. |
@@ -226,11 +226,15 @@ Adding fields does not bump it, so a reader must ignore the fields it does
 not know ([What a version means](operator-view.md#what-a-version-means)).
 Version 2 made `edges[].guard` a list of
 alternatives (in version 1 it was one flat list of terms, all of which had to
-hold) and added `guards` and `epoch`. It also has the `halted` outcome, the
+hold) and added `guards` and `epoch`, then `operator`, `operator_label`,
+`text` and `phase_view`. Version 3 added the `halted` outcome, the
 `parallel`, `branch_success` and `branch_failure` kinds, `region`, `branch`
-and `regions`, and `operator`, `operator_label`, `text` and `phase_view`. The
-published [JSON Schema](operator-view.md#the-json-schema) describes version 2
-and requires every field shown here.
+and `regions`: by the schema's own rule a closed list that gains a value is a
+new version, and a version 2 reader must not read a halted transition as an
+action that ended. The published
+[JSON Schema](operator-view.md#the-json-schema) describes version 3 and
+requires every field shown here; the schema of version 2 stays published for
+the documents Beehave 0.5 to 0.9 wrote.
 A loop's count is a guard term keyed `Type@path#count`, such as
 `RetryUntilSuccessful@mission/retry#3`.
 

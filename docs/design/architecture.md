@@ -146,7 +146,7 @@ and review the diff in a pull request.
 - **Text**: `A --[failure and not BatteryOK]--> B`, one transition per line.
 - **Mermaid**: renders on GitHub, GitLab and in these docs.
 - **DOT**: for Graphviz, large graphs and image export.
-- **JSON**: a versioned document (`beehave.action-graph`, version 2) for
+- **JSON**: a versioned document (`beehave.action-graph`, version 3) for
   other tools. It is described by a published JSON Schema
   (`beehave.schema`, `beehave schema`), and carries the phase view next to
   the action graph.

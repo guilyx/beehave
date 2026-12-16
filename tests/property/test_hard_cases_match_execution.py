@@ -827,8 +827,9 @@ def test_graphs_with_cycles_are_well_formed_and_render(spec: Spec, loops: str) -
         dict.fromkeys(steps)
     )
     for drawn in (graph, simplified):
-        for render in FORMATS.values():
-            assert render(drawn)
+        for name, render in FORMATS.items():
+            if name != "html":  # the page draws phases: see the phase view tests
+                assert render(drawn)
         assert not diff_graphs(drawn, drawn).changed
 
 

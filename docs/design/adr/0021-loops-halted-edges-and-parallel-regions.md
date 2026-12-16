@@ -101,10 +101,10 @@ between. BT.CPP's `Retry` and `Repeat` go round within the tick.
 
 A `Parallel` whose children run actions becomes a **region**:
 
-- one vertex for the region (`p1`, kind `parallel`), with the Parallel's own
+- one vertex for the region (`r1`, kind `parallel`), with the Parallel's own
   continuations: edges enter it, and leave it on success, failure and halted;
 - each child is compiled on its own, with the region's two branch ends
-  (`p1_success`, `p1_failure`) as continuations; the entry of child `k` is an
+  (`r1_success`, `r1_failure`) as continuations; the entry of child `k` is an
   edge out of the region vertex marked `branch = k`;
 - the thresholds are data on the region (`Region.success`, `Region.failure`)
   and notes on its vertex.
@@ -124,14 +124,31 @@ that child.
 - `Vertex.region`, `Edge.branch`, `ActionGraph.regions`, `VertexKind.PARALLEL`,
   `BRANCH_SUCCESS`, `BRANCH_FAILURE`, `Outcome.HALTED`. All have defaults, so
   code that builds graphs keeps working.
-- The JSON document stays **version 2**, the version that made guards lists
-  of alternatives ([ADR 0016](0016-simplified-guards.md)) and that no release
-  has shipped yet: it gains `region` on nodes, `branch` on edges, a `regions`
-  list, and the new kinds and outcome. Nothing is removed.
+- The JSON document is **version 3**. Version 2 was released (Beehave 0.5 to
+  0.9) with a published schema whose promise is explicit
+  ([ADR 0018](0018-phase-view-schema-and-viewer.md)): a closed list that
+  gains a value is a major change. `outcome` and `kind` were closed lists,
+  and they gain `halted`, `parallel`, `branch_success` and `branch_failure`.
+  More than the letter of the promise is at stake: a version 2 reader that
+  met `halted` would draw "the action ended" where the action was stopped,
+  and one that walked the edges as a DAG would not terminate. So `version`
+  goes up, `action-graph-3.json` is published, and `action-graph-2.json`
+  stays shipped and served, byte for byte, for the documents those releases
+  wrote. Version 3 requires `region` on nodes, `branch` on edges and the
+  `regions` list, and the same in the phase view.
+- In version 3 `outcome` is an **open list**. Named outcomes are where the
+  model is going (FD5), and a new one should not cost a version each time. A
+  reader must not take a transition whose outcome it does not know. `kind`
+  stays closed: a reader has to know what a vertex is to draw it.
+- A region's vertex is `r1`, `r2`… and its branch ends `r1_success`,
+  `r1_failure`. Not `p`: `p1`, `p2`… are the phase visits of the phase view,
+  in the same document.
 - The graph hash stays canonical form 2. The new fields are written only
   where they exist, so a graph without loops, halted edges or regions hashes
-  as it did. Trees with such nodes get another graph hash, because their
-  graph changed.
+  as it did in the releases (pinned by a test). Two graphs still hash the
+  same exactly when they are the same graph, which is all the form number
+  protects, so there is nothing to bump. Trees with such nodes get another
+  graph hash, because their graph changed.
 - Guard simplification ([ADR 0016](0016-simplified-guards.md)) merges edges
   that differ in nothing but their guard: same source, same outcome, same
   branch, same target. A halted edge is never merged with a success or a

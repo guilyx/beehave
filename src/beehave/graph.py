@@ -301,7 +301,7 @@ class Region:
     ended.
 
     Attributes:
-        id: The ID of the region's vertex (``p1``, ``p2``… in document order).
+        id: The ID of the region's vertex (``r1``, ``r2``… in document order).
         branches: How many branches it has.
         success: How many branches must succeed for the region to succeed.
         failure: How many branches must fail for the region to fail.

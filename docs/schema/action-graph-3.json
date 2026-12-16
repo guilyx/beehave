@@ -1,0 +1,678 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://guilyx.github.io/beehave/schema/action-graph-3.json",
+  "title": "Beehave action graph, version 3",
+  "description": "What `beehave graph -f json` writes: the actions of a behavior tree, the transitions between them and the guards on those transitions. The graph can have cycles (a loop is a transition back), transitions taken while an action runs (`halted`) and parallel regions. `version` is the major version. Within one major version fields are only added, so a reader must ignore the fields it does not know. Version 3 added the `halted` outcome, the node kinds `parallel`, `branch_success` and `branch_failure`, `nodes[].region`, `edges[].branch` and `regions`, and made `outcome` an open list; version 2 is described by `action-graph-2.json`.",
+  "type": "object",
+  "required": [
+    "schema",
+    "version",
+    "tree",
+    "source_format",
+    "graph_hash",
+    "tree_hash",
+    "guards",
+    "nodes",
+    "edges",
+    "regions",
+    "diagnostics",
+    "phase_view"
+  ],
+  "properties": {
+    "schema": {
+      "description": "The document type.",
+      "const": "beehave.action-graph"
+    },
+    "version": {
+      "description": "The major version of the document type.",
+      "const": 3
+    },
+    "tree": {
+      "description": "The ID of the tree the graph was built from.",
+      "type": "string"
+    },
+    "source_format": {
+      "description": "The format the tree was read from, e.g. `btcpp-v3`, `btcpp-v4` or `py_trees`. An open list.",
+      "type": "string"
+    },
+    "graph_hash": {
+      "description": "The content hash of the graph: vertices, edges and guards, as this document has them. A document with simplified guards and one with raw guards of the same tree have different hashes. Labels of the ontology and phases are not part of it.",
+      "$ref": "#/definitions/hash"
+    },
+    "tree_hash": {
+      "description": "The content hash of the tree with its subtrees inlined, if known.",
+      "oneOf": [
+        {
+          "$ref": "#/definitions/hash"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "guards": {
+      "description": "How the guards of `edges` are given. `simplified`: the transitions between two nodes with the same outcome are merged into one, and its guard is minimised. `raw`: one transition per way through the tree, each with the checks made on that way, so every guard has at most one alternative. A closed list.",
+      "enum": [
+        "simplified",
+        "raw"
+      ]
+    },
+    "nodes": {
+      "description": "The vertices: `start`, then the actions and the parallel regions in document order (each region before what is inside it, the two ends of its branches after), then the ends.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/node"
+      }
+    },
+    "edges": {
+      "description": "The transitions, grouped by source vertex: the starts of a region's branches, then success, failure and halted. The graph they make can have cycles.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/edge"
+      }
+    },
+    "regions": {
+      "description": "The parallel regions, in document order; empty when the tree has none.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/region"
+      }
+    },
+    "diagnostics": {
+      "description": "What the analysis could not model exactly, or wants the reader to know.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/diagnostic"
+      }
+    },
+    "phase_view": {
+      "description": "The graph collapsed into the task phases of the project's ontology; `null` when no action has a phase.",
+      "oneOf": [
+        {
+          "$ref": "#/definitions/phase_view"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "definitions": {
+    "hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "node": {
+      "description": "A vertex. An action and a parallel region carry every field below; `start`, the ends and the ends of a region's branches carry `id`, `kind`, `label` and `region` only.",
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "label",
+        "region"
+      ],
+      "properties": {
+        "id": {
+          "description": "`start`, `success`, `failure`, `skipped`; `a1`, `a2`... for actions and `r1`, `r2`... for parallel regions, in document order; `r1_success` and `r1_failure` for the two ends of the branches of region `r1`. Unique in the document; edges and status events refer to it.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "A closed list. `parallel` is a parallel region: transitions enter it and leave it like an action, and its branches start from it. `branch_success` and `branch_failure` are where the branches of a region end; they are not actions and nothing runs there.",
+          "enum": [
+            "start",
+            "action",
+            "success",
+            "failure",
+            "skipped",
+            "parallel",
+            "branch_success",
+            "branch_failure"
+          ]
+        },
+        "label": {
+          "description": "The name the tree uses. For the end of a branch: `branch succeeded` or `branch failed`.",
+          "type": "string"
+        },
+        "region": {
+          "description": "The id of the parallel region the node is in (the innermost one); `null` when it is in none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "description": "The node type, e.g. `FlyToWaypoint`.",
+          "type": "string"
+        },
+        "ports": {
+          "description": "The port values after subtree remapping.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "notes": {
+          "description": "Short annotations such as `retry ×3`, or for a region what makes it end: `succeeds when all 2 branches succeed`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "subtrees": {
+          "description": "The subtrees the node was inlined from, outermost first.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "location": {
+          "$ref": "#/definitions/location"
+        },
+        "tree_node": {
+          "$ref": "#/definitions/tree_node"
+        },
+        "operator": {
+          "description": "What the action means to an operator, from the project's ontology; `null` when the ontology has no entry for it. A parallel region can have one too (its `phase` is always `null`: a region is in the phase of its actions).",
+          "oneOf": [
+            {
+              "$ref": "#/definitions/operator"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "action",
+              "parallel"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "type",
+          "ports",
+          "notes",
+          "subtrees",
+          "location",
+          "tree_node",
+          "operator"
+        ]
+      }
+    },
+    "operator": {
+      "type": "object",
+      "required": [
+        "label",
+        "phase",
+        "kind",
+        "target"
+      ],
+      "properties": {
+        "label": {
+          "description": "The text to show an operator, e.g. `Planning a route`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "phase": {
+          "description": "The task phase the action belongs to, e.g. `Transit`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "description": "A free tag for the sort of action, e.g. `motion`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target": {
+          "description": "A free tag for what the action acts on.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "edge": {
+      "description": "When `from` ends with `outcome` and `guard` holds, the next action is `to`. A `halted` transition is taken while `from` still runs: `guard` is what stopped it. A transition can lead back to `from` or to an earlier node: a loop, with the loop's count as a term of the guard (`fewer than 3 attempts failed`). When no transition of an ended action holds, the tree waits.",
+      "type": "object",
+      "required": [
+        "from",
+        "to",
+        "outcome",
+        "branch",
+        "guard"
+      ],
+      "properties": {
+        "from": {
+          "description": "A node id.",
+          "type": "string"
+        },
+        "to": {
+          "description": "A node id.",
+          "type": "string"
+        },
+        "outcome": {
+          "description": "How `from` ended: `success`, `failure`, or `halted` (stopped while it ran). `null` for transitions out of `start` and for the start of a branch. An open list: more outcomes may be added within this version, and a reader must not take a transition whose outcome it does not know.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "branch": {
+          "description": "For a transition that starts a branch of a parallel region (`from` is the region): the branch, from 0. The branches start in this order when the region is entered. `null` for every other transition.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "guard": {
+          "$ref": "#/definitions/guard"
+        }
+      }
+    },
+    "region": {
+      "description": "A parallel region: its branches run at the same time. The node with the same `id` (kind `parallel`) stands for it in `edges`. A branch that ends reaches one of the region's two branch ends; the region ends as soon as enough branches succeeded or failed, and what still runs in it is halted.",
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "branches",
+        "success",
+        "failure",
+        "waits_for_all",
+        "nodes"
+      ],
+      "properties": {
+        "id": {
+          "description": "`r1`, `r2`...: the id of the region's node.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "A closed list.",
+          "enum": [
+            "parallel"
+          ]
+        },
+        "branches": {
+          "description": "How many branches the region has.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "success": {
+          "description": "How many branches must succeed for the region to succeed.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "failure": {
+          "description": "How many branches must fail for the region to fail.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "waits_for_all": {
+          "description": "Whether the region waits for every branch to end before it ends (`ParallelAll`).",
+          "type": "boolean"
+        },
+        "nodes": {
+          "description": "The ids of the nodes directly in the region, in document order: actions, regions inside it, and the two ends of its branches.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "guard": {
+      "description": "The guard language: a formula over checks, as a list of alternatives. The guard holds when every term of at least one alternative is met. The empty list is no guard: it always holds.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/guard_alternative"
+      }
+    },
+    "guard_alternative": {
+      "description": "A conjunction: terms that must all be met, in the order the tree makes the checks. Never empty.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/definitions/guard_term"
+      }
+    },
+    "guard_term": {
+      "description": "One check that must hold (`holds: true`) or must not hold. Two terms are about the same check, and always agree, only when they have the same `key` and the same `epoch`. The count of a loop is a term too: `fewer than 3 attempts failed`, keyed `Type@path#count`.",
+      "type": "object",
+      "required": [
+        "condition",
+        "key",
+        "epoch",
+        "holds",
+        "text",
+        "tree_node",
+        "operator_label"
+      ],
+      "properties": {
+        "condition": {
+          "description": "How the tree names the check.",
+          "type": "string"
+        },
+        "key": {
+          "description": "The identity of what is checked: the condition's type and port values, or the script.",
+          "type": "string"
+        },
+        "epoch": {
+          "description": "How many blackboard writes come before the check on the way from the transition's source. The same `key` at two epochs is two checks: the write may have changed the answer.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "holds": {
+          "type": "boolean"
+        },
+        "text": {
+          "description": "The term in the tree's words, already negated when `holds` is false: what the text output shows, e.g. `not IsBatteryOK`.",
+          "type": "string"
+        },
+        "tree_node": {
+          "$ref": "#/definitions/tree_node"
+        },
+        "operator_label": {
+          "description": "The term in the operator's words, already negated when `holds` is false; `null` when the ontology has no entry for the check.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "phase_view": {
+      "description": "A smaller graph over the same document: one box per phase visit, the transitions between boxes, and what each box contains. It is hierarchical: a phase lists its actions (ids of `nodes`), an edge lists the transitions it stands for (indexes into `edges`). A loop inside one visit and a halt that hands over inside one visit are inside the box; a loop back to an earlier phase and a halt into another box are edges.",
+      "type": "object",
+      "required": [
+        "order",
+        "nodes",
+        "edges",
+        "unphased",
+        "regions"
+      ],
+      "properties": {
+        "order": {
+          "description": "The phase names this tree uses, in mission order: the ontology's `phases` list, then the phases it does not name, in order of first use.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nodes": {
+          "description": "The boxes in drawing order: `start`, then in mission order the phase visits, the actions without a phase and the parallel regions that are boxes of their own (each with the two ends of its branches), then the ends.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/phase_node"
+          }
+        },
+        "edges": {
+          "description": "The transitions between boxes, grouped by source box: the starts of branches, then success, failure and halted.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/phase_edge"
+          }
+        },
+        "unphased": {
+          "description": "The ids of the actions that have no phase. Each is a box of its own in `nodes`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "regions": {
+          "description": "The ids of the parallel regions that are boxes of their own, because their actions are not all in one phase. Such a region, and the two ends of its branches, are in `nodes` under their own ids. Every other region is inside a phase visit (`regions` of that box).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "phase_node": {
+      "description": "A box of the phase view. A phase visit (`kind: phase`) is a group of actions of one phase linked by transitions inside that phase; a phase the mission reaches at two separate places has two visits. A halted transition does not link: an action that takes over when another is stopped starts a visit of its own unless something else links it. Every other box is a node of the graph with the same id: `start`, an end, an action without a phase, or a parallel region that runs several phases at once and the ends of its branches.",
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "label"
+      ],
+      "properties": {
+        "id": {
+          "description": "`r1`, `r2`... for phase visits in mission order; otherwise the id of the node in `nodes`.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "A closed list.",
+          "enum": [
+            "start",
+            "phase",
+            "action",
+            "success",
+            "failure",
+            "skipped",
+            "parallel",
+            "branch_success",
+            "branch_failure"
+          ]
+        },
+        "label": {
+          "description": "For a phase visit, the phase name; otherwise the node's label.",
+          "type": "string"
+        },
+        "visit": {
+          "description": "Which visit of the phase this is, from 1.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "visits": {
+          "description": "How many visits the phase has. When more than one, show the visit number (`Land#1`).",
+          "type": "integer",
+          "minimum": 1
+        },
+        "actions": {
+          "description": "The ids of the actions in the box, in document order.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "regions": {
+          "description": "The ids of the parallel regions in the box: those whose actions all have this phase. The ends of their branches are in the box too.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "phase"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "visit",
+          "visits",
+          "actions",
+          "regions"
+        ]
+      }
+    },
+    "phase_edge": {
+      "description": "One or more transitions of the graph that leave the same box with the same outcome and reach the same box. A failsafe gives every phase a `halted` edge to the same box: a drawing may show those as one arrow.",
+      "type": "object",
+      "required": [
+        "from",
+        "to",
+        "outcome",
+        "branch",
+        "guard",
+        "exact",
+        "transitions"
+      ],
+      "properties": {
+        "from": {
+          "description": "A box id.",
+          "type": "string"
+        },
+        "to": {
+          "description": "A box id.",
+          "type": "string"
+        },
+        "outcome": {
+          "description": "How the action that was running ended, not a verdict on the phase: `success`, `failure` or `halted`; `null` out of `start` and for the start of a branch. An open list, like the outcome of a transition.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "branch": {
+          "description": "For an edge that starts a branch of a parallel region that is a box of its own: the branch, from 0. Otherwise `null`.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "guard": {
+          "description": "What holds whenever the mission goes this way: a formula in the same guard language as a transition's. Every transition the edge stands for requires at least this. Merged and minimised like a simplified guard, also when `guards` is `raw`.",
+          "$ref": "#/definitions/guard"
+        },
+        "exact": {
+          "description": "Whether `guard` is the whole condition. When true, each action the edge leaves from goes on to the box `to` exactly when `guard` holds. When false, those actions require different things, or more checks than Beehave merges, and `guard` has only the terms they all require: look at `transitions` for the rest.",
+          "type": "boolean"
+        },
+        "transitions": {
+          "description": "The transitions the edge stands for, as indexes into the document's `edges` (merged transitions when `guards` is `simplified`, ways through the tree when it is `raw`).",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "tree_node": {
+      "description": "Provenance: the node of the tree a vertex or a guard term comes from. `null` when it is not one node.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "path",
+            "uid",
+            "index",
+            "runtime_path"
+          ],
+          "properties": {
+            "path": {
+              "description": "Beehave's stable path of the node.",
+              "type": "string"
+            },
+            "uid": {
+              "description": "The node's BehaviorTree.CPP v4 UID: its pre-order position, from 1.",
+              "type": "integer",
+              "minimum": 1
+            },
+            "index": {
+              "description": "The node's pre-order position, from 0.",
+              "type": "integer",
+              "minimum": 0
+            },
+            "runtime_path": {
+              "description": "BehaviorTree.CPP v4's `fullPath()` of the node; `null` for other formats.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "location": {
+      "description": "Where something was read from; `null` when unknown.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "file",
+            "line"
+          ],
+          "properties": {
+            "file": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "line": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1
+            }
+          }
+        }
+      ]
+    },
+    "diagnostic": {
+      "description": "An approximation flag or another finding. `code` `approximated` marks a node that was walked with a documented approximation.",
+      "type": "object",
+      "required": [
+        "code",
+        "severity",
+        "message",
+        "node_type",
+        "location"
+      ],
+      "properties": {
+        "code": {
+          "description": "A stable identifier, e.g. `approximated`. An open list.",
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "info",
+            "warning",
+            "error"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "node_type": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "location": {
+          "$ref": "#/definitions/location"
+        }
+      }
+    }
+  }
+}

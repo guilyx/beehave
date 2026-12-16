@@ -135,13 +135,15 @@ ReturnToLaunch
 ## `beehave schema`
 
 Prints the JSON Schema (draft-07) of the document `beehave graph -f json`
-writes (version 2). `NAME` is the document; `action-graph` is the default
-and the only one for now. `-o FILE` writes it to a file. See
-[The JSON Schema](operator-view.md#the-json-schema) for what a version
-means.
+writes (version 3). `NAME` is the document; `action-graph` is the default
+and the only one for now. `-o FILE` writes it to a file.
+`--document-version 2` prints the schema of the documents Beehave 0.5 to 0.9
+wrote. See [The JSON Schema](operator-view.md#the-json-schema) for what a
+version means.
 
 ```console
-$ beehave schema -o action-graph-2.json
+$ beehave schema -o action-graph-3.json
+$ beehave schema --document-version 2 -o action-graph-2.json
 ```
 
 ## py_trees trees

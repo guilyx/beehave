@@ -39,12 +39,17 @@ listed here under **Changed** or **Removed**.
 
 - **Breaking:** the graph of a tree with a loop, a reactive node or a
   `Parallel` changed: it has edges back, `halted` edges and regions. The
-  graph hash stays version 2; it covers regions and branches only where a
-  graph has them.
-- **Breaking:** in the JSON document (still `beehave.action-graph` version 2,
-  with the guards above), nodes have `region`, edges have `branch`, there is
-  a `regions` list, an edge's `outcome` can be `halted`, and a node's `kind`
-  can be `parallel`, `branch_success` or `branch_failure`.
+  graph hash stays form 2; it covers regions and branches only where a
+  graph has them, so a graph without them hashes as before.
+- **Breaking:** the JSON document is `beehave.action-graph` **version 3**,
+  with a new schema, `action-graph-3.json`. Nodes have `region`, edges have
+  `branch`, there is a `regions` list, an edge's `outcome` can be `halted`
+  (and is now an open list), a node's `kind` can be `parallel`,
+  `branch_success` or `branch_failure`, and the edges can form cycles. The
+  phase view has `halted` edges, `branch`, and `regions`. The schema of
+  version 2 stays shipped and published for the documents Beehave 0.5 to 0.9
+  wrote: `beehave schema --document-version 2`,
+  `beehave.json_schema(version=2)`.
 - These nodes are no longer reported as approximated when the walk can draw
   them exactly, so `beehave stats` counts fewer approximated nodes (none for
   the drone example). They are still reported, with the reason, in the cases

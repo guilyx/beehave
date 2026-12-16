@@ -203,18 +203,38 @@ import beehave
 schema = beehave.json_schema()  # a dict
 ```
 
-It ships in the package (`beehave/schemas/action-graph-2.json`) and is
+It ships in the package (`beehave/schemas/action-graph-3.json`) and is
 published at
-<https://guilyx.github.io/beehave/schema/action-graph-2.json>, which is its
+<https://guilyx.github.io/beehave/schema/action-graph-3.json>, which is its
 `$id`. It describes the source format, the provenance of every vertex and
 guard term (`tree_node`, `location`), the guard language (alternatives of
 terms, each with its `key` and `epoch`), whether the guards are simplified
 or raw (`guards`), the approximation flags (`diagnostics`) and the phase
 view.
 
-There is one schema, for version 2, the version Beehave writes. Version 1
+Beehave writes version 3. The schema of version 2, which Beehave 0.5 to 0.9
+wrote, is still shipped and published, unchanged, next to it
+([action-graph-2.json](https://guilyx.github.io/beehave/schema/action-graph-2.json),
+`beehave schema --document-version 2`, `beehave.json_schema(version=2)`): a
+document one of those releases wrote still validates against it. Version 1
 documents (a guard as one flat list of terms) were written before any schema
 was published, so there is no `action-graph-1.json`.
+
+Version 3 is the version with loops, halted transitions and parallel regions
+([ADR 0021](../design/adr/0021-loops-halted-edges-and-parallel-regions.md)).
+Against version 2 it has:
+
+| Where | Version 3 |
+| --- | --- |
+| `edges[].outcome`, `phase_view.edges[].outcome` | Can be `halted`. It is now an **open list**: a later outcome will not be a new version, and a reader must not take a transition whose outcome it does not know. |
+| `nodes[].kind`, `phase_view.nodes[].kind` | Can be `parallel`, `branch_success` or `branch_failure`. Still a closed list. |
+| `nodes[].region`, `edges[].branch`, `regions` | New and required: the parallel regions. |
+| `phase_view.edges[].branch`, `phase_view.nodes[].regions`, `phase_view.regions` | New and required: where the regions are in the phase view. |
+| `edges` | Can form cycles. A reader that walked the graph as a DAG must stop doing so. |
+
+A version 2 reader refuses a version 3 document by its `version`, as it
+should: a `halted` transition read as "the action ended" would be a wrong
+arrow.
 
 Beehave does not validate at run time and does not depend on a JSON Schema
 library. To check a document yourself, use any validator:
@@ -234,7 +254,7 @@ schema's file name.
 | Change | Example | Effect |
 | --- | --- | --- |
 | Minor: something is added | A new optional field; a new diagnostic code or source format. | `version` stays. The changelog lists it. |
-| Major: something a reader relies on changes | A field is removed or renamed; its type or meaning changes (version 2: a guard became a list of alternatives); a closed list (`kind`, `outcome`, `severity`, `guards`) gains a value. | `version` goes up, and a new schema file is published next to the old one. |
+| Major: something a reader relies on changes | A field is removed or renamed; its type or meaning changes (version 2: a guard became a list of alternatives); a closed list (`kind`, `severity`, `guards`, and in version 2 `outcome`) gains a value (version 3: `halted`, parallel regions). | `version` goes up, and a new schema file is published next to the old one. |
 
 So a reader should:
 

@@ -549,11 +549,11 @@ def test_parallel_is_a_region_with_a_branch_per_child() -> None:
 
     assert [(v.id, v.kind.value, v.label, v.region) for v in g.vertices] == [
         ("start", "start", "START", None),
-        ("p1", "parallel", "Parallel", None),
-        ("a1", "action", "A", "p1"),
-        ("a2", "action", "B", "p1"),
-        ("p1_success", "branch_success", "branch succeeded", "p1"),
-        ("p1_failure", "branch_failure", "branch failed", "p1"),
+        ("r1", "parallel", "Parallel", None),
+        ("a1", "action", "A", "r1"),
+        ("a2", "action", "B", "r1"),
+        ("r1_success", "branch_success", "branch succeeded", "r1"),
+        ("r1_failure", "branch_failure", "branch failed", "r1"),
         ("a3", "action", "X", None),
         ("success", "success", "SUCCESS", None),
         ("failure", "failure", "FAILURE", None),
@@ -571,13 +571,13 @@ def test_parallel_is_a_region_with_a_branch_per_child() -> None:
         "X -success-> SUCCESS",
         "X -failure-> FAILURE",
     ]
-    assert g.regions == (Region("p1", branches=2, success=2, failure=1),)
-    assert g.vertex("p1").notes == (
+    assert g.regions == (Region("r1", branches=2, success=2, failure=1),)
+    assert g.vertex("r1").notes == (
         "succeeds when all 2 branches succeed",
         "fails when 1 branch fails",
     )
-    assert [v.id for v in g.members("p1")] == ["a1", "a2", "p1_success", "p1_failure"]
-    assert g.vertex_at("Sequence/Parallel") == g.vertex("p1")
+    assert [v.id for v in g.members("r1")] == ["a1", "a2", "r1_success", "r1_failure"]
+    assert g.vertex_at("Sequence/Parallel") == g.vertex("r1")
     assert not g.diagnostics
 
 
@@ -586,23 +586,23 @@ def test_parallel_is_a_region_with_a_branch_per_child() -> None:
     [
         (
             'success_threshold="1"',
-            Region("p1", 3, success=1, failure=1),
+            Region("r1", 3, success=1, failure=1),
             ("succeeds when 1 of 3 branches succeed", "fails when 1 branch fails"),
         ),
         (
             'success_threshold="2" failure_threshold="3"',
             # Two failures leave too few children for two successes.
-            Region("p1", 3, success=2, failure=2),
+            Region("r1", 3, success=2, failure=2),
             ("succeeds when 2 of 3 branches succeed", "fails when 2 branches fail"),
         ),
         (
             'success_threshold="-2" failure_threshold="-1"',
-            Region("p1", 3, success=2, failure=2),
+            Region("r1", 3, success=2, failure=2),
             ("succeeds when 2 of 3 branches succeed", "fails when 2 branches fail"),
         ),
         (
             'success_threshold="1" failure_threshold="3"',
-            Region("p1", 3, success=1, failure=3),
+            Region("r1", 3, success=1, failure=3),
             ("succeeds when 1 of 3 branches succeed", "fails when 3 branches fail"),
         ),
     ],
@@ -613,21 +613,21 @@ def test_the_thresholds_say_when_the_region_ends(
     g = graph(f"<Parallel {ports}><A/><B/><X/></Parallel>")
 
     assert g.regions == (region,)
-    assert g.vertex("p1").notes == notes
+    assert g.vertex("r1").notes == notes
 
 
 def test_bt_cpp_v4_parallel_defaults_to_all_children() -> None:
     g = graph_v4("<Parallel><A/><B/></Parallel>")
 
-    assert g.regions == (Region("p1", 2, success=2, failure=1),)
+    assert g.regions == (Region("r1", 2, success=2, failure=1),)
     assert not g.diagnostics
 
 
 def test_parallel_all_waits_for_every_branch() -> None:
     g = graph_v4('<ParallelAll max_failures="2"><A/><B/><X/></ParallelAll>')
 
-    assert g.regions == (Region("p1", 3, success=2, failure=2, waits_for_all=True),)
-    assert g.vertex("p1").notes == ("waits for all 3 branches", "fails when 2 branches fail")
+    assert g.regions == (Region("r1", 3, success=2, failure=2, waits_for_all=True),)
+    assert g.vertex("r1").notes == ("waits for all 3 branches", "fails when 2 branches fail")
     assert not g.diagnostics
 
 
@@ -682,24 +682,24 @@ def test_regions_nest() -> None:
     )
 
     assert [(v.id, v.region) for v in g.vertices if v.region or v.kind is VertexKind.PARALLEL] == [
-        ("p1", None),
-        ("a1", "p1"),
-        ("p2", "p1"),
-        ("a2", "p2"),
-        ("a3", "p2"),
-        ("p2_success", "p2"),
-        ("p2_failure", "p2"),
-        ("p1_success", "p1"),
-        ("p1_failure", "p1"),
+        ("r1", None),
+        ("a1", "r1"),
+        ("r2", "r1"),
+        ("a2", "r2"),
+        ("a3", "r2"),
+        ("r2_success", "r2"),
+        ("r2_failure", "r2"),
+        ("r1_success", "r1"),
+        ("r1_failure", "r1"),
     ]
     # The inner region ends a branch of the outer one.
-    assert [(e.source, e.outcome, e.target) for e in g.outgoing("p2") if e.outcome] == [
-        ("p2", Outcome.SUCCESS, "p1_success"),
-        ("p2", Outcome.FAILURE, "p1_failure"),
+    assert [(e.source, e.outcome, e.target) for e in g.outgoing("r2") if e.outcome] == [
+        ("r2", Outcome.SUCCESS, "r1_success"),
+        ("r2", Outcome.FAILURE, "r1_failure"),
     ]
-    assert [(e.branch, e.target) for e in g.outgoing("p1") if e.branch is not None] == [
+    assert [(e.branch, e.target) for e in g.outgoing("r1") if e.branch is not None] == [
         (0, "a1"),
-        (1, "p2"),
+        (1, "r2"),
     ]
 
 

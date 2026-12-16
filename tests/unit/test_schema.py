@@ -10,6 +10,7 @@ installed it is run as well.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
@@ -18,9 +19,9 @@ import pytest
 
 import beehave
 from beehave.cli import main
-from beehave.config import load_config
+from beehave.config import config_from_dict, load_config
 from beehave.render.json import SCHEMA, VERSION, to_dict
-from beehave.schema import SCHEMAS, schema_text
+from beehave.schema import SCHEMA_VERSIONS, SCHEMAS, schema_text
 from tests import schema_check
 from tests.conftest import EXAMPLES, FIXTURES, ROOT, tree_xml
 from tests.integration.test_public_trees import NAV2_MODELS, V3_TREES, V4_TREES
@@ -68,9 +69,9 @@ def _assert_valid(document: dict[str, Any]) -> None:
 
 
 def test_schema_is_shipped_with_the_package_and_names_the_document() -> None:
-    assert VERSION == 2
+    assert VERSION == 3
     assert SCHEMAS["action-graph"] == f"action-graph-{VERSION}.json"
-    assert SCHEMA_DATA["title"] == "Beehave action graph, version 2"
+    assert SCHEMA_DATA["title"] == "Beehave action graph, version 3"
     assert SCHEMA_DATA["$schema"] == "http://json-schema.org/draft-07/schema#"
     assert SCHEMA_DATA["$id"].endswith(f"/schema/action-graph-{VERSION}.json")
     assert SCHEMA_DATA["properties"]["schema"]["const"] == SCHEMA
@@ -96,12 +97,74 @@ def test_docs_site_serves_the_same_schema_at_its_id() -> None:
     assert SCHEMA_DATA["$id"] == f"https://guilyx.github.io/beehave/schema/{served.name}"
 
 
-def test_only_the_schema_of_the_version_that_is_written_is_shipped() -> None:
+def test_every_published_schema_is_shipped_and_served() -> None:
     # Version 1 documents never had a published schema, so there is no file for it.
+    # Version 2 was written by Beehave 0.5 to 0.9: its schema stays, unchanged.
     shipped = sorted(p.name for p in (ROOT / "src" / "beehave" / "schemas").glob("*.json"))
     served = sorted(p.name for p in (ROOT / "docs" / "schema").glob("*.json"))
 
-    assert shipped == served == sorted(SCHEMAS.values()) == ["action-graph-2.json"]
+    assert shipped == served == ["action-graph-2.json", "action-graph-3.json"]
+    assert sorted(SCHEMA_VERSIONS["action-graph"].values()) == shipped
+    assert SCHEMA_VERSIONS["action-graph"][VERSION] == SCHEMAS["action-graph"]
+    for name in shipped:
+        assert (ROOT / "docs" / "schema" / name).read_bytes() == (
+            ROOT / "src" / "beehave" / "schemas" / name
+        ).read_bytes()
+
+
+# ------------------------------------------- version 2 stays what it was ---
+
+RELEASED_V2 = FIXTURES / "schema" / "action-graph-2-drone-0.9.0.json"
+"""`graph -f json` of the drone example with its ontology, as Beehave 0.9.0 wrote it."""
+
+
+def test_the_version_2_schema_is_the_file_that_was_released() -> None:
+    # Beehave 0.5.0 to 0.9.0 wrote version 2 documents against this very file.
+    text = schema_text(version=2)
+
+    assert hashlib.sha256(text.encode()).hexdigest() == (
+        "550584371d188ede9e51fa8c71ad6277d9d06b1b06c1a4f209df53aec52c1e0f"
+    )
+    assert beehave.json_schema(version=2)["properties"]["version"]["const"] == 2
+    assert beehave.json_schema(version=3) == SCHEMA_DATA
+
+
+def test_a_released_version_2_document_still_matches_the_version_2_schema() -> None:
+    document = json.loads(RELEASED_V2.read_text(encoding="utf-8"))
+    version_2 = beehave.json_schema(version=2)
+
+    assert document["version"] == 2
+    assert schema_check.errors(document, version_2) == []
+    assert schema_check.errors(document, schema_check.strict(version_2)) == []
+
+
+def test_a_version_2_document_is_refused_by_the_version_3_schema() -> None:
+    document = json.loads(RELEASED_V2.read_text(encoding="utf-8"))
+
+    found = schema_check.errors(document, SCHEMA_DATA)
+
+    assert "$.version: 2 is not 3" in found
+    assert "$: 'regions' is missing" in found
+    assert "$.edges[0]: 'branch' is missing" in found
+    assert "$.nodes[0]: 'region' is missing" in found
+
+
+def test_a_version_3_document_is_refused_by_the_version_2_schema() -> None:
+    # What the promise of version 2 says: a closed list that gains a value is
+    # a new version. A reader of version 2 refuses the document by its
+    # version, before it meets an outcome or a kind it does not know.
+    document = _document(EXAMPLES / "aerial" / "drone_mission.xml", config=True)
+    version_2 = beehave.json_schema(version=2)
+
+    found = schema_check.errors(document, version_2)
+
+    assert "$.version: 3 is not 2" in found
+    assert any("'halted' is not one of" in line for line in found)
+
+
+def test_unknown_schema_version_is_an_error() -> None:
+    with pytest.raises(beehave.BeehaveError, match="no schema for version 1 of 'action-graph'"):
+        beehave.json_schema(version=1)
 
 
 def test_published_schema_lets_unknown_fields_through() -> None:
@@ -125,7 +188,7 @@ def test_published_schema_lets_unknown_fields_through_inside_a_guard() -> None:
 
 
 def test_everything_the_renderer_writes_is_required() -> None:
-    # Version 2 is published with all of it, so a reader may rely on each field.
+    # Version 3 is published with all of it, so a reader may rely on each field.
     document = _document(EXAMPLES / "aerial" / "drone_mission.xml", config=True)
 
     assert set(SCHEMA_DATA["required"]) == set(document)
@@ -134,6 +197,18 @@ def test_everything_the_renderer_writes_is_required() -> None:
     assert set(definitions["edge"]["required"]) == set(document["edges"][0])
     assert set(definitions["phase_edge"]["required"]) == set(document["phase_view"]["edges"][0])
     assert set(definitions["phase_view"]["required"]) == set(document["phase_view"])
+    assert set(definitions["node"]["required"]) == set(document["nodes"][0])
+    assert set(definitions["node"]["required"]) | set(definitions["node"]["then"]["required"]) == (
+        set(document["nodes"][1])
+    )
+    phase = next(n for n in document["phase_view"]["nodes"] if n["kind"] == "phase")
+    assert set(definitions["phase_node"]["required"]) | set(
+        definitions["phase_node"]["then"]["required"]
+    ) == set(phase)
+    hard = _hard_document()
+    assert set(definitions["region"]["required"]) == set(hard["regions"][0])
+    region = next(n for n in hard["nodes"] if n["kind"] == "parallel")
+    assert set(region) == set(document["nodes"][1])
 
 
 def test_a_version_1_document_is_refused() -> None:
@@ -150,7 +225,7 @@ def test_a_version_1_document_is_refused() -> None:
 
     found = schema_check.errors(document, SCHEMA_DATA)
 
-    assert "$.version: 1 is not 2" in found
+    assert "$.version: 1 is not 3" in found
     assert "$: 'guards' is missing" in found
     assert any(line.startswith("$.edges[0].guard[0]:") and "array" in line for line in found)
 
@@ -209,28 +284,37 @@ def test_public_trees_with_a_phase_view_match_the_schema(
     # The public trees have no ontology; give every action a phase by its type,
     # so the phase view of each of them is checked as well.
     graph = beehave.analyze(*files, tree=tree, simplify=simplify).graph
+    # Three phases split most parallel regions between phases; one phase puts
+    # every region inside a visit.
     types = sorted({v.type or "" for v in graph.actions})
-    phased = replace(
-        graph,
-        vertices=tuple(
-            replace(v, operator=beehave.Operator(phase=f"P{types.index(v.type) % 3}"))
-            if v.type is not None
-            else v
-            for v in graph.vertices
-        ),
-    )
+    for phases in (3, 1):
+        phased = replace(
+            graph,
+            vertices=tuple(
+                replace(v, operator=beehave.Operator(phase=f"P{types.index(v.type) % phases}"))
+                if v.kind is beehave.VertexKind.ACTION and v.type is not None
+                else v
+                for v in graph.vertices
+            ),
+        )
 
-    document = to_dict(phased)
+        document = to_dict(phased)
 
-    _assert_valid(document)
-    assert (document["phase_view"] is None) == (not graph.actions)
+        _assert_valid(document)
+        assert (document["phase_view"] is None) == (not graph.actions)
+        if graph.actions:
+            inside = [r for n in document["phase_view"]["nodes"] for r in n.get("regions", [])]
+            alone = document["phase_view"]["regions"]
+            assert sorted(inside + alone) == sorted(r["id"] for r in document["regions"])
+            if phases == 1:
+                assert alone == []
 
 
 def test_a_guard_with_alternatives_matches_the_schema() -> None:
     files = (PUBLIC / "v4/auto-apms/auto_apms_mission/config/orchestrator_base.xml",)
     simplified, raw = _document(*files), _document(*files, simplify=False)
 
-    assert (len(simplified["edges"]), len(raw["edges"])) == (34, 101)
+    assert (len(simplified["edges"]), len(raw["edges"])) == EDGES_APMS
     assert max(len(edge["guard"]) for edge in simplified["edges"]) == 2
     assert max(len(edge["guard"]) for edge in raw["edges"]) == 1
     _assert_valid(simplified)
@@ -246,7 +330,146 @@ def test_a_tree_read_from_a_string_matches_the_schema(simplify: bool) -> None:
     _assert_valid(to_dict(beehave.simplify_guards(graph) if simplify else graph))
 
 
+# ------------------------------- loops, halted transitions and regions ---
+
+HARD_MODEL = (
+    "<TreeNodesModel>"
+    + "".join(f'<Condition ID="{name}"/>' for name in ("BatteryCritical", "Ready", "Seen"))
+    + "</TreeNodesModel>"
+)
+HARD_TREES = {
+    "failsafe-retry-region": (
+        '<ReactiveFallback name="failsafe">'
+        "<ReactiveSequence><BatteryCritical/><LandNow/></ReactiveSequence>"
+        "<Sequence>"
+        '<RetryUntilSuccessful num_attempts="3"><TakeOff/></RetryUntilSuccessful>'
+        '<Parallel name="search" success_threshold="1" failure_threshold="2">'
+        "<Scan/>"
+        "<Sequence><Seen/><Track/></Sequence>"
+        "</Parallel>"
+        '<Timeout msec="100"><Land/></Timeout>'
+        "</Sequence>"
+        "</ReactiveFallback>"
+    ),
+    "nested-regions": (
+        '<Parallel name="outer" success_threshold="2" failure_threshold="1">'
+        '<Parallel name="inner" success_threshold="2" failure_threshold="1">'
+        "<Scan/><Track/></Parallel>"
+        '<Repeat num_cycles="2"><Sequence><TakeOff/><Land/></Sequence></Repeat>'
+        "</Parallel>"
+    ),
+    "loop-without-exit": (
+        "<Sequence><TakeOff/>"
+        '<KeepRunningUntilFailure><ReactiveSequence name="watch"><Ready/><Scan/>'
+        "</ReactiveSequence></KeepRunningUntilFailure>"
+        "<Land/></Sequence>"
+    ),
+    "memory-sequence-under-retry": (
+        '<RetryUntilSuccessful num_attempts="-1">'
+        "<SequenceStar><TakeOff/><Scan/><Land/></SequenceStar>"
+        "</RetryUntilSuccessful>"
+    ),
+}
+HARD_ONTOLOGY = {
+    "phases": ["Takeoff", "Search", "Land"],
+    "actions": {
+        "TakeOff": {"label": "Taking off", "phase": "Takeoff"},
+        "Scan": {"label": "Scanning", "phase": "Search"},
+        "Track": {"label": "Tracking", "phase": "Land"},
+        "Land": {"label": "Landing", "phase": "Land"},
+        "LandNow": {"label": "Emergency landing", "phase": "Land"},
+        "Parallel": "Searching",
+    },
+    "conditions": {"BatteryCritical": "battery critical"},
+}
+SAME_PHASE = {
+    "actions": {name: {"phase": "Mission"} for name in ("TakeOff", "Scan", "Track", "Land")}
+}
+EDGES_APMS = (32, 37)
+"""Merged and raw transitions of the orchestrator tree, which has reactive nodes."""
+
+
+def _hard_document(
+    name: str = "failsafe-retry-region", ontology: Any = HARD_ONTOLOGY, simplify: bool = True
+) -> dict[str, Any]:
+    config = config_from_dict({"ontology": ontology} if ontology else {})
+    document = beehave.parse_string(
+        tree_xml(HARD_TREES[name], extra=HARD_MODEL), config=config, source="hard.xml"
+    )
+    flat = beehave.flatten(document)
+    graph = beehave.build_graph(flat)
+    graph = beehave.simplify_guards(graph) if simplify else graph
+    return to_dict(beehave.apply_ontology(graph, flat, config.ontology))
+
+
+@pytest.mark.parametrize("name", HARD_TREES)
+@pytest.mark.parametrize(
+    "ontology", [None, HARD_ONTOLOGY, SAME_PHASE], ids=["plain", "split", "one-phase"]
+)
+@GUARDS
+def test_loops_halted_transitions_and_regions_match_the_schema(
+    name: str, ontology: Any, simplify: bool
+) -> None:
+    document = _hard_document(name, ontology, simplify)
+
+    _assert_valid(document)
+    assert (document["phase_view"] is not None) == bool(ontology)
+
+
+def test_the_hard_document_has_what_version_3_added() -> None:
+    document = _hard_document()
+
+    assert {edge["outcome"] for edge in document["edges"]} == {None, "success", "failure", "halted"}
+    assert {node["kind"] for node in document["nodes"]} >= {
+        "parallel",
+        "branch_success",
+        "branch_failure",
+    }
+    assert [edge["branch"] for edge in document["edges"] if edge["branch"] is not None] == [0, 1, 1]
+    assert any(edge["from"] == edge["to"] for edge in document["edges"])  # the retry
+    (region,) = document["regions"]
+    assert region == {
+        "id": "r1",
+        "kind": "parallel",
+        "branches": 2,
+        "success": 1,
+        "failure": 2,
+        "waits_for_all": False,
+        "nodes": ["a3", "a4", "r1_success", "r1_failure"],
+    }
+    view = document["phase_view"]
+    assert view["regions"] == ["r1"]  # Scan is in Search, Track in Land
+    assert {node["kind"] for node in view["nodes"]} >= {"phase", "parallel", "branch_success"}
+    assert {edge["outcome"] for edge in view["edges"]} == {None, "success", "failure", "halted"}
+    assert [e["branch"] for e in view["edges"] if e["branch"] is not None] == [0, 1, 1]
+    assert document["diagnostics"][0]["code"] == "approximated"
+    assert document["diagnostics"][0]["location"] == {"file": "hard.xml", "line": 1}
+
+
+def test_a_region_inside_one_phase_is_listed_by_its_visit() -> None:
+    view = _hard_document("nested-regions", SAME_PHASE)["phase_view"]
+
+    (phase,) = [node for node in view["nodes"] if node["kind"] == "phase"]
+    assert phase["regions"] == ["r1", "r2"]
+    assert view["regions"] == []
+    assert [node["kind"] for node in view["nodes"]] == ["start", "phase", "success", "failure"]
+
+
 # ------------------------------------------------- the schema says no too ---
+
+
+def _broken_base() -> dict[str, Any]:
+    document = _document(EXAMPLES / "aerial" / "drone_mission.xml", config=True)
+    located = {
+        "code": "approximated",
+        "severity": "warning",
+        "message": "an approximation",
+        "node_type": "Timeout",
+        "location": {"file": "t.xml", "line": 12},
+    }
+    document["diagnostics"].insert(0, located)
+    assert schema_check.errors(document, STRICT) == []
+    return document
 
 
 def _break(document: dict[str, Any], path: list[str | int], value: Any) -> dict[str, Any]:
@@ -263,20 +486,29 @@ def _break(document: dict[str, Any], path: list[str | int], value: Any) -> dict[
 
 BROKEN: list[tuple[list[str | int], Any, str]] = [
     (["schema"], "something.else", "is not 'beehave.action-graph'"),
-    (["version"], 1, "is not 2"),
-    (["version"], True, "is not 2"),
+    (["version"], 1, "is not 3"),
+    (["version"], 2, "is not 3"),
+    (["version"], True, "is not 3"),
     (["guards"], ..., "'guards' is missing"),
     (["guards"], "minimal", "is not one of"),
     (["graph_hash"], "md5:abc", "does not match"),
     (["tree_hash"], 7, "matches 0 of the 2 alternatives"),
     (["nodes"], ..., "'nodes' is missing"),
     (["nodes", 0, "kind"], "phase", "is not one of"),
+    (["nodes", 0, "region"], ..., "'region' is missing"),
+    (["nodes", 1, "region"], 1, "is not of type"),
     (["nodes", 1, "type"], ..., "'type' is missing"),
     (["nodes", 1, "ports"], {"altitude": 3}, "is not of type string"),
     (["nodes", 1, "notes"], "retry", "is not of type array"),
     (["nodes", 1, "tree_node", "uid"], 0, "matches 0 of the 2 alternatives"),
     (["nodes", 1, "operator"], {"label": "x"}, "matches 0 of the 2 alternatives"),
-    (["edges", 0, "outcome"], "skipped", "is not one of"),
+    (["edges", 0, "outcome"], 7, "is not of type"),
+    (["edges", 0, "outcome"], ..., "'outcome' is missing"),
+    (["edges", 0, "branch"], ..., "'branch' is missing"),
+    (["edges", 0, "branch"], -1, "is less than 0"),
+    (["edges", 0, "branch"], "first", "is not of type"),
+    (["regions"], ..., "'regions' is missing"),
+    (["regions"], None, "is not of type array"),
     (["edges", 0, "to"], ..., "'to' is missing"),
     (["edges", 0, "guard", 0, 0, "holds"], "yes", "is not of type boolean"),
     (["edges", 0, "guard", 0, 0, "epoch"], ..., "'epoch' is missing"),
@@ -287,7 +519,7 @@ BROKEN: list[tuple[list[str | int], Any, str]] = [
     (["edges", 0, "guard", 0], {"condition": "C"}, "is not of type array"),
     (["edges", 0, "guard"], None, "is not of type array"),
     (["diagnostics", 0, "severity"], "fatal", "is not one of"),
-    (["diagnostics", 0, "location", "line"], "12", "matches 0 of the 2 alternatives"),
+    (["diagnostics", 0, "location"], {"file": "t.xml", "line": "12"}, "matches 0 of the 2"),
     (["phase_view"], ..., "'phase_view' is missing"),
     (["phase_view"], [], "matches 0 of the 2 alternatives"),
     (["phase_view", "edges", 0, "guard", 0], [], "matches 0 of the 2 alternatives"),
@@ -298,17 +530,68 @@ BROKEN: list[tuple[list[str | int], Any, str]] = [
     (["phase_view", "nodes", 1, "kind"], "group", "matches 0 of the 2 alternatives"),
     (["phase_view", "edges", 0, "exact"], ..., "matches 0 of the 2 alternatives"),
     (["phase_view", "edges", 0, "transitions"], [-1], "matches 0 of the 2 alternatives"),
+    (["phase_view", "edges", 0, "branch"], ..., "matches 0 of the 2 alternatives"),
+    (["phase_view", "edges", 0, "outcome"], 1, "matches 0 of the 2 alternatives"),
+    (["phase_view", "regions"], ..., "matches 0 of the 2 alternatives"),
+    (["phase_view", "nodes", 1, "regions"], ..., "matches 0 of the 2 alternatives"),
+]
+
+# The same, on a document with loops, halted transitions and regions.
+BROKEN_HARD: list[tuple[list[str | int], Any, str]] = [
+    (["regions", 0, "kind"], "sequence", "is not one of"),
+    (["regions", 0, "branches"], 0, "is less than 1"),
+    (["regions", 0, "success"], ..., "'success' is missing"),
+    (["regions", 0, "failure"], "1", "is not of type integer"),
+    (["regions", 0, "waits_for_all"], 0, "is not of type boolean"),
+    (["regions", 0, "nodes"], ["a1", 2], "is not of type string"),
+    (["regions", 0, "id"], ..., "'id' is missing"),
+    (["phase_view", "regions"], "r1", "matches 0 of the 2 alternatives"),
+    (["phase_view", "nodes", 1, "kind"], "region", "matches 0 of the 2 alternatives"),
 ]
 
 
 @pytest.mark.parametrize(("path", "value", "message"), BROKEN, ids=[str(b[0]) for b in BROKEN])
 def test_schema_refuses_a_broken_document(path: list[str | int], value: Any, message: str) -> None:
-    broken = _break(_document(EXAMPLES / "aerial" / "drone_mission.xml", config=True), path, value)
+    broken = _break(_broken_base(), path, value)
 
     found = schema_check.errors(broken, SCHEMA_DATA)
 
     assert found, "the published schema accepted a broken document"
     assert any(message in line for line in found), found
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "message"), BROKEN_HARD, ids=[str(b[0]) for b in BROKEN_HARD]
+)
+def test_schema_refuses_a_broken_document_with_regions(
+    path: list[str | int], value: Any, message: str
+) -> None:
+    broken = _break(_hard_document(), path, value)
+
+    found = schema_check.errors(broken, SCHEMA_DATA)
+
+    assert found, "the published schema accepted a broken document"
+    assert any(message in line for line in found), found
+
+
+def test_a_parallel_node_needs_everything_an_action_has() -> None:
+    document = _hard_document()
+    index = next(i for i, n in enumerate(document["nodes"]) if n["kind"] == "parallel")
+
+    for name in ("type", "ports", "notes", "subtrees", "location", "tree_node", "operator"):
+        found = schema_check.errors(_break(document, ["nodes", index, name], ...), SCHEMA_DATA)
+        assert found == [f"$.nodes[{index}]: '{name}' is missing"]
+
+
+def test_an_outcome_added_later_is_let_through() -> None:
+    # `outcome` is an open list in version 3 (ADR 0021): a reader must not
+    # take a transition whose outcome it does not know, and need not refuse
+    # the document.
+    document = _document(EXAMPLES / "aerial" / "drone_mission.xml", config=True)
+    document["edges"][0]["outcome"] = "preempted"
+    document["phase_view"]["edges"][0]["outcome"] = "preempted"
+
+    assert schema_check.errors(document, STRICT) == []
 
 
 def test_the_checker_refuses_keywords_it_does_not_know() -> None:
@@ -340,9 +623,30 @@ def test_jsonschema_agrees_on_broken_documents(
     path: list[str | int], value: Any, message: str
 ) -> None:
     jsonschema = pytest.importorskip("jsonschema")
-    broken = _break(_document(EXAMPLES / "aerial" / "drone_mission.xml", config=True), path, value)
+    broken = _break(_broken_base(), path, value)
 
     assert list(jsonschema.Draft7Validator(SCHEMA_DATA).iter_errors(broken))
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "message"), BROKEN_HARD, ids=[str(b[0]) for b in BROKEN_HARD]
+)
+def test_jsonschema_agrees_on_broken_documents_with_regions(
+    path: list[str | int], value: Any, message: str
+) -> None:
+    jsonschema = pytest.importorskip("jsonschema")
+    broken = _break(_hard_document(), path, value)
+
+    assert list(jsonschema.Draft7Validator(SCHEMA_DATA).iter_errors(broken))
+
+
+@pytest.mark.parametrize("name", HARD_TREES)
+def test_jsonschema_agrees_on_loops_halted_transitions_and_regions(name: str) -> None:
+    jsonschema = pytest.importorskip("jsonschema")
+
+    validator = jsonschema.Draft7Validator(STRICT)
+
+    assert [e.message for e in validator.iter_errors(_hard_document(name))] == []
 
 
 # ------------------------------------------------------------------- CLI ---
@@ -363,6 +667,12 @@ def test_schema_command_writes_to_a_file(
 
     assert json.loads(out.read_text(encoding="utf-8")) == SCHEMA_DATA
     assert capsys.readouterr().out == ""
+
+
+def test_schema_command_prints_an_older_version(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["schema", "--document-version", "2"]) == 0
+
+    assert capsys.readouterr().out == schema_text(version=2)
 
 
 def test_schema_command_refuses_an_unknown_name() -> None:

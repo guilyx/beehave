@@ -971,10 +971,10 @@ def test_an_alternative_of_several_terms_keeps_its_parentheses() -> None:
     assert Guard().format(lambda lit: "never asked") == ""
 
 
-def test_json_version_2_has_an_operator_label_on_every_term() -> None:
+def test_json_has_an_operator_label_on_every_term() -> None:
     data = json.loads(to_json(_simplified()))
 
-    assert (data["version"], data["guards"]) == (2, "simplified")
+    assert (data["version"], data["guards"]) == (3, "simplified")
     guards = [
         [[(t["condition"], t["holds"], t["operator_label"]) for t in alt] for alt in e["guard"]]
         for e in data["edges"]
@@ -1230,7 +1230,7 @@ def test_cli_json_carries_labels_in_both_guard_modes(
         documents[mode] = json.loads(capsys.readouterr().out)
 
     for mode, data in documents.items():
-        assert (data["version"], data["guards"]) == (2, mode)
+        assert (data["version"], data["guards"]) == (3, mode)
         terms = [t for e in data["edges"] for alt in e["guard"] for t in alt]
         assert terms
         assert all(t["operator_label"] for t in terms)
@@ -1380,7 +1380,7 @@ def test_a_loop_count_keeps_its_words_in_both_views() -> None:
 
 def test_a_region_is_labelled_by_the_entry_of_its_node_type() -> None:
     _, graph = _hard()
-    region = graph.vertex("p1")
+    region = graph.vertex("r1")
 
     assert (region.label, region.type) == ("scan_and_track", "Parallel")
     assert region.operator == Operator(label="Searching", kind="sensing")
@@ -1391,17 +1391,17 @@ def test_a_region_is_labelled_by_the_entry_of_its_node_type() -> None:
     assert "Scanning --[success]--> Searching: branch succeeded" in text
     assert "Track --[failure]--> Searching: branch failed" in text
     assert "Searching: succeeds when all 2 branches succeed" in text
-    assert 'subgraph p1_region["Searching"]' in to_mermaid(graph, labels="operator")
+    assert 'subgraph r1_region["Searching"]' in to_mermaid(graph, labels="operator")
     assert 'label="Searching"; style=' in to_dot(graph, labels="operator")
-    assert 'subgraph p1_region["scan_and_track"]' in to_mermaid(graph)
+    assert 'subgraph r1_region["scan_and_track"]' in to_mermaid(graph)
 
 
 def test_a_region_without_an_entry_keeps_the_name_of_its_node() -> None:
     ontology = {"actions": {"Scan": "Scanning"}}
     _, graph = _hard(ontology)
 
-    assert graph.vertex("p1").operator is None
-    assert graph.vertex("p1_success").operator is None
+    assert graph.vertex("r1").operator is None
+    assert graph.vertex("r1_success").operator is None
     text = to_text(graph, labels="operator")
     assert "scan_and_track --[branch 1]--> Scanning" in text
     assert "Scanning --[success]--> scan_and_track: branch succeeded" in text
@@ -1411,7 +1411,7 @@ def test_a_phase_on_a_region_entry_is_reported_and_not_used() -> None:
     ontology = {"actions": {"Parallel": {"label": "Searching", "phase": "Search"}}}
     _, graph = _hard(ontology)
 
-    assert graph.vertex("p1").operator == Operator(label="Searching")
+    assert graph.vertex("r1").operator == Operator(label="Searching")
     (diagnostic,) = [d for d in graph.diagnostics if d.code == "ontology-region-phase"]
     assert diagnostic.severity is Severity.WARNING
     assert 'Parallel "scan_and_track"' in diagnostic.message
@@ -1471,7 +1471,7 @@ def test_a_preset_that_behaves_like_a_parallel_can_have_a_label() -> None:
     flat = flatten(parse_string(tree_xml(body), config=config, source="t.xml"))
     graph = apply_ontology(build_graph(flat), flat, config.ontology)
 
-    assert graph.vertex("p1").operator == Operator(label="Searching and tracking")
+    assert graph.vertex("r1").operator == Operator(label="Searching and tracking")
     assert "Searching and tracking --[branch 2]--> Track" in to_text(graph, labels="operator")
 
     with pytest.raises(ConfigError, match="Again is listed under nodes"):
