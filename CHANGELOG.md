@@ -10,6 +10,8 @@ listed here under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-16
+
 ### Added
 
 - Gap report: `beehave lint` and `beehave.find_gaps(graph, tree)` report what
@@ -373,7 +375,8 @@ BehaviorTree.CPP v3 and v4 and for py_trees.
   metrics recorded in the docs; on 39 public v4 trees, with v3/v4 pairs that
   must give the same graph; and on the py_trees demos.
 
-[Unreleased]: https://github.com/guilyx/beehave/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/guilyx/beehave/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/guilyx/beehave/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/guilyx/beehave/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/guilyx/beehave/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/guilyx/beehave/compare/v0.6.0...v0.7.0
