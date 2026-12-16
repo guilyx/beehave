@@ -8,13 +8,26 @@ alone:
   no comments, and attributes sorted. Layout, attribute order, comments and the
   file the tree came from do not change it; a node, a port, a name or the
   nesting does.
-- :func:`graph_hash` hashes the **action graph**: its actions, their ports and
-  notes, and every edge with its outcome and guard. Two trees with the same
-  graph have the same graph hash, even when their XML differs (a BT.CPP v3
-  tree and its v4 version, say). Diagnostics, source locations and node ids
-  are left out. Parallel regions add to the form only where they exist (the
-  region a vertex is in, the branch an edge starts, each region's
-  thresholds), so a graph without one hashes as it did before regions.
+- :func:`graph_hash` hashes the **action graph** as it is printed: its actions
+  in document order, their ports and notes, and every edge in order with its
+  outcome and its guard as written. Two graphs that are equal (``==``) have
+  the same hash, so two trees that give the same graph share it even when
+  their XML differs (a BT.CPP v3 tree and its v4 version, say). Diagnostics,
+  source locations and node ids are left out.
+
+  The hash is **not** a hash of "what the tree does". It reads the order of
+  the edges, of the alternatives of a guard and of the checks in an
+  alternative, and the display ids, which follow the order of the actions.
+  Two trees that check the same two conditions in the other order
+  (``<IsReady/><IsClear/>`` and ``<IsClear/><IsReady/>``) print ``IsReady and
+  IsClear`` and ``IsClear and IsReady``: two graphs, two hashes, although
+  :func:`beehave.diff_graphs`, which compares guards as sets of terms, reports
+  no change (it says so: :attr:`beehave.GraphDiff.only_hash_differs`). Use the
+  hash to name one graph, and the diff to ask whether behaviour changed.
+
+  Parallel regions add to the form only where they exist (the region a
+  vertex is in, the branch an edge starts, each region's thresholds), so a
+  graph without one hashes as it did before regions.
 
 The graph depends on Beehave's walk rules, on the project config and on
 whether guards were simplified, so compare graph hashes made by the same

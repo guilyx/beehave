@@ -49,6 +49,10 @@ _BRANCH_ENDS = {
     VertexKind.BRANCH_FAILURE: "branch failed",
 }
 _FIELDS = ("label", "type", "ports", "notes", "subtrees")
+_HASH_NOTE = (
+    "the graph hashes differ: the hash also reads the order of the actions, of the "
+    "transitions and of the checks in a guard, which this diff does not compare"
+)
 _OUTCOMES = {None: 0, "success": 1, "failure": 2, "halted": 3}
 
 
@@ -243,6 +247,19 @@ class GraphDiff:
             )
         )
 
+    @property
+    def only_hash_differs(self) -> bool:
+        """Whether the two graph hashes differ although nothing here changed.
+
+        The diff compares actions by path and guards as sets of terms. The
+        hash (:func:`beehave.graph_hash`) is over the graph as it is printed:
+        it also reads the display ids, which follow the order of the actions,
+        the order of the edges, the order of the alternatives and of the
+        checks in a guard, and how many blackboard writes come before a
+        check. So two graphs can show no change here and have two hashes.
+        """
+        return not self.changed and self.old_hash != self.new_hash
+
     def to_dict(self) -> dict[str, Any]:
         """Return the diff as JSON data (schema ``beehave.graph-diff``, version 1)."""
         return {
@@ -251,6 +268,7 @@ class GraphDiff:
             "old": {"tree": self.old_tree, "graph_hash": self.old_hash},
             "new": {"tree": self.new_tree, "graph_hash": self.new_hash},
             "changed": self.changed,
+            "only_hash_differs": self.only_hash_differs,
             "actions": {
                 "moved": [
                     {"from": self._vertex(a), "to": self._vertex(b)} for a, b in self.moved_actions
@@ -304,7 +322,8 @@ class GraphDiff:
         """Render the diff as plain text, one change per line."""
         moves = [f"> action {a} moved to {b}" for a, b in self.moved_actions]
         if not self.changed:
-            return "\n".join([*moves, "no change"]) + "\n"
+            note = [f"note: {_HASH_NOTE}"] if self.only_hash_differs else []
+            return "\n".join([*moves, "no change", *note]) + "\n"
         lines: list[str] = moves
         for sign, keys in (("+", self.added_actions), ("-", self.removed_actions)):
             lines += [f"{sign} action {self._name(k)}" for k in keys]
@@ -337,7 +356,8 @@ class GraphDiff:
         moved = "".join(f"- `{a}` → `{b}`\n" for a, b in self.moved_actions)
         moved = f"\n**Actions moved** (path changed only)\n\n{moved}" if moved else ""
         if not self.changed:
-            return title + "No change to the action graph.\n" + moved
+            note = f"\nNote: {_HASH_NOTE}.\n" if self.only_hash_differs else ""
+            return title + "No change to the action graph.\n" + moved + note
         score = self.score
         out = [
             title,

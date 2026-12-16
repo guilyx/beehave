@@ -190,10 +190,13 @@ same = result.graph.vertex_at("mission_with_failsafe/mission/Arm")  # by stable 
 ## Hashes
 
 ```python
-beehave.graph_hash(result.graph)  # "sha256:…", the same for every equal graph
+beehave.graph_hash(result.graph)  # "sha256:…", the same for two graphs that are ==
 beehave.tree_hash(result.tree)  # over beehave.canonical_xml(result.tree)
 ```
 
+The graph hash names a graph as it is printed. It reads the order of the
+edges and of the checks in a guard, so it can differ between two graphs for
+which `diff_graphs` reports no change; `GraphDiff.only_hash_differs` tells.
 See [Hashes](output-formats.md#hashes).
 
 ## Comparing two trees

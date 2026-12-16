@@ -89,6 +89,17 @@ listed here under **Changed** or **Removed**.
   count's key holds the loop's stable path, which had moved with its
   action. A check of a node that moved along with a moved action is now
   matched, when that is unambiguous.
+- The graph hash was described as "the same for two trees with the same
+  graph" without saying what "same" means. It is over the graph as printed
+  and reads the order of the actions, of the edges and of the checks in a
+  guard, so `<C0/><C1/>` and `<C1/><C0/>` have two hashes although
+  `beehave diff` reports no change. The hash is unchanged; the wording in
+  `beehave.hashing`, the Python API guide and the output formats guide now
+  says this. `beehave diff` prints one line when it finds no change between
+  two graphs whose hashes differ (`note: the graph hashes differ: …`, also
+  in Markdown), and its JSON has `only_hash_differs`
+  (`GraphDiff.only_hash_differs`). The exit code of `--exit-code` still
+  follows `changed`.
 - Version 2 documents were written by Beehave 0.5 to 0.10, not "0.5 to 0.9"
   as the 0.11.0 notes, the guides and `beehave.schema` said: 0.10.0 also
   writes `"version": 2`.

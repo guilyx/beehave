@@ -344,6 +344,16 @@ are conditions) and on whether guards are simplified, so compare graph hashes
 made with the same Beehave version, config and guard mode. The graph hash
 covers each guard as written: its alternatives, and each term's key, epoch
 and polarity. Operator labels, phases and tags are not hashed: an ontology
-never changes either hash. In Python: `beehave.graph_hash(graph)`, `beehave.tree_hash(tree)`
+never changes either hash.
+
+"The graph changes" means the graph as printed, order included. The hash
+reads the edges in order, the alternatives of a guard and the checks of an
+alternative in order, and the ids `a1`, `a2`…, which follow the order of the
+actions. A tree that checks `IsReady` then `IsClear` and one that checks
+them the other way round have guards that read `IsReady and IsClear` and
+`IsClear and IsReady`: the same behaviour, two graphs, two hashes. So equal
+hashes mean the same graph, and different hashes do not by themselves mean
+different behaviour: [`beehave diff`](diff.md) answers that, and prints a
+note when it finds no change between two graphs whose hashes differ. In Python: `beehave.graph_hash(graph)`, `beehave.tree_hash(tree)`
 and `beehave.canonical_xml(tree)`, the text the tree hash is computed over
 ([ADR 0012](../design/adr/0012-graph-and-tree-hashes.md)).
