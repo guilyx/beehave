@@ -69,8 +69,11 @@ still wants one row per phase name can group visits by their `phase`.
   the whole guard of each of them, and `transitions` lists them (indexes into
   the graph's edges), so a UI can expand an edge like it expands a box. The
   outcome of a phase edge is the outcome of the action the phase was left
-  from, not a verdict on the phase. No guard is simplified here; that stays
-  with Phase 2.
+  from, not a verdict on the phase. So two edges may leave one box with the
+  same words (`Pick --[success]--> Place` after the lift,
+  `Pick --[success]--> Abort` after a safe release); the renderers then name
+  the action each one leaves from (`LiftObject: success`). No guard is
+  simplified here; that stays with Phase 2.
 - `START`, `SUCCESS`, `FAILURE` and `SKIPPED` are kept as they are.
 - The view is hierarchical: phase visit → its actions → the action graph. It
   is computed from the annotated graph by `beehave.phase_view(graph)`. The

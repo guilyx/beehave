@@ -11,11 +11,15 @@ outputs can be committed and diffed.
 The text, Mermaid and DOT renderers take ``labels``: ``"node"`` (the default)
 shows the names the tree uses, ``"operator"`` the labels of the project's
 ontology. JSON always carries both.
+
+They also take ``view``: ``"actions"`` (the default) is the action graph,
+``"phases"`` the graph collapsed into the phase visits of the ontology
+(:func:`beehave.phase_view`). JSON always carries both.
 """
 
 from __future__ import annotations
 
-from beehave.render._common import Labels
+from beehave.render._common import Labels, View
 from beehave.render.dot import to_dot
 from beehave.render.json import to_json
 from beehave.render.mermaid import to_mermaid
@@ -23,4 +27,4 @@ from beehave.render.text import to_text
 
 FORMATS = {"text": to_text, "mermaid": to_mermaid, "dot": to_dot, "json": to_json}
 
-__all__ = ["FORMATS", "Labels", "to_dot", "to_json", "to_mermaid", "to_text"]
+__all__ = ["FORMATS", "Labels", "View", "to_dot", "to_json", "to_mermaid", "to_text"]

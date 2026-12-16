@@ -97,6 +97,14 @@ def test_published_schema_lets_unknown_fields_through() -> None:
     assert len(schema_check.errors(document, STRICT)) == 3
 
 
+def test_a_document_written_before_the_phase_view_is_still_valid() -> None:
+    # `phase_view` was added within version 1, so it cannot be required.
+    document = _document(EXAMPLE_TREES[0])
+    del document["phase_view"]
+
+    assert schema_check.errors(document, STRICT) == []
+
+
 def test_every_object_of_the_schema_is_described() -> None:
     def walk(node: Any, at: str) -> None:
         if isinstance(node, dict):
@@ -175,6 +183,13 @@ BROKEN: list[tuple[list[str | int], Any, str]] = [
     (["edges", 0, "guard", 0, "holds"], "yes", "is not of type boolean"),
     (["diagnostics", 0, "severity"], "fatal", "is not one of"),
     (["diagnostics", 0, "location", "line"], "12", "matches 0 of the 2 alternatives"),
+    (["phase_view"], [], "matches 0 of the 2 alternatives"),
+    (["phase_view", "unphased"], ..., "matches 0 of the 2 alternatives"),
+    (["phase_view", "nodes", 1, "actions"], ..., "matches 0 of the 2 alternatives"),
+    (["phase_view", "nodes", 1, "visit"], 0, "matches 0 of the 2 alternatives"),
+    (["phase_view", "nodes", 1, "kind"], "group", "matches 0 of the 2 alternatives"),
+    (["phase_view", "edges", 0, "exact"], ..., "matches 0 of the 2 alternatives"),
+    (["phase_view", "edges", 0, "transitions"], [-1], "matches 0 of the 2 alternatives"),
 ]
 
 

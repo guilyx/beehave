@@ -54,6 +54,10 @@
       "description": "What the analysis could not model exactly, or wants the reader to know.",
       "type": "array",
       "items": { "$ref": "#/definitions/diagnostic" }
+    },
+    "phase_view": {
+      "description": "The graph collapsed into the task phases of the project's ontology; `null` when no action has a phase. Added after the first release of version 1, so a reader must accept documents without it.",
+      "oneOf": [{ "$ref": "#/definitions/phase_view" }, { "type": "null" }]
     }
   },
   "definitions": {
@@ -170,6 +174,99 @@
         "operator_label": {
           "description": "The term in the operator's words, already negated when `holds` is false; `null` when the ontology has no entry for the check.",
           "type": ["string", "null"]
+        }
+      }
+    },
+    "phase_view": {
+      "description": "A smaller graph over the same document: one box per phase visit, the transitions between boxes, and what each box contains. It is hierarchical: a phase lists its actions (ids of `nodes`), an edge lists the transitions it stands for (indexes into `edges`).",
+      "type": "object",
+      "required": ["order", "nodes", "edges", "unphased"],
+      "properties": {
+        "order": {
+          "description": "The phase names this tree uses, in mission order: the ontology's `phases` list, then the phases it does not name, in order of first use.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "nodes": {
+          "description": "The boxes in drawing order: `start`, then phase visits and actions without a phase in mission order, then the ends.",
+          "type": "array",
+          "items": { "$ref": "#/definitions/phase_node" }
+        },
+        "edges": {
+          "description": "The transitions between boxes, grouped by source box, success before failure.",
+          "type": "array",
+          "items": { "$ref": "#/definitions/phase_edge" }
+        },
+        "unphased": {
+          "description": "The ids of the actions that have no phase. Each is a box of its own in `nodes`.",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "phase_node": {
+      "description": "A box of the phase view. A phase visit (`kind: phase`) is a group of actions of one phase linked by transitions inside that phase; a phase the mission reaches at two separate places has two visits. Every other box is a node of the graph with the same id: `start`, an end, or an action without a phase.",
+      "type": "object",
+      "required": ["id", "kind", "label"],
+      "properties": {
+        "id": {
+          "description": "`p1`, `p2`... for phase visits in mission order; otherwise the id of the node in `nodes`.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "A closed list.",
+          "enum": ["start", "phase", "action", "success", "failure", "skipped"]
+        },
+        "label": {
+          "description": "For a phase visit, the phase name; otherwise the node's label.",
+          "type": "string"
+        },
+        "visit": {
+          "description": "Which visit of the phase this is, from 1.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "visits": {
+          "description": "How many visits the phase has. When more than one, show the visit number (`Land#1`).",
+          "type": "integer",
+          "minimum": 1
+        },
+        "actions": {
+          "description": "The ids of the actions in the box, in document order.",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      },
+      "if": {
+        "properties": { "kind": { "const": "phase" } }
+      },
+      "then": {
+        "required": ["visit", "visits", "actions"]
+      }
+    },
+    "phase_edge": {
+      "description": "One or more transitions of the graph that leave the same box with the same outcome and reach the same box.",
+      "type": "object",
+      "required": ["from", "to", "outcome", "guard", "exact", "transitions"],
+      "properties": {
+        "from": { "description": "A box id.", "type": "string" },
+        "to": { "description": "A box id.", "type": "string" },
+        "outcome": {
+          "description": "How the action that was running ended, not a verdict on the phase; `null` out of `start`.",
+          "enum": ["success", "failure", null]
+        },
+        "guard": {
+          "description": "The terms every merged transition requires.",
+          "$ref": "#/definitions/guard"
+        },
+        "exact": {
+          "description": "Whether `guard` is the whole guard of each merged transition. When false, each requires more terms: look at `transitions`.",
+          "type": "boolean"
+        },
+        "transitions": {
+          "description": "The transitions the edge stands for, as indexes into the document's `edges`.",
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0 }
         }
       }
     },

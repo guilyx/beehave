@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING
 from beehave.graph import VertexKind
 
 if TYPE_CHECKING:
-    from beehave.graph import ActionGraph, Edge, Vertex
+    from beehave.graph import ActionGraph, Edge, Guard, Outcome, Vertex
+    from beehave.phases import PhaseView
 
 
 class Labels(str, Enum):
@@ -21,6 +22,15 @@ class Labels(str, Enum):
     """The labels of the project's ontology, where it has one: ``Planning a route``."""
 
 
+class View(str, Enum):
+    """What a renderer draws."""
+
+    ACTIONS = "actions"
+    """The action graph: one box per action."""
+    PHASES = "phases"
+    """The phase view: one box per phase visit (needs an ontology with phases)."""
+
+
 def vertex_label(vertex: Vertex, labels: Labels | str = Labels.NODE) -> str:
     """Return the text to show for a vertex: its operator label if asked for and known."""
     if Labels(labels) is Labels.OPERATOR and vertex.operator and vertex.operator.label:
@@ -30,9 +40,38 @@ def vertex_label(vertex: Vertex, labels: Labels | str = Labels.NODE) -> str:
 
 def edge_label(edge: Edge, labels: Labels | str = Labels.NODE) -> str:
     """Return an edge's label: its outcome and guard, e.g. ``failure and not BatteryOK``."""
+    return _transition_label(edge.outcome, edge.guard, labels)
+
+
+def phase_edge_labels(
+    view: PhaseView, graph: ActionGraph, labels: Labels | str = Labels.NODE
+) -> list[str]:
+    """Return the label of every edge of a phase view, in the order of ``view.edges``.
+
+    A label ends with ``and ...`` when the edge merges transitions whose
+    guards differ beyond the part shown. When two edges leave one box with the
+    same label, each names the actions it leaves from
+    (``LiftObject: success``), so the reader can tell them apart.
+    """
+    texts = []
+    for edge in view.edges:
+        text = _transition_label(edge.outcome, edge.guard, labels)
+        if not edge.exact:
+            text = f"{text} and ..." if text else "..."
+        texts.append(text)
+    counts = Counter(zip((edge.source for edge in view.edges), texts, strict=True))
+    names = display_names(graph, labels)
+    for index, edge in enumerate(view.edges):
+        if counts[edge.source, texts[index]] > 1:
+            sources = " or ".join(names[source] for source in view.sources(edge, graph))
+            texts[index] = f"{sources}: {texts[index]}" if texts[index] else sources
+    return texts
+
+
+def _transition_label(outcome: Outcome | None, guard: Guard, labels: Labels | str) -> str:
     operator = Labels(labels) is Labels.OPERATOR
-    parts = [edge.outcome.value] if edge.outcome else []
-    parts += [(operator and literal.operator_label) or str(literal) for literal in edge.guard]
+    parts = [outcome.value] if outcome else []
+    parts += [(operator and literal.operator_label) or str(literal) for literal in guard]
     return " and ".join(parts)
 
 
@@ -52,6 +91,30 @@ def display_names(graph: ActionGraph, labels: Labels | str = Labels.NODE) -> dic
     return names
 
 
-def header(graph: ActionGraph) -> str:
+def box_names(
+    view: PhaseView, graph: ActionGraph, labels: Labels | str = Labels.NODE
+) -> dict[str, str]:
+    """Map the boxes of a phase view to the names to show.
+
+    A phase with several visits reads ``Land#1``, ``Land#2``. An action
+    without a phase keeps its name, marked ``(action)`` if a phase has the
+    same one.
+    """
+    names = display_names(graph, labels)
+    phases = {phase.id: phase.label for phase in view.phases}
+    taken = set(phases.values())
+    shown = {}
+    for box in view.boxes:
+        if box in phases:
+            shown[box] = phases[box]
+        elif box in view.unphased and names[box] in taken:
+            shown[box] = f"{names[box]} (action)"
+        else:
+            shown[box] = names[box]
+    return shown
+
+
+def header(graph: ActionGraph, view: View | str = View.ACTIONS) -> str:
     """A one-line description of the graph, for comments in the output."""
-    return f"Beehave action graph: {graph.tree} ({graph.format})"
+    what = "phase view" if View(view) is View.PHASES else "action graph"
+    return f"Beehave {what}: {graph.tree} ({graph.format})"

@@ -181,6 +181,9 @@ class ActionGraph:
         node_count: How many nodes the flattened tree had (for the reduction metric).
         tree_hash: The content hash of the flattened tree the graph was built
             from (:func:`beehave.tree_hash`), if known.
+        phases: The task phases of the project's ontology, in mission order,
+            if it lists them. An annotation, like the operator labels: it
+            orders the phase view and is not part of the graph hash.
     """
 
     tree: str
@@ -190,6 +193,7 @@ class ActionGraph:
     diagnostics: tuple[Diagnostic, ...] = ()
     node_count: int = 0
     tree_hash: str | None = field(default=None, compare=False)
+    phases: tuple[str, ...] = field(default=(), compare=False)
 
     def vertex(self, vertex_id: str) -> Vertex:
         """Return the vertex with this ID.

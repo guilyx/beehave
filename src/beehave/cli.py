@@ -4,6 +4,7 @@ Examples::
 
     beehave graph mission.xml                 # transitions as text
     beehave graph mission.xml -f mermaid -o mission.mmd
+    beehave graph mission.xml --view phases   # collapsed into the ontology's phases
     beehave stats mission.xml                 # size, reduction, breakage
     beehave trees mission.xml                 # list the trees in the files
     beehave ids mission.xml                   # runtime ids and paths of every node
@@ -31,7 +32,8 @@ from beehave.hashing import graph_hash, tree_hash
 from beehave.ids import IdScheme, runtime_ids
 from beehave.parsers import parse_file
 from beehave.parsers.pytrees import from_py_trees, load_py_trees
-from beehave.render import FORMATS, Labels
+from beehave.phases import require_phase_view
+from beehave.render import FORMATS, Labels, View
 from beehave.render.json import node_ref
 from beehave.schema import SCHEMAS, schema_text
 
@@ -41,6 +43,7 @@ if TYPE_CHECKING:
     from beehave.api import Analysis
     from beehave.diagnostics import Diagnostic
     from beehave.model import Document
+    from beehave.phases import PhaseView
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -83,6 +86,13 @@ def _parser() -> argparse.ArgumentParser:
         default=Labels.NODE.value,
         help="node: the names the tree uses (default); operator: the labels of the "
         "ontology in the config, where it has one. JSON always has both",
+    )
+    graph.add_argument(
+        "--view",
+        choices=[view.value for view in View],
+        default=View.ACTIONS.value,
+        help="actions: one box per action (default); phases: one box per phase visit, "
+        "from the phases the ontology gives the actions. JSON always has both",
     )
     graph.add_argument(
         "--print-hash",
@@ -253,9 +263,23 @@ def _graph(args: argparse.Namespace) -> int:
     if args.print_hash:
         output = f"graph {graph_hash(result.graph)}\ntree  {tree_hash(result.tree)}\n"
     else:
-        output = FORMATS[args.format](result.graph, labels=args.labels)
+        if args.view == View.PHASES.value:
+            _warn(_phases(args, result).diagnostics, quiet=args.quiet)
+        output = FORMATS[args.format](result.graph, labels=args.labels, view=args.view)
     _write(output, args.output)
     return 0
+
+
+def _phases(args: argparse.Namespace, result: Analysis) -> PhaseView:
+    if result.ontology is None:
+        path = args.config or find_config()
+        found = f"{path} has no `ontology:` section" if path else "no beehave.yaml was found"
+        msg = (
+            f"the phase view needs an ontology, and {found}. Add `ontology: actions:` to "
+            "beehave.yaml and give each action a `phase`"
+        )
+        raise BeehaveError(msg)
+    return require_phase_view(result.graph)
 
 
 def _stats(args: argparse.Namespace) -> int:

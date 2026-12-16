@@ -10,6 +10,7 @@ from beehave.flatten import FlatTree, flatten
 from beehave.ontology import apply_ontology
 from beehave.parsers import parse_file
 from beehave.parsers.pytrees import from_py_trees
+from beehave.phases import PhaseView, phase_view
 from beehave.stats import Stats, compute_stats
 from beehave.walk import DEFAULT_MAX_PATHS, build_graph
 
@@ -43,6 +44,11 @@ class Analysis:
     def stats(self) -> Stats:
         """The pilot metrics for this tree."""
         return compute_stats(self.tree, self.graph, ontology=self.ontology)
+
+    @cached_property
+    def phase_view(self) -> PhaseView:
+        """The graph collapsed into phase visits; empty when no action has a phase."""
+        return phase_view(self.graph)
 
 
 def analyze(

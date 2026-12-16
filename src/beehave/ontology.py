@@ -209,7 +209,9 @@ def apply_ontology(graph: ActionGraph, flat: FlatTree, ontology: Ontology) -> Ac
     """Annotate an action graph with what its nodes mean to an operator.
 
     Actions get :attr:`~beehave.graph.Vertex.operator`, and the conditions in
-    guards get :attr:`~beehave.graph.Condition.operator_label`. Labels, types,
+    guards get :attr:`~beehave.graph.Condition.operator_label`. The graph also
+    remembers the order of the phases (:attr:`~beehave.graph.ActionGraph.phases`),
+    for :func:`beehave.phase_view`. Labels, types,
     ids and guard keys are untouched, so :func:`beehave.graph_hash` and
     :func:`beehave.diff_graphs` give the same result as before.
 
@@ -236,7 +238,11 @@ def apply_ontology(graph: ActionGraph, flat: FlatTree, ontology: Ontology) -> Ac
     )
     diagnostics = (*labeller.diagnostics.values(), *labeller.unmatched(vertices))
     return replace(
-        graph, vertices=vertices, edges=edges, diagnostics=graph.diagnostics + diagnostics
+        graph,
+        vertices=vertices,
+        edges=edges,
+        diagnostics=graph.diagnostics + diagnostics,
+        phases=ontology.phases,
     )
 
 

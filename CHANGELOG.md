@@ -39,9 +39,23 @@ listed here under **Changed** or **Removed**.
   fields are only added, and readers must ignore the ones they do not know.
   Every example and public tree is checked against the schema in the tests;
   Beehave gains no dependency.
+- Phase view: `beehave graph --view phases` (and `view="phases"` on `to_text`,
+  `to_mermaid` and `to_dot`) collapses the action graph into the task phases
+  of the ontology: `Transit --[failure]--> Return`. A box is a phase *visit*:
+  actions of one phase linked by transitions inside it, so a phase reached at
+  two places gives `Land#1` and `Land#2`. Transitions with the same ends and
+  outcome are merged, keeping the guard terms they share (`and ...` when
+  there is more). Actions without a phase stay as themselves and are reported
+  once (`phase-unphased`). Without an ontology or without phases the command
+  says what to add.
+- JSON: `phase_view` holds that view (`order`, `nodes`, `edges`, `unphased`),
+  each phase listing its actions and each edge the transitions it stands
+  for; `null` when no action has a phase. The schema version stays 1.
+- Python: `beehave.phase_view`, `require_phase_view`, `PhaseView`, `Phase`,
+  `PhaseEdge` and `View`; `Analysis.phase_view` and `ActionGraph.phases`.
 
-The graph hash, graph equality and `beehave diff` ignore operator labels, so
-none of them changes when a config gains an ontology.
+The graph hash, graph equality and `beehave diff` ignore operator labels and
+phases, so none of them changes when a config gains an ontology.
 
 ## [0.4.0] - 2026-11-13
 
