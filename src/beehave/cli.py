@@ -39,7 +39,7 @@ from beehave.ids import IdScheme, runtime_ids
 from beehave.live import DEFAULT_SYNC_PERIOD, load_trace, parse_trace, replay
 from beehave.parsers import parse_file
 from beehave.parsers.pytrees import from_py_trees, load_py_trees
-from beehave.phases import require_phase_view
+from beehave.phases import phase_view, require_phase_view
 from beehave.render import FORMATS, Labels, View
 from beehave.render.json import node_ref
 from beehave.schema import SCHEMA_VERSIONS, SCHEMAS, schema_text
@@ -384,7 +384,12 @@ def _graph(args: argparse.Namespace) -> int:
         output = f"graph {graph_hash(result.graph)}\ntree  {tree_hash(result.tree)}\n"
     else:
         html = args.format == "html"
-        if html or args.view == View.PHASES.value:
+        if args.format == "json":
+            # JSON has both views whatever --view says, and `null` for the phase
+            # view when there is none: nothing to require.
+            if args.view == View.PHASES.value:
+                _warn(phase_view(result.graph).diagnostics, quiet=args.quiet)
+        elif html or args.view == View.PHASES.value:
             _warn(_phases(args, result).diagnostics, quiet=args.quiet)
         labels = args.labels or (Labels.OPERATOR if html else Labels.NODE).value
         output = FORMATS[args.format](result.graph, labels=labels, view=args.view)

@@ -36,6 +36,10 @@ listed here under **Changed** or **Removed**.
   `text` and `condition` of the term, the viewer, replay hints). A loop that
   is not inside another of its kind reads as before; keys, the graph hash
   and `beehave diff` do not change.
+- `beehave graph -f json --view phases` no longer fails with "the phase view
+  needs an ontology" when the config has none, or gives no action a phase.
+  JSON always carries both views, so it now succeeds like `-f json` does and
+  writes `"phase_view": null`.
 - Version 2 documents were written by Beehave 0.5 to 0.10, not "0.5 to 0.9"
   as the 0.11.0 notes, the guides and `beehave.schema` said: 0.10.0 also
   writes `"version": 2`.
