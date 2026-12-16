@@ -26,7 +26,7 @@ nodes          16 (4 control, 3 decorator, 1 condition, 8 action)
 actions        7
 reduction      56% (16 nodes -> 7 actions)
 transitions    22
-longest guard  2 terms (not simplified)
+longest guard  2 terms (simplified)
 approximated   Parallel ×1, ReactiveSequence ×1
 
 v4/litebt/tools/btcpp-oracle/samples/tier-a.xml:24: warning: ReactiveSequence: walked like a Sequence; its conditions are re-checked every tick, but preemption edges are not shown yet [approximated]

@@ -210,7 +210,7 @@ def test_guard_conditions_carry_the_node_that_checks_them() -> None:
     graph = build_graph(flatten(parse_string(NESTED_V3)))
 
     first = graph.outgoing("start")[0]
-    assert [(str(lit), lit.condition.node) for lit in first.guard] == [
+    assert [(str(lit), lit.condition.node) for lit in first.guard.literals] == [
         ("IsReady", NodeRef("main/IsReady", 2, "IsReady::2")),
         ("IsClear", NodeRef("main/Transit/Fallback/Sequence/IsClear", 6, "Transit::3/IsClear::6")),
     ]
@@ -223,7 +223,7 @@ def test_two_checks_of_one_condition_keep_their_own_nodes() -> None:
     nodes = {
         lit.condition.node.path
         for edge in graph.edges
-        for lit in edge.guard
+        for lit in edge.guard.literals
         if lit.condition.node and lit.condition.label == "IsClear"
     }
     assert nodes == {
@@ -254,7 +254,7 @@ def test_scripts_switches_and_checks_belong_to_their_node() -> None:
     owners = {
         str(lit) if lit.positive else str(lit.negate()): lit.condition.node.path
         for edge in graph.edges
-        for lit in edge.guard
+        for lit in edge.guard.literals
         if lit.condition.node
     }
     assert owners == {

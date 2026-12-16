@@ -17,7 +17,7 @@ nodes          11 (3 control, 6 action, 2 subtree)
 actions        6
 reduction      45% (11 nodes -> 6 actions)
 transitions    13
-longest guard  0 terms (not simplified)
+longest guard  0 terms (simplified)
 approximated   none
 
 v4/btcpp/examples/test_files/subtree_test.xml:8: warning: <CheckStatus/> is read as <SubTree ID="CheckStatus"/>; BT.CPP v4 rejects this short form [compact-subtree-reference]

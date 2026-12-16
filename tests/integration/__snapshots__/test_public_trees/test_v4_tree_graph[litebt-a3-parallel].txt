@@ -29,7 +29,7 @@ nodes          19 (5 control, 2 decorator, 12 action)
 actions        12
 reduction      37% (19 nodes -> 12 actions)
 transitions    25
-longest guard  0 terms (not simplified)
+longest guard  0 terms (simplified)
 approximated   Parallel ×4
 
 v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a3-parallel.xml:16: warning: Parallel: children are shown as if they ran one after another [approximated]

@@ -11,6 +11,6 @@ nodes          7 (2 control, 3 action, 2 subtree)
 actions        3
 reduction      57% (7 nodes -> 3 actions)
 transitions    7
-longest guard  0 terms (not simplified)
+longest guard  0 terms (simplified)
 approximated   none
 

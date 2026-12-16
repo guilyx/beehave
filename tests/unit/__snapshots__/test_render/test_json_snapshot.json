@@ -1,10 +1,11 @@
 {
   "schema": "beehave.action-graph",
-  "version": 1,
+  "version": 2,
   "tree": "DroneMission",
   "source_format": "btcpp-v3",
-  "graph_hash": "sha256:e3527ef932c22b8e4269b525f0b715993d09c8041ec7599ac4ec96936b9d192e",
+  "graph_hash": "sha256:0686e09d2804a97157a5ea2d8e7de651218733624ede63ca3d6c8baa0acaf4cc",
   "tree_hash": "sha256:a2a6aac5293fb84efadc5217879b2995bf29c8a1b2b9e33b0694a319d197d6dd",
+  "guards": "raw",
   "nodes": [
     {
       "id": "start",
@@ -240,17 +241,20 @@
       "to": "a1",
       "outcome": null,
       "guard": [
-        {
-          "condition": "IsBatteryCritical",
-          "key": "IsBatteryCritical()",
-          "holds": true,
-          "tree_node": {
-            "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
-            "uid": 3,
-            "index": 2,
-            "runtime_path": "IsBatteryCritical::3"
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": true,
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            }
           }
-        }
+        ]
       ]
     },
     {
@@ -258,17 +262,20 @@
       "to": "a2",
       "outcome": null,
       "guard": [
-        {
-          "condition": "IsBatteryCritical",
-          "key": "IsBatteryCritical()",
-          "holds": false,
-          "tree_node": {
-            "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
-            "uid": 3,
-            "index": 2,
-            "runtime_path": "IsBatteryCritical::3"
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": false,
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            }
           }
-        }
+        ]
       ]
     },
     {
@@ -300,17 +307,20 @@
       "to": "a4",
       "outcome": "success",
       "guard": [
-        {
-          "condition": "IsBatteryOK",
-          "key": "IsBatteryOK()",
-          "holds": true,
-          "tree_node": {
-            "path": "mission_with_failsafe/mission/ForceSuccess/survey/IsBatteryOK",
-            "uid": 10,
-            "index": 9,
-            "runtime_path": "IsBatteryOK::10"
+        [
+          {
+            "condition": "IsBatteryOK",
+            "key": "IsBatteryOK()",
+            "epoch": 0,
+            "holds": true,
+            "tree_node": {
+              "path": "mission_with_failsafe/mission/ForceSuccess/survey/IsBatteryOK",
+              "uid": 10,
+              "index": 9,
+              "runtime_path": "IsBatteryOK::10"
+            }
           }
-        }
+        ]
       ]
     },
     {
@@ -318,17 +328,20 @@
       "to": "a6",
       "outcome": "success",
       "guard": [
-        {
-          "condition": "IsBatteryOK",
-          "key": "IsBatteryOK()",
-          "holds": false,
-          "tree_node": {
-            "path": "mission_with_failsafe/mission/ForceSuccess/survey/IsBatteryOK",
-            "uid": 10,
-            "index": 9,
-            "runtime_path": "IsBatteryOK::10"
+        [
+          {
+            "condition": "IsBatteryOK",
+            "key": "IsBatteryOK()",
+            "epoch": 0,
+            "holds": false,
+            "tree_node": {
+              "path": "mission_with_failsafe/mission/ForceSuccess/survey/IsBatteryOK",
+              "uid": 10,
+              "index": 9,
+              "runtime_path": "IsBatteryOK::10"
+            }
           }
-        }
+        ]
       ]
     },
     {

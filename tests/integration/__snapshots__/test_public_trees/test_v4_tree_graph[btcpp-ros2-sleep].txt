@@ -15,7 +15,7 @@ nodes          8 (2 control, 1 decorator, 5 action)
 actions        5
 reduction      38% (8 nodes -> 5 actions)
 transitions    11
-longest guard  0 terms (not simplified)
+longest guard  0 terms (simplified)
 approximated   Timeout ×1
 
 v4/btcpp-ros2/btcpp_ros2_samples/behavior_trees/sleep_action.xml:8: warning: Timeout: can also fail when time runs out; those failure edges are not shown yet [approximated]
