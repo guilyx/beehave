@@ -81,6 +81,13 @@ phase visit          Transit                       where in the mission
 Each level is the one above with one thing opened. Nothing moves to another
 screen, and the ids are the same at every level.
 
+The four pictures below are mockups, drawn before the graph had halted
+transitions, loops and parallel regions. They still show the layout. The
+viewer itself now also draws the failsafe as one thick rail that every phase
+can be stopped into, a retry as a dotted arc back, and a parallel region as
+a frame around its actions
+([The viewer](../guide/operator-view.md#the-viewer)).
+
 ### Before the mission: the phases
 
 ![The drone mission as six phase boxes between START and the two ends](../assets/operator-view/mockup-overview.svg)
@@ -92,10 +99,13 @@ alone. An arrow has words only when it has a condition.
 
 ### During the mission: the running action and what comes next
 
-![The Transit phase opened on the running action, with its two ways out drawn heavier](../assets/operator-view/mockup-running.svg)
+![The Transit phase opened on the running action, with two of its ways out drawn heavier](../assets/operator-view/mockup-running.svg)
 
 The panel at the top is the answer in words: the action, its phase, and one
-line per way out. The picture below gives the context: the phase of the
+line per way out. The mockup shows two, success and failure. For this action
+the page today lists four: on success, on failure while fewer than 3
+attempts failed (again), on failure after the third, and "if interrupted
+because battery critical → Emergency landing". The picture below gives the context: the phase of the
 running action opens, its ways out are drawn heavier, and everything else
 steps back. The path so far stays marked.
 
@@ -114,7 +124,7 @@ operator knows it before it happens.
 
 A ground station rarely has room for the full picture. The strip keeps
 questions 1 to 3 in 76 pixels: one chip per phase *name* (visits of the same
-phase share a chip), the running action, and its two ways out. The one-line
+phase share a chip), the running action, and its ways out. The one-line
 form fits a status bar. Both are drawn from the same document; neither needs
 the arrows.
 
@@ -129,7 +139,9 @@ the arrows.
   radio with the operator may be reading the tree.
 - **Ports, blackboard keys, runtime ids, file names.** They are in the
   tooltip of an action and in the document.
-- **The word "success" or "failure" on every arrow.** The line says it.
+- **The word "success" or "failure" on every arrow.** The line says it. A
+  halted arrow does carry words, "interrupted because battery critical":
+  its reason is the point.
 - **History beyond the path taken.** No timeline, no durations, no tick
   counts: those belong to a log viewer.
 - **Telemetry.** Battery level, position and link quality are on the

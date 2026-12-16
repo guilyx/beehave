@@ -61,6 +61,7 @@ nav:
           - 0018 Phase view, schema, viewer: design/adr/0018-phase-view-schema-and-viewer.md
           - 0019 Live status: design/adr/0019-live-status-without-a-transport.md
           - 0020 Gap report and lint rules: design/adr/0020-gap-report-and-lint-rules.md
+          - 0021 Loops, halted edges, regions: design/adr/0021-loops-halted-edges-and-parallel-regions.md
           - Template: design/adr/template.md
   - Research:
       - research/index.md

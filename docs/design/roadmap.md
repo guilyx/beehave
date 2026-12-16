@@ -137,15 +137,18 @@ Details: [Phase 1 specification](phase-1.md).
       [guide](../guide/guards.md)).
 - [x] Merge edges that share source, outcome and target; `--raw-guards`
       keeps one edge per way through the tree.
-- Exact rules for the hard cases: preemption edges for reactive nodes,
-  self-loops for Retry and Repeat, grouped boxes for Parallel.
-- A model with cycles and named outcomes (FD5), which Nav2's `RecoveryNode`
+- [x] Exact rules for the hard cases: preemption edges for reactive nodes,
+  self-loops for Retry and Repeat, grouped boxes for Parallel
+  ([ADR 0021](adr/0021-loops-halted-edges-and-parallel-regions.md), which
+  lists the cases that stay approximated and reported).
+- [x] A model with cycles and named outcomes (FD5), which Nav2's `RecoveryNode`
   and state machines need.
 - Gap report: actions with no failure path, unreachable actions, loops with
   no exit. Done as [`beehave lint`](../guide/lint.md)
   ([ADR 0020](adr/0020-gap-report-and-lint-rules.md),
-  [results](gap-report-results.md)), except loops with no exit, which wait
-  for loop edges.
+  [results](gap-report-results.md)), except loops with no exit: the graph
+  has loop edges now and the rules read them, but that rule still needs
+  tuning on real trees.
 - Run on many real trees and record the metrics: the corpus study (QM6) for
   breadth, and conformance on real Nav2 logs (RT6) as the regression test.
   Today, Nav2's default Jazzy tree (28 nodes, 16 actions) has 7 approximated
@@ -188,9 +191,13 @@ Details: [Phase 1 specification](phase-1.md).
   under assumptions" where an approximated node is involved.
 - No model checker needed. Scheduled in M4, after Phase 2 makes edges exact.
 - The [LTL spike](../research/ltl-model-checking.md) supports this plan: a plain-Python check of the three
-  patterns agreed with NuSMV on every case tried. It also shows a rule that
-  "holds" on today's graph and is false on the tree, because preemption edges
-  are missing: until Phase 2, only violations can be trusted.
+  patterns agreed with NuSMV on every case tried. It also showed a rule that
+  "held" on the graph of the time and was false on the tree, because
+  preemption edges were missing. With the halted edges of
+  [ADR 0021](adr/0021-loops-halted-edges-and-parallel-regions.md) both back
+  ends find it violated. Where the walk still reports a node, only
+  violations can be trusted; a graph with a parallel region is not checked
+  yet.
 
 ### Phase 4b: model checking (optional)
 
@@ -265,7 +272,8 @@ the ROS distribution: Lyrical added three control nodes and changed
 | **F4c** | **Nav2 parameters.** Read `bt_search_directories` and the default tree from the navigator's parameter file. Folders of trees are already accepted. | S | | M3 |
 
 F4a so far: `nodes:` in `beehave.yaml` gives a custom node a preset (`behaves_like`), with the built-in equivalents, `pipeline_sequence`, `round_robin` and the generic patterns `until_success`, `poll_until_success`, `loop_until_flag` and `parallel_first_success` ([Presets](../guide/configuration.md#presets), [ADR 0013](adr/0013-presets.md)).
-Left: the per-distro Nav2 preset files, `RecoveryNode`, `NonblockingSequence`, `PersistentSequence`, `PauseResumeController`, the rate, distance and speed controllers and `SingleTrigger`, and the loop edges, which wait for FD5.
+The loop presets are drawn with their loop edges since [ADR 0021](adr/0021-loops-halted-edges-and-parallel-regions.md).
+Left: the per-distro Nav2 preset files, `RecoveryNode`, `NonblockingSequence`, `PersistentSequence`, `PauseResumeController`, the rate, distance and speed controllers and `SingleTrigger`.
 
 ### F5 to F17: more formats
 
@@ -311,8 +319,8 @@ done: see [Node ids and paths](../guide/node-ids.md),
 | **FD1** | **Runtime IDs** (done). Every vertex and every guard condition records its BT.CPP v4 UID and path, or its py_trees path; `beehave ids tree.xml` prints them. A second scheme numbers nodes depth first from 0, each `SubTree` node before its contents, for runtimes that publish their own indices that way, so a tool holding such an index can find the vertex it belongs to. Tested on BT.CPP's own [UID example](https://github.com/BehaviorTree/btcpp_website/blob/9cc7aadf176194aa19150d224f62368c9c7f81b0/docs/tutorial-basics/tutorial_10_observer.md). | S | | M1 |
 | **FD2** | **Stable identity** (done). A key that survives edits, kept apart from the display IDs `a1`, `a2`…, so diffs, plans and hovers keep pointing at the same action. | S–M | FD1 | M1 |
 | **FD3** | **Graph hash** (done). A hash of the action graph and of the inlined XML, in the JSON and with `--print-hash`, so a robot, a review and a log can name the tree they mean. | S | | M1 |
-| **FD4** | **JSON Schema** (done). Published and versioned, with the source format, provenance per vertex, the guard language and approximation flags: an exchange format for analysis tools. `beehave schema` prints the schema of `graph -f json` (draft-07); it ships in the package and the docs serve it. Within one `version` fields are only added. The other documents (`ids --json`, `stats --json`, `diff -f json`) have no schema yet. | S–M | FD2, FD3 | M2 |
-| **FD5** | **Cycles and named outcomes.** Edges with outcomes other than success and failure, loops that every algorithm and metric handles, parallel regions. | M | Phase 2 | M3 |
+| **FD4** | **JSON Schema** (done). Published and versioned, with the source format, provenance per vertex, the guard language and approximation flags: an exchange format for analysis tools. `beehave schema` prints the schema of `graph -f json` (draft-07); it ships in the package and the docs serve it. Within one `version` fields are only added; the document is at version 3 since the graph has halted transitions and parallel regions, and the schema of version 2 stays published. The other documents (`ids --json`, `stats --json`, `diff -f json`) have no schema yet. | S–M | FD2, FD3 | M2 |
+| **FD5** | **Cycles and named outcomes** (done, [ADR 0021](adr/0021-loops-halted-edges-and-parallel-regions.md)). Edges with outcomes other than success and failure (`halted` today; the set is open), loops that every algorithm and metric handles, parallel regions. | M | Phase 2 | M3 |
 | **FD6** | **Rule registry** (partly done: the lint rules are in `beehave.rules` and in the JSON gap report; the walk's diagnostics are not yet). A stable ID, a short and a long description and a help link for every diagnostic and lint rule, reused by SARIF, lint and assurance cases. | S | | M1 |
 | **FD7** | **Bookkeeping actions** (done). A config list of actions that do not act on the world (logging, blackboard helpers), collapsed out of the graph with their edges rewired, so "what runs after this action" names a real action. | S | | M2 |
 
@@ -336,7 +344,7 @@ Beehave defines the trace line it reads and the status it gives back (D3).
 | **RT3** | **Drift check.** The tree a log embeds is the tree that was reviewed: same nodes, same UIDs, same action graph. | S | FD1, RT1 | M2 |
 | **RT4** | **Run timeline** (partly done). `START → Arm ✔ → TakeOff ✖ → FAILURE`, with guard values and durations, as text, highlighted Mermaid and JSON. | S–M | RT1 | M2 |
 | **RT5** | **Many runs.** Counts, failure rates and durations per action and per edge, paths taken, edges never taken, a heat overlay, and a minimum-coverage gate for CI. Existing tools count nodes only ([bt_tools](https://github.com/boschresearch/bt_tools)). | M | RT4 | M2 |
-| **RT6** | **Conformance** (partly done). Every step of a run must follow an edge of the graph. Each deviation is "known approximation", "different tree" or "unexplained". Also Phase 2's regression test on real data. | M | RT4; exact after Phase 2 and F4a | M3 |
+| **RT6** | **Conformance** (partly done). Every step of a run must follow an edge of the graph. Each deviation is "known approximation", "different tree" or "unexplained". Retries, halts and parallel regions are followed on the graph ([ADR 0021](adr/0021-loops-halted-edges-and-parallel-regions.md)), so only nodes the walk still reports give a known approximation. Also Phase 2's regression test on real data. | M | RT4; exact after Phase 2 and F4a | M3 |
 | **RT7** | **Next actions, live** (partly done). Show the running action with its outgoing edges and guards ("on failure → `ReturnHome` if `battery_ok`"), from btview's stream or py_trees. | M | FD1, Phase 2, Phase 3, D3 | M5 |
 | **RT8** | **Ground-link status** (done). Send the graph hash once, then a few bytes per change (action index and status), instead of a status byte per node on every poll ([Groot2 layout](https://github.com/BehaviorTree/BehaviorTree.CPP/blob/03ec870a07b384f0766bbfe81f77c64a9f994a2b/src/loggers/groot2_publisher.cpp#L136)). | M | FD3, Phase 3 | M5 |
 | **RT9** | **Why a run failed.** The action that failed, the fallbacks tried, the guards that were false, with subtree and source line. | M | RT4, Phase 2, Phase 3 | M5 |
@@ -356,13 +364,16 @@ Runs track so far ([Live status](../guide/live-status.md),
   graph, and a step that is not an edge is classified as known approximation,
   different tree or unexplained; `--exit-code` fails on the last two. Guards
   are checked as formulas over what the run reported, with the same verdict
-  on the simplified graph and on the walk's. Tested
-  against the reference interpreter and on scripted runs only. Left: real
-  logs, and the exactness Phase 2 and F4a bring.
+  on the simplified graph and on the walk's. A halt follows a `halted` edge,
+  a retry the edge back, and actions that run side by side a parallel
+  region; a region's thresholds are not counted. Tested against the two
+  reference interpreters (the ticking one for halts, loops and regions) and
+  on scripted runs only. Left: real logs, and the exactness F4a brings for
+  Nav2's custom nodes.
 - **RT7:** `beehave.live.Tracker` follows a feed of node status changes and
   gives the running actions with their outgoing edges and guards, with
-  operator labels. Left: the on-screen part (the viewer of IN17), a shipped
-  adapter for a stream, and exact edges under reactive nodes (Phase 2).
+  operator labels, halted edges and edges back included ("if halted because
+  battery critical -> LandNow"). Left: a shipped adapter for a stream.
 - **RT8:** the Beehave Action Status wire format, version 1: the graph hash
   once, then 3 bytes per change, re-sync for late or lossy receivers, with a
   reference encoder and decoder in Python. On the drone example a 106-second

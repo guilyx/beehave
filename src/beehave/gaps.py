@@ -23,6 +23,22 @@ witness edges are taken from, and the same findings come out with and without
 
 A finding that rests on a node the walk approximated says so (it is "under
 approximation") instead of asserting: the graph may be missing edges there.
+
+The graph can have cycles, transitions taken while an action runs
+(``halted``) and parallel regions (ADR 0021). The graph rules read them this
+way:
+
+- every search keeps what it has seen, so a cycle ends it;
+- a ``halted`` transition is not a failure and is not part of the nominal
+  path: it is a way to reach an action, and nothing more;
+- an edge back of a loop is a failure that is tried again: it is neither an
+  unhandled failure nor a fall-through, and a tree that can go round a loop
+  with no count for ever is "written to run forever", like one with an action
+  that never finishes;
+- a region and the two ends of its branches are not actions. A search goes
+  on from the end of a branch with the region's own transitions, and a
+  failure that ends a branch counts as ending the tree only when one failed
+  branch is enough to fail the region and the region's failure does.
 """
 
 from __future__ import annotations
@@ -91,8 +107,13 @@ _CHECKS = frozenset({Semantics.CUSTOM, Semantics.BLACKBOARD_CONDITION, Semantics
 _Known = frozenset[tuple[object, bool]]
 """What earlier checks decided: condition identities, and whether they hold."""
 _NOTHING: _Known = frozenset()
-_Step = tuple[str, "Outcome | None", str]
-"""Where an edge goes: its source, its outcome and its target."""
+_Step = tuple[str, "Outcome | None", "int | None", str]
+"""Where an edge goes: its source, its outcome, the branch it starts and its target."""
+_BRANCH_ENDS = {
+    VertexKind.BRANCH_SUCCESS: Outcome.SUCCESS,
+    VertexKind.BRANCH_FAILURE: Outcome.FAILURE,
+}
+_LOOPS = (Semantics.RETRY, Semantics.REPEAT)
 _Facts = frozenset[tuple[str, bool]]
 """What the checks on the way said: condition keys, and whether they held."""
 _Where = tuple["str | None", "SourceLocation | None"]
@@ -403,6 +424,11 @@ class _Analysis:
         self.outgoing: dict[str, list[Edge]] = defaultdict(list)
         for edge in self.edges:
             self.outgoing[edge.source].append(edge)
+        self.kinds = {vertex.id: vertex.kind for vertex in graph.vertices}
+        self.region_of = {vertex.id: vertex.region for vertex in graph.vertices}
+        self.regions = {region.id: region for region in graph.regions}
+        # The loops whose count is a check of the graph (ADR 0021), by path.
+        self.counted = {path for node, _, path in self.nodes if node.semantics in _LOOPS}
         self.names = display_names(graph)
         self._after: dict[str, set[str]] = {}
         self.reachable = self.reach(START)
@@ -432,20 +458,92 @@ class _Analysis:
         return self._after[start]
 
     def reach(self, start: str, *, nominal: bool = False) -> set[str]:
-        """Vertices reached from ``start``; with ``nominal``, through successes only."""
+        """Vertices reached from ``start``; with ``nominal``, through successes only.
+
+        The nominal path is what happens when nothing fails and nothing is
+        halted. The graph may have cycles: a vertex is visited once.
+        """
         seen = {start}
         stack = [start]
         while stack:
-            for edge in self.outgoing[stack.pop()]:
-                if nominal and edge.outcome is Outcome.FAILURE:
+            for edge in self.onward(stack.pop()):
+                if nominal and edge.outcome in (Outcome.FAILURE, Outcome.HALTED):
                     continue
                 if edge.target not in seen:
                     seen.add(edge.target)
                     stack.append(edge.target)
         return seen
 
+    def onward(self, vertex: str) -> list[Edge]:
+        """The edges a path takes from a vertex.
+
+        The end of a branch has no edges of its own: the region may end with
+        it, and then the region's transitions for that outcome follow.
+        """
+        ends_as = _BRANCH_ENDS.get(self.kinds.get(vertex, VertexKind.ACTION))
+        region = self.region_of.get(vertex)
+        if ends_as is None or region is None:
+            return self.outgoing[vertex]
+        return [e for e in self.outgoing[region] if e.outcome is ends_as]
+
     def failures(self, vertex: Vertex) -> list[Edge]:
         return [e for e in self.outgoing[vertex.id] if e.outcome is Outcome.FAILURE]
+
+    def ends_the_tree(self, edge: Edge, seen: frozenset[str] = frozenset()) -> bool:
+        """Whether a failure edge ends the tree with FAILURE, with nothing else tried.
+
+        Straight to the FAILURE end, or to the failed end of a branch of a
+        region that one failed branch fails, and whose failure ends the tree.
+        """
+        if edge.target == FAILURE:
+            return True
+        region = self.region_of.get(edge.target)
+        if self.kinds[edge.target] is not VertexKind.BRANCH_FAILURE or region is None:
+            return False
+        if region in seen or self.regions[region].failure != 1:
+            return False
+        after = [e for e in self.outgoing[region] if e.outcome is Outcome.FAILURE]
+        return bool(after) and all(self.ends_the_tree(e, seen | {region}) for e in after)
+
+    def goes_round(self, edge: Edge) -> bool:
+        """Whether an edge is the way back of a loop with a count: it is taken a few times."""
+        return any(
+            lit.positive
+            and lit.condition.node is not None
+            and lit.condition.node.path in self.counted
+            and lit.condition.key.rsplit("#", 1)[-1].isdigit()
+            for lit in edge.guard.literals
+        )
+
+    def runs_forever(self) -> bool:
+        """Whether the tree can go round for ever: a reachable cycle no count bounds."""
+        # A halt is not a loop: only what follows a success or a failure counts.
+        allowed = {
+            vertex: [
+                e.target
+                for e in self.onward(vertex)
+                if e.outcome in (Outcome.SUCCESS, Outcome.FAILURE) and not self.goes_round(e)
+            ]
+            for vertex in self.reachable
+        }
+        state: dict[str, int] = {}  # 1: on the path being walked, 2: done
+        for start, first in allowed.items():
+            if start in state:
+                continue
+            stack = [(start, iter(first))]
+            state[start] = 1
+            while stack:
+                vertex, targets = stack[-1]
+                target = next(targets, None)
+                if target is None:
+                    state[vertex] = 2
+                    stack.pop()
+                elif state.get(target) == 1 and self.kinds[target] is VertexKind.ACTION:
+                    return True
+                elif target not in state:
+                    state[target] = 1
+                    stack.append((target, iter(allowed.get(target, []))))
+        return False
 
     def guessed(self, vertex: Vertex) -> bool:
         """Whether the action sits under a custom node of unknown behaviour."""
@@ -524,10 +622,14 @@ def _masks(a: _Analysis) -> list[tuple[Node, str, list[Edge]]]:
             and node.ports.get("on_failure", "").strip().upper() == "SUCCESS"
         )
         if forced:
-            inside = {v.id for v in a.graph.actions if v.node and _under(v.node.path, path)}
+            # Actions, and regions with the ends of their branches: a failure
+            # that only ends a branch has not left the decorator.
+            inside = {v.id for v in a.graph.vertices if v.node and _under(v.node.path, path)}
+            inside |= {v.id for v in a.graph.vertices if v.region in inside}
         elif node.semantics is Semantics.INVERTER:
+            # Directly over an action: a parallel region is not one.
             child = a.graph.vertex_at(a.child(at, 0))
-            inside = {child.id} if child else set()
+            inside = {child.id} if child and child.kind is VertexKind.ACTION else set()
         else:
             continue
         # A failure that leaves the decorator has become its success.
@@ -670,10 +772,12 @@ def _repeated_check(a: _Analysis) -> None:
 
 def _unhandled_failure(a: _Analysis) -> None:
     actions = [v for v in a.graph.actions if v.id in a.reachable]
+    # A failure that is tried again (an edge back) or that only ends one
+    # branch of a region that tolerates it is handled.
     unhandled = [
         (v, fails)
         for v in actions
-        if (fails := a.failures(v)) and all(e.target == FAILURE for e in fails)
+        if (fails := a.failures(v)) and all(a.ends_the_tree(e) for e in fails)
     ]
     if a.enabled(UNHANDLED_SAFETY_FAILURE):
         for vertex, fails in unhandled:
@@ -719,9 +823,12 @@ def _unreachable(a: _Analysis) -> None:
                 f"{a.names[vertex.id]} never runs: no path from START reaches it",
                 (path, vertex.location),
             )
-    # A tree with an action that never finishes is written to run forever.
+    if not a.enabled(UNREACHABLE_END) or SUCCESS in a.reachable:
+        return
+    # A tree with an action that never finishes, or with a loop that has no
+    # count, is written to run forever.
     forever = any(v.id in a.reachable and not a.outgoing[v.id] for v in a.graph.actions)
-    if a.enabled(UNREACHABLE_END) and SUCCESS not in a.reachable and not forever:
+    if not forever and not a.runs_forever():
         a.report(
             UNREACHABLE_END,
             "the tree can never end with SUCCESS: every path from START ends with FAILURE",
@@ -730,7 +837,7 @@ def _unreachable(a: _Analysis) -> None:
 
 
 def _fall_through(a: _Analysis) -> None:
-    kinds = {v.id: v.kind for v in a.graph.vertices}
+    kinds = a.kinds
     actions = [v for v in a.graph.actions if v.id in a.reachable]
     if a.enabled(SAFETY_FALL_THROUGH):
         for vertex in filter(a.is_safety, actions):
@@ -867,7 +974,7 @@ def _entries(a: _Analysis, target: str, but: set[str]) -> list[Edge]:
         e
         for e in a.edges
         if e.target == target
-        and e.outcome is not Outcome.FAILURE
+        and e.outcome not in (Outcome.FAILURE, Outcome.HALTED)
         and (e.source == START or e.source in a.nominal)
         and e.source not in but
     ]
@@ -902,7 +1009,7 @@ def _nodes(node: Node, at: TreePath) -> Iterator[tuple[Node, TreePath]]:
 
 
 def _step(edge: Edge) -> _Step:
-    return edge.source, edge.outcome, edge.target
+    return edge.source, edge.outcome, edge.branch, edge.target
 
 
 def _under(path: str, ancestor: str) -> bool:

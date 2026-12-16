@@ -125,10 +125,11 @@ user composites and decorators.
 | `try_catch` | `TryCatch`, 2 or more children | yes |
 | `inverter`, `force_success`, `force_failure` | the decorator of that name | yes |
 | `pass_through` | a decorator that returns its child's result | yes |
-| `reactive_sequence`, `reactive_fallback` | `ReactiveSequence`, `ReactiveFallback` | reported, like the built-ins |
+| `reactive_sequence`, `reactive_fallback` | `ReactiveSequence`, `ReactiveFallback`: halted edges | yes; reported when it cannot be, like the built-ins |
 | `while_do_else` | `WhileDoElse`, 2 or 3 children | reported |
-| `parallel`, `parallel_all` | `Parallel`, `ParallelAll` | reported |
-| `retry`, `repeat`, `keep_running_until_failure`, `timeout`, `run_once` | the decorator of that name | reported |
+| `parallel`, `parallel_all` | `Parallel`, `ParallelAll`: a region, with the thresholds read from the node's ports | yes; reported when the thresholds are missing or out of range |
+| `retry`, `repeat`, `keep_running_until_failure` | the decorator of that name: an edge back to the child | yes; reported when the count is not a number |
+| `timeout`, `run_once` | the decorator of that name | reported |
 | `pipeline_sequence` | Nav2 `PipelineSequence`: a `Sequence` whose earlier children are ticked again while a later one runs | reported |
 | `round_robin` | Nav2 `RoundRobin`: a `Fallback` that starts after the child that last succeeded | reported |
 
@@ -136,9 +137,9 @@ user composites and decorators.
 
 | Preset | Behaviour | How it is walked |
 | --- | --- | --- |
-| `until_success` (also `keep_running_until_success`) | Ticks its child again after each failure, until it succeeds. It never fails. | A failure of the child has no edge. When the child can run an action, the edge back to it is missing and reported. |
-| `poll_until_success` | The same, for a child that checks something: it waits until the check holds. | Exact when the child only checks: the next action is guarded by the check. |
-| `loop_until_flag` | Before each tick of its child, checks a blackboard flag: when it is set, the node exits; a failed child fails the node. | The exit is an edge guarded by the flag; when the child can run an action, the edge back to it is missing and reported. |
+| `until_success` (also `keep_running_until_success`) | Ticks its child again, on the next tick, after each failure, until it succeeds. It never fails. | A failure of the child is an edge back to the child. |
+| `poll_until_success` | The same, for a child that checks something: it waits until the check holds. | The next action is guarded by the check; while it does not hold there is no edge. |
+| `loop_until_flag` | Before each tick of its child, checks a blackboard flag: when it is set, the node exits; a failed child fails the node. After a success the child is ticked again on the next tick. | The exit is an edge guarded by the flag: from the action that just ended, and a `halted` edge from an action that is still running. A success leads back to the child while the flag is not set. |
 | `parallel_first_success` | Runs its children at the same time; succeeds when one succeeds, fails when all have failed. | Like a `Fallback`, as if the children ran one after another, and reported. |
 
 `loop_until_flag` takes two options. `flag_port` (default `flag`) is the port
@@ -154,10 +155,10 @@ nodes:
     exit: failure
 ```
 
-The loops cannot be drawn until the graph has cycles (FD5 in the
-[roadmap](../design/roadmap.md#foundations-track)), so their walk stops where
-the child would start again, and says so. It never draws an edge that cannot
-happen: an `until_success` child that fails has no failure edge at all.
+The loops are edges back to the child
+([Loops, halted actions and parallel regions](output-formats.md#loops-halted-actions-and-parallel-regions)).
+A loop whose child runs no action has no such edge: the tree waits there until
+a guard holds.
 
 ## Bookkeeping actions
 
@@ -253,10 +254,14 @@ START --[battery critical]--> Emergency landing
 START --[battery not critical]--> Arming the motors
 Emergency landing --[success]--> SUCCESS
 Emergency landing --[failure]--> Arming the motors
+Emergency landing --[interrupted because battery not critical]--> Arming the motors
 Arming the motors --[success]--> Taking off
 Arming the motors --[failure]--> FAILURE
+Arming the motors --[interrupted because battery critical]--> Emergency landing
 Taking off --[success and battery OK for the survey]--> Flying to survey_point
 Taking off --[success and battery too low for the survey]--> Flying home
+Taking off --[failure]--> FAILURE
+Taking off --[interrupted because battery critical]--> Emergency landing
 ...
 ```
 
@@ -281,6 +286,27 @@ and `--labels operator` labels those the same way.
 Phases are data for now: each action carries its phase in the JSON output and
 on `Vertex.operator.phase`. A view that collapses the graph by phase is on the
 [roadmap](../design/roadmap.md#phase-3-operator-view).
+
+### Loops, halted actions and parallel regions
+
+The operator view has words for what the graph draws around actions
+([Loops, halted actions and parallel regions](output-formats.md#loops-halted-actions-and-parallel-regions)):
+
+```text
+TakeOff --[halted and IsBatteryCritical]--> LandNow                           # default
+Taking off --[interrupted because battery critical]--> Emergency landing      # --labels operator
+```
+
+- A `halted` transition reads `interrupted because …`: its guard is what
+  stopped the action while it ran.
+- The count of a loop, `fewer than 3 attempts failed`, is not a condition
+  node. It has no entry and reads the same in both views.
+- A parallel region reads the name of its node. To give it a label, add an
+  entry for the type of that node under `actions:`: `Parallel`, or a type
+  listed under `nodes:` that behaves like `parallel` or `parallel_all`. The
+  ends of its branches are named after it (`Searching: branch succeeded`).
+  A region is in the phase of its actions, so a `phase` on its entry is
+  reported and not used.
 
 ### Label templates
 
@@ -350,6 +376,7 @@ What depends on the tree is a diagnostic, since one config serves many trees:
 | `ontology-unused` | info | Entries that match no node in this tree, in one line. Look for typos here. |
 | `ontology-kind-mismatch` | warning | An entry under `actions` for a node that is a condition in this tree (or is not drawn, like `AlwaysSuccess`), or an entry under `conditions` for a node that is not one. |
 | `ontology-missing-port` | warning | A template needs a port the node does not set. |
+| `ontology-region-phase` | warning | An entry for a parallel region gives a `phase`. A region takes its phase from its actions. |
 
 `beehave stats` says how much of a tree is labelled:
 
@@ -360,9 +387,10 @@ labelled       10 of 10 actions, 2 of 2 conditions
 unlabelled     none
 ```
 
-`unlabelled` lists the node types that still need an entry. Only custom
-condition nodes count as conditions here; a script such as `battery < 20`
-already reads as what it checks.
+`unlabelled` lists the node types that still need an entry. Only actions
+count as actions: a parallel region and the ends of its branches do not. Only
+custom condition nodes count as conditions; a script such as `battery < 20`
+and the count of a loop already read as what they check.
 
 Only the check a condition node makes gets its label. A script attached to it
 (`_skipIf`) is another check and keeps its own text.

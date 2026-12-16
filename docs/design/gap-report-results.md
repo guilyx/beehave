@@ -25,9 +25,9 @@ cannot drift silently.
 
 - **`DroneMission`: the `LandNow → Arm` gap is found.** `when LandNow fails,
   Arm runs next, although it otherwise starts only when not
-  IsBatteryCritical`. It is "under approximation" because the failsafe sits
-  under reactive nodes; with `LandNow` tagged as a safety action it is an
-  error (`safety-fall-through`).
+  IsBatteryCritical`. The failsafe sits under reactive nodes, which are drawn
+  exactly, so the finding is asserted; with `LandNow` tagged as a safety
+  action it is an error (`safety-fall-through`).
 - **`NavigateToGoal` in py_trees** has the fall-through its XML twin avoids:
   py_trees has no `IfThenElse`, and a `Selector` lets a failed `PlanToDock`,
   `FollowDockPath` or `DockRobot` start navigation with a low battery. One
@@ -45,9 +45,9 @@ the last two need safety tags.
 | Trees | Count | No finding | `masked-failure` | `dead-branch` | `unhandled-failure` | `unreachable-action` | `unreachable-end` | `fall-through` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | BT.CPP v3 (BT.CPP, Groot, Nav2 Humble) | 11 | 5 | 0 | 1 | 5 | 0 | 1 | 2 |
-| BT.CPP v4 (BT.CPP, BT.ROS2, AutoAPMS, LiteBT, Nav2 Jazzy, Scan-N-Plan) | 39 | 8 | 24 | 5 | 29 | 2 | 0 | 2 |
+| BT.CPP v4 (BT.CPP, BT.ROS2, AutoAPMS, LiteBT, Nav2 Jazzy, Scan-N-Plan) | 39 | 8 | 23 | 5 | 29 | 2 | 0 | 2 |
 | py_trees demos | 11 | 3 | 0 | 2 | 6 | 0 | 0 | 1 |
-| **All** | **61** | **16** | **24** | **8** | **40** | **2** | **1** | **5** |
+| **All** | **61** | **16** | **23** | **8** | **40** | **2** | **1** | **5** |
 
 Warnings appear on 7 of the 61 trees; the two `info` rules account for the
 rest.
@@ -74,7 +74,7 @@ demo material where the finding is expected (`show_all`, `orchestrator_base`,
   finding but a note: their actions sit under `RecoveryNode`, a custom control
   Beehave walks like a `Sequence` and which does handle failures, so they are
   not judged.
-- **`masked-failure`** (24 findings in 13 trees): each `ForceSuccess` or
+- **`masked-failure`** (23 findings in 13 trees): each `ForceSuccess` or
   `Inverter` over an action. One is a real catch: BehaviorTree.ROS2's
   `cross_door.xml` wraps `IsDoorClosed` in an `Inverter`, and no model file
   declares it a condition, so Beehave drew a check as an action. The finding
@@ -103,10 +103,49 @@ guards and with `--raw-guards`.
   failure contradicts every one of them. That is new, and it found nothing
   more on these 70 trees.
 - **Guards that overlap or leave a hole: still nothing to report.** At the
-  922 places in these trees where a vertex ends with an outcome (102 of them
-  with guards), in both modes, no two edges can be taken together, no guard
-  holds a check and its opposite, and some edge can always be taken. The rule
-  stays cut, and a test keeps checking this on the BT.CPP trees.
+  922 places in these trees where a vertex ended with an outcome (102 of them
+  with guards), in both modes, no two edges could be taken together, no guard
+  held a check and its opposite, and some edge could always be taken. The
+  rule stays cut, and a test keeps checking this on the BT.CPP trees (see
+  below for what "a hole" is now).
+
+## After loops, halted transitions and regions were drawn
+
+The graph gained edges back, `halted` transitions and parallel regions
+([ADR 0021](adr/0021-loops-halted-edges-and-parallel-regions.md)), and the
+rules were adapted
+([ADR 0020, follow-up](adr/0020-gap-report-and-lint-rules.md#follow-up-graphs-with-loops-halted-transitions-and-regions)).
+The 61 pinned reports and the 9 example trees were run again. 46 reports are
+the same to the character; each of the 15 that changed was read:
+
+| Report | What changed | Verdict |
+| --- | --- | --- |
+| `DroneMission` (all three formats) | The three findings are no longer "under approximation". The witness of `masked-failure` reads `FlyToWaypoint --[failure and 3 attempts failed]--> FlyHome`. | Right: the reactive nodes and the retry are drawn. Same findings. |
+| Groot `show_all` | `unreachable-end` is asserted. | Right: the root's first child always fails; no loop is involved. |
+| Nav2 `odometry_calibration` (v3, v4), LiteBT `b1-repeat`, `b6-halt`, `a2-reactive`, `a4-branch`, `tier-a-controls` | Fewer or no approximated nodes behind the same findings. | Right: `Repeat` and the reactive nodes are drawn. |
+| LiteBT `b2-retry` | `unhandled-failure` lists 1 of 2 actions, not 2 of 2: `ActTry` is gone. | Right by the rule as written: its failure is tried again before the tree ends. A retried action is not "nothing else tried". |
+| LiteBT `a3-parallel` | `unhandled-failure` lists 3 of 12 actions, not 6: the three actions of the first `Parallel` are gone, and the two of the second now show `--> Parallel#2: branch failed`. | Right: the first region needs two failed branches to fail (2 of 3 must succeed), the second fails on one. |
+| LiteBT `tier-a` | Two `masked-failure` witnesses now end at `Parallel: branch succeeded`. | Right: the `ForceSuccess` and the `Inverter` are inside a branch. |
+| AutoAPMS `orchestrator_base` | One `masked-failure` fewer (23 in all), other witnesses changed, one approximated node fewer. | Follows the graph: the tree is a `Parallel` with a `KeepRunningUntilFailure` branch, now a region with edges back. `UnknownEventID` is still reported as unreachable, and no longer also as masked. |
+| Scan-N-Plan `snp` | Same finding; its 31 witness edges carry `not Reset`, the check of the reactive node above. | Right. |
+| py_trees `either_or`, `pick_up_where_you_left_off` | Fewer approximated nodes behind the same findings. | Right: only the root is still reported. |
+
+No finding appeared that exists only because of an edge back or a halted
+transition. While adapting the rules, two such findings did appear and were
+removed: an `Inverter` over a `Parallel` was told to "list it under
+`conditions`", and a failure that only ends a branch was taken for one that
+leaves its `ForceSuccess`.
+
+- **Guards.** At the 755 places in the 50 BT.CPP trees where a vertex ends
+  with an outcome or starts a branch (190 of them with guards), in both
+  modes, no two edges can be taken together. An edge can always be taken at
+  634 of them. At 73 the outcome is `halted`, and an action is simply not
+  halted when no halted transition holds. At the other 48 the tree waits: it
+  goes round a loop without running an action until a check changes. Neither
+  is a gap, so the rule stays cut.
+- **Not found any more:** nothing on these trees. One kind of finding can be
+  missed on other trees: an action in a branch that can never start because
+  an earlier branch always ends the region first.
 
 ## What tuning changed
 
@@ -118,13 +157,15 @@ Counts are findings on the 61 public trees and the 9 example trees.
 | `unhandled-failure` | 58, with "11 of 11 actions" on Nav2 | False on Nav2: `RecoveryNode` handles those failures | 49: actions under nodes of unknown behaviour are not judged |
 | `unreachable-end` | 3 | Two were py_trees trees written to run forever | 1: only a tree that always ends with `FAILURE` |
 | `no-exit` (cut) | 4 | All four were py_trees `Running` behaviours, an idiom | Cut until the graph has loop edges |
-| `masked-failure` | 28 | A failure under two nested `ForceSuccess` was reported twice | 27: the closest decorator only |
+| `masked-failure` | 28 | A failure under two nested `ForceSuccess` was reported twice | 27: the closest decorator only (26 since the orchestrator's graph changed, see below) |
 | `unreachable-action` | 3 | One repeated a `dead-branch` cause the tree rule could not see through `Repeat` | 2: `dead-branch` follows pass-through decorators |
 
 ## Still open
 
-- [ ] Loops with no exit, once the graph has loop edges (FD5).
-- [ ] Findings "under approximation" become plain ones as reactive nodes,
-      loops and `Parallel` become exact; re-read these results then.
+- [ ] Loops with no exit: the graph has loop edges now; the rule still needs
+      tuning on real trees.
+- [x] Findings "under approximation" became plain ones as reactive nodes,
+      loops and `Parallel` became exact; the results were read again (above).
+- [ ] Hold a region's thresholds against what its branches can do.
 - [ ] The same exercise on larger trees from users, and on the corpus study
       (QM6).

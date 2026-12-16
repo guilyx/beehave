@@ -971,10 +971,10 @@ def test_an_alternative_of_several_terms_keeps_its_parentheses() -> None:
     assert Guard().format(lambda lit: "never asked") == ""
 
 
-def test_json_version_2_has_an_operator_label_on_every_term() -> None:
+def test_json_has_an_operator_label_on_every_term() -> None:
     data = json.loads(to_json(_simplified()))
 
-    assert (data["version"], data["guards"]) == (2, "simplified")
+    assert (data["version"], data["guards"]) == (3, "simplified")
     guards = [
         [[(t["condition"], t["holds"], t["operator_label"]) for t in alt] for alt in e["guard"]]
         for e in data["edges"]
@@ -1230,7 +1230,7 @@ def test_cli_json_carries_labels_in_both_guard_modes(
         documents[mode] = json.loads(capsys.readouterr().out)
 
     for mode, data in documents.items():
-        assert (data["version"], data["guards"]) == (2, mode)
+        assert (data["version"], data["guards"]) == (3, mode)
         terms = [t for e in data["edges"] for alt in e["guard"] for t in alt]
         assert terms
         assert all(t["operator_label"] for t in terms)
@@ -1311,3 +1311,177 @@ def test_the_drone_example_in_operator_words() -> None:
     assert fly == Operator(
         label="Flying to survey_point", phase="Transit", kind="motion", target="survey_point"
     )
+
+
+# --------------------------------- loops, halted edges and parallel regions ---
+
+HARD = (
+    '<ReactiveFallback name="guarded">'
+    "<IsBatteryOK/>"
+    "<Sequence>"
+    '<RetryUntilSuccessful num_attempts="3"><FlyTo goal="a"/></RetryUntilSuccessful>'
+    '<Parallel name="scan_and_track" success_threshold="2" failure_threshold="1">'
+    "<Scan/><Track/>"
+    "</Parallel>"
+    "</Sequence>"
+    "</ReactiveFallback>"
+)
+HARD_ONTOLOGY = {
+    "actions": {
+        "FlyTo": {"label": "Flying to {goal}", "phase": "Transit"},
+        "Scan": {"label": "Scanning", "phase": "Search"},
+        "Parallel": {"label": "Searching", "kind": "sensing"},
+    },
+    "conditions": {"IsBatteryOK": {"label": "battery OK", "negated": "battery low"}},
+}
+
+
+def _hard(ontology: Any = None, body: str = HARD) -> tuple[FlatTree, ActionGraph]:
+    config = _config(HARD_ONTOLOGY if ontology is None else ontology)
+    flat = flatten(parse_string(tree_xml(body, extra=MODEL), config=config, source="t.xml"))
+    return flat, apply_ontology(simplify_guards(build_graph(flat)), flat, config.ontology)
+
+
+def test_a_halted_edge_reads_interrupted_because_in_operator_words() -> None:
+    _, graph = _hard()
+    text = to_text(graph, labels="operator")
+
+    assert "Flying to a --[interrupted because battery OK]--> SUCCESS" in text
+    assert "halted" not in text
+    # The default view keeps the tree's words.
+    assert "FlyTo --[halted and IsBatteryOK]--> SUCCESS" in to_text(graph)
+
+
+def test_a_halted_edge_with_alternatives_keeps_its_formula() -> None:
+    a, b = (Literal(Condition(name, name, operator_label=name.lower())) for name in "AB")
+    edge = Edge("a1", "a2", Outcome.HALTED, Guard((((a,)), (b,))))
+
+    assert edge_label(edge) == "halted and (A or B)"
+    assert edge_label(edge, "operator") == "interrupted because (a or b)"
+    assert edge_label(Edge("a1", "a2", Outcome.HALTED), "operator") == "interrupted"
+
+
+def test_a_loop_count_keeps_its_words_in_both_views() -> None:
+    _, graph = _hard()
+
+    for labels in ("node", "operator"):
+        text = to_text(graph, labels=labels)
+        assert "failure and fewer than 3 attempts failed" in text
+        assert "failure and 3 attempts failed" in text
+    counts = [
+        literal
+        for edge in graph.edges
+        for literal in edge.guard.literals
+        if "attempts failed" in literal.condition.label
+    ]
+    assert counts
+    assert all(literal.operator_label is None for literal in counts)
+
+
+def test_a_region_is_labelled_by_the_entry_of_its_node_type() -> None:
+    _, graph = _hard()
+    region = graph.vertex("r1")
+
+    assert (region.label, region.type) == ("scan_and_track", "Parallel")
+    assert region.operator == Operator(label="Searching", kind="sensing")
+    assert "ontology-kind-mismatch" not in _codes(graph)
+    text = to_text(graph, labels="operator")
+    assert "Flying to a --[success]--> Searching" in text
+    assert "Searching --[branch 1]--> Scanning" in text
+    assert "Scanning --[success]--> Searching: branch succeeded" in text
+    assert "Track --[failure]--> Searching: branch failed" in text
+    assert "Searching: succeeds when all 2 branches succeed" in text
+    assert 'subgraph r1_region["Searching"]' in to_mermaid(graph, labels="operator")
+    assert 'label="Searching"; style=' in to_dot(graph, labels="operator")
+    assert 'subgraph r1_region["scan_and_track"]' in to_mermaid(graph)
+
+
+def test_a_region_without_an_entry_keeps_the_name_of_its_node() -> None:
+    ontology = {"actions": {"Scan": "Scanning"}}
+    _, graph = _hard(ontology)
+
+    assert graph.vertex("r1").operator is None
+    assert graph.vertex("r1_success").operator is None
+    text = to_text(graph, labels="operator")
+    assert "scan_and_track --[branch 1]--> Scanning" in text
+    assert "Scanning --[success]--> scan_and_track: branch succeeded" in text
+
+
+def test_a_phase_on_a_region_entry_is_reported_and_not_used() -> None:
+    ontology = {"actions": {"Parallel": {"label": "Searching", "phase": "Search"}}}
+    _, graph = _hard(ontology)
+
+    assert graph.vertex("r1").operator == Operator(label="Searching")
+    (diagnostic,) = [d for d in graph.diagnostics if d.code == "ontology-region-phase"]
+    assert diagnostic.severity is Severity.WARNING
+    assert 'Parallel "scan_and_track"' in diagnostic.message
+    assert "'Search'" in diagnostic.message
+
+
+def test_an_entry_for_a_parallel_that_is_only_a_guard_is_a_mismatch() -> None:
+    body = "<Sequence><Parallel><IsBatteryOK/><IsNear/></Parallel><Scan/></Sequence>"
+    _, graph = _hard({"actions": {"Parallel": "Checking"}}, body)
+
+    assert not graph.regions
+    assert "ontology-kind-mismatch" in _codes(graph)
+
+
+def test_coverage_counts_actions_only_on_a_graph_with_regions_and_loops() -> None:
+    flat, graph = _hard()
+    coverage = ontology_coverage(flat, graph)
+
+    # FlyTo, Scan and Track are the actions; the region, its two branch ends
+    # and the count of the retry are not counted, labelled or not.
+    assert (coverage.actions, coverage.labelled_actions) == (3, 2)
+    assert coverage.unlabelled_actions == ("Track",)
+    assert (coverage.conditions, coverage.labelled_conditions) == (1, 1)
+    assert coverage.unlabelled_conditions == ()
+
+    flat, bare = _hard({"actions": {"Scan": "Scanning"}})
+    coverage = ontology_coverage(flat, bare)
+    assert (coverage.actions, coverage.labelled_actions) == (3, 1)
+    assert "Parallel" not in coverage.unlabelled_actions
+
+
+def test_labels_leave_the_hash_of_a_graph_with_cycles_and_regions() -> None:
+    config = _config(HARD_ONTOLOGY)
+    flat = flatten(parse_string(tree_xml(HARD, extra=MODEL), config=config, source="t.xml"))
+    plain = simplify_guards(build_graph(flat))
+
+    labelled = apply_ontology(plain, flat, config.ontology)
+
+    assert hashing.graph_hash(labelled) == hashing.graph_hash(plain)
+    assert labelled.regions == plain.regions
+    assert [(e.source, e.target, e.outcome, e.branch) for e in labelled.edges] == [
+        (e.source, e.target, e.outcome, e.branch) for e in plain.edges
+    ]
+
+
+def test_a_preset_that_behaves_like_a_parallel_can_have_a_label() -> None:
+    config = config_from_dict(
+        {
+            "nodes": {"SearchAndTrack": "parallel", "Again": "retry"},
+            "ontology": {"actions": {"SearchAndTrack": "Searching and tracking"}},
+        }
+    )
+    body = (
+        '<SearchAndTrack success_threshold="2" failure_threshold="1">'
+        "<Scan/><Track/></SearchAndTrack>"
+    )
+    flat = flatten(parse_string(tree_xml(body), config=config, source="t.xml"))
+    graph = apply_ontology(build_graph(flat), flat, config.ontology)
+
+    assert graph.vertex("r1").operator == Operator(label="Searching and tracking")
+    assert "Searching and tracking --[branch 2]--> Track" in to_text(graph, labels="operator")
+
+    with pytest.raises(ConfigError, match="Again is listed under nodes"):
+        config_from_dict(
+            {"nodes": {"Again": "retry"}, "ontology": {"actions": {"Again": "Trying again"}}}
+        )
+    with pytest.raises(ConfigError, match="SearchAndTrack is listed under nodes"):
+        config_from_dict(
+            {
+                "nodes": {"SearchAndTrack": "parallel"},
+                "ontology": {"conditions": {"SearchAndTrack": "searching"}},
+            }
+        )

@@ -43,8 +43,7 @@ actions        12
 reduction      52% (25 nodes -> 12 actions)
 transitions    38
 longest guard  3 terms (simplified)
-approximated   ReactiveSequence ×1, WhileDoElse ×2
+approximated   WhileDoElse ×2
 
-v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a4-branch.xml:15: warning: ReactiveSequence: walked like a Sequence; its conditions are re-checked every tick, but preemption edges are not shown yet [approximated]
 v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a4-branch.xml:40: warning: WhileDoElse: walked like IfThenElse; the condition is not re-checked [approximated]
 v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a4-branch.xml:47: warning: WhileDoElse: walked like IfThenElse; the condition is not re-checked [approximated]

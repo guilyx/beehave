@@ -1,4 +1,3 @@
-info (under approximation): 1 of 3 actions end the tree when they fail, with nothing else tried: ActRescue [unhandled-failure BH201]
+info: 1 of 3 actions end the tree when they fail, with nothing else tried: ActRescue [unhandled-failure BH201]
     edge: ActRescue --[failure]--> FAILURE  (ReactiveSequence/Fallback/ActRescue, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/b6-halt.xml:20)
-    approximated: ReactiveSequence
 1 finding: 1 info

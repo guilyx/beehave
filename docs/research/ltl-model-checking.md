@@ -12,6 +12,40 @@ which is not part of the `beehave` package.
     [Not verified](#not-verified). The prototype is throwaway code with tests,
     not a feature.
 
+!!! note "Run again on graphs with loops, halted edges and regions"
+    The spike was written for graphs with two outcomes and no cycle. Since
+    [ADR 0021](../design/adr/0021-loops-halted-edges-and-parallel-regions.md)
+    the graph draws retries as edges back, preemption as `halted` edges and
+    `Parallel` as regions. The prototype was adapted and every rule was run
+    again with both back ends (NuSMV 2.6.0). What changed:
+
+    - **The wrong "holds" is gone.** "After `Arm`, never `LandNow`" is now
+      **violated** on the graph, by both back ends, with the witness
+      `Arm --[halted and IsBatteryCritical]--> LandNow`. That is the verdict
+      the hand-written BehaVerify model gave on the tree.
+    - **`waypoint-failure-flies-home` is now violated too**, and rightly: a
+      failed flight is tried again, and the battery can turn critical during
+      the second attempt. The emergency landing follows, not `FlyHome`.
+    - **Loops are bounded.** The count of a loop is a check, free like any
+      other, so alone it would let a retry go round forever. Both back ends
+      forbid that: a path may take an edge back of a counted loop any number
+      of times, but not forever (`(F G !counts_down) -> rule` in SMV, the
+      same on the states in Python). A loop without a count can go round
+      forever, and is still reported with the loop in the witness.
+    - **A halt is a third outcome**, only where the graph gives the action a
+      halted edge that can hold. Rules can name it: `outcome: halted`,
+      `halted(X)`.
+    - **Parallel regions are not modelled.** Both back ends read the graph
+      as one thread. A graph with a region gets no verdict: the explicit
+      check answers `unsupported`, the SMV export and the command refuse it
+      with the reason. The mission orchestrator of the test corpus is such a
+      tree, so its numbers below were replaced.
+
+    The explicit searches keep the states they have seen, so they end on any
+    graph; a property test runs them on random graphs with cycles, halted
+    edges and counted loops, and compares the verdicts with NuSMV. Timings
+    and the synthetic rows were **not** measured again.
+
 ## Summary
 
 - **Go for a subset.** The three rule patterns of Phase 4a (precedence,
@@ -25,17 +59,20 @@ which is not part of the `beehave` package.
   a test oracle for the Python check, and as a way to check free-form LTL
   (for example a rule about a guard). It is **not** a way to get stronger
   guarantees: it checks the same graph, so it is wrong in the same places.
-- **A verdict is only as good as the graph.** On the drone example, the rule
-  "after `Arm`, never `LandNow`" *holds* on the graph and is *false* on the
-  tree, because the reactive failsafe can interrupt the mission and those
-  edges are not drawn yet. Until Phase 2 removes the approximations, "holds"
-  means "holds on the graph as drawn", and the tool must say so. Violations
-  are useful today: the prototype finds the two gaps the examples describe and
-  two more.
+- **A verdict is only as good as the graph.** When this spike was first run,
+  the rule "after `Arm`, never `LandNow`" *held* on the graph of the drone
+  example and was *false* on the tree, because the reactive failsafe can
+  interrupt the mission and those edges were not drawn. They are drawn now,
+  and the rule is violated on the graph as it is on the tree. The lesson
+  stands for the nodes the walk still reports: there, "holds" means "holds
+  on the graph as drawn", and the tool must say so. Violations are useful
+  either way: the prototype finds the two gaps the examples describe and
+  two more, and it now shows the failsafe taking over in two rules that
+  did not allow for it.
 - **Rules about data and timing need a model of the tree, not of the graph.**
   That is BehaVerify's ground (SV9). A hand-written BehaVerify model of the
   drone example ran under NuSMV here and found the preemption the graph
-  misses. Generating such models is a medium-to-large item of its own. Keep
+  missed at the time. Generating such models is a medium-to-large item of its own. Keep
   it optional, and do not start it before Phase 2.
 - **D5.** "Write a text model, call the verifier as an optional subprocess"
   works as proposed. NuSMV was enough for everything in this spike, so
@@ -175,11 +212,11 @@ that matched by type gave a witness through the wrong action.
 | **What must be abstracted** | Checks become free booleans. No data, no ticks, no timing. Approximated nodes stay approximated. | Each action and condition needs a hand-made model: which values it returns and which variables it reads and writes. Variables must be finite to use NuSMV. | Same as (a). |
 | **Rules** | Any LTL (and CTL, invariants) over actions, outcomes and conditions. | LTL, CTL and invariants over node status and variables. | The three patterns. More patterns are more code. |
 | **Counterexample** | A list of states: action, outcome, condition values. Maps to action, stable path and file:line through the vertex id. Not always the shortest. | A list of ticks with every variable of every node, about 170 lines for a four-state trace of the drone. Nodes appear by name, so mapping back needs unique generated names. | The shortest path, as actions with the edge taken. |
-| **Sees preemption, loops, timing** | Only what the graph draws. | Preemption and memory: yes (shown below). Loop counts and timing: only if modelled as variables. | Only what the graph draws. |
+| **Sees preemption, loops, timing** | What the graph draws: halted edges and edges back since ADR 0021, no timing, no parallel regions. | Preemption and memory: yes (shown below). Loop counts and timing: only if modelled as variables. | Only what the graph draws. |
 | **Licence** | NuSMV: LGPL 2.1 (checked). nuXmv: non-commercial or academic only (checked on its site, not run). | BehaVerify: MIT (checked). It targets nuXmv, but the two models it generated here ran under NuSMV. | None. |
 | **Install burden** | One 7.5 MB binary on `PATH`. We found no PyPI package that installs it: `pynusmv` offers a source archive only. | BehaVerify plus textX, Jinja2, py_trees, graphviz, and for a full install onnx, onnxruntime, pandas, matplotlib and pillow, plus a model checker. | None. |
 | **Run time, examples** | 7 to 10 ms per rule, mostly process start. | 0.2 s to generate, 41 ms to check three rules. | 0.2 to 0.4 ms per rule. |
-| **States, drone example** | 104 | about 10 million (2^23.3) | 26 |
+| **States, drone example** | 248 | about 10 million (2^23.3) | 36 |
 | **Effort to productise** | S | M to L | S to M, as SV2 |
 | **Verdict of this spike** | Keep, as an oracle and for free-form LTL. | Optional, on demand, after Phase 2. | Build it: this is Phase 4a. |
 
@@ -231,19 +268,28 @@ The SMV text for the drone example, shortened:
 --   a1 = LandNow  examples/aerial/drone_mission.xml:14  path mission_with_failsafe/failsafe/LandNow
 --   a2 = Arm  examples/aerial/drone_mission.xml:17  path mission_with_failsafe/mission/Arm
 --   c1 = IsBatteryCritical
--- NOT EXACT: examples/aerial/drone_mission.xml:11: warning: ReactiveFallback "mission_with_failsafe": walked like a Fallback; ...
+--   c3 = fewer than 3 attempts failed
 MODULE main
 VAR
   state : {start, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, success, failure, no_edge};
-  outcome : {succeeded, failed};
+  outcome : {succeeded, failed, halted};
   c1 : boolean;
   c2 : boolean;
+  c3 : boolean;
 DEFINE
   resting := (state = success | state = failure | state = no_edge);
   can_move :=
       (state = start & c1)
     | (state = start & !c1)
     | ...
+  -- a halted edge of the current action can be taken
+  can_halt := (state = a1 & outcome = halted & !c1)
+    | (state = a2 & outcome = halted & c1)
+    | ...
+  -- an edge back of a loop with a count is taken
+  counts_down := (state = a4 & outcome = failed & c3);
+INVAR
+  outcome = halted -> can_halt
 INIT
   state = start
 TRANS
@@ -251,6 +297,7 @@ TRANS
     | (state = start & !c1 & next(state) = a2)
     | (state = a1 & outcome = succeeded & next(state) = success)
     | (state = a1 & outcome = failed & next(state) = a2)
+    | (state = a1 & outcome = halted & !c1 & next(state) = a2)
     | ...
     | (resting & next(state) = state)
     | (!resting & !can_move & next(state) = no_edge)
@@ -259,20 +306,19 @@ INVARSPEC NAME guards_total := state != no_edge;
 LTLSPEC NAME r2_no_rearm_after_emergency_landing := G ((state = a1) -> G !(state = a2));
 ```
 
+The first rule the retry matters for reads
+`LTLSPEC NAME r4_waypoint_failure_flies_home := (F G !counts_down) -> (G (((state = a4) & outcome = failed) -> F (state = a6)));`.
+
 No guard of the three examples needs an alternative. A public tree of the
-test corpus, a mission orchestrator with 9 actions, has some, and reads the
-same script conditions again after blackboard writes:
+test corpus has some (`a7-precond-order.xml`), and another reads the same
+script conditions again after a blackboard write (`a6-script.xml`):
 
 ```text
---   c2 = contingency_inactive == true  (after 1 blackboard write(s))
---   c4 = contingency_inactive == true  (after 2 blackboard write(s))
---   c7 = contingency_inactive == true
+--   c4 = n > 10  (after 1 blackboard write(s))
+--   c7 = n > 10
 ...
-      (state = start & ((c1 & c2) | (!c1 & !c3 & c4)) & next(state) = success)
-    | (state = start & ((c1 & !c2) | (!c1 & !c3 & !c4)) & next(state) = failure)
-    | (state = start & !c1 & c3 & c5 & next(state) = a2)
-    | ...
-    | (state = a6 & outcome = failed & (c10 | !c7) & next(state) = failure)
+    | (state = a3 & outcome = succeeded & (c1 | !c2) & next(state) = a8)
+    | (state = a3 & outcome = succeeded & !c1 & c2 & next(state) = a4)
 ```
 
 ## Results
@@ -286,8 +332,8 @@ verdict for every rule, on the BT.CPP v3 and v4 versions of each example.
 | --- | --- | --- | --- | --- |
 | Aerial | `arm-before-takeoff` | precedence | holds | |
 | | `no-rearm-after-emergency-landing` | absence after | **violated** | The gap in the examples README: a failed `LandNow` leads to `Arm`. |
-| | `no-emergency-landing-once-armed` | absence after | holds | **Wrong on the real tree**, see [Soundness](#soundness). |
-| | `waypoint-failure-flies-home` | response | holds | |
+| | `no-emergency-landing-once-armed` | absence after | **violated** | The failsafe halts the mission: `Arm --[halted and IsBatteryCritical]--> LandNow`. It *held* before the graph had halted edges, wrongly. |
+| | `waypoint-failure-flies-home` | response | **violated** | `FlyToWaypoint` fails, is tried again, and the battery turns critical: the emergency landing follows, not `FlyHome`. It held before the graph had the retry and the halted edges. |
 | | `flight-failure-lands` | response | **violated** | `FlyHome` fails, then `FindLandingSpot` or `FlyToLandingSpot` fails: the tree ends in the air. |
 | | `survey-needs-battery` | free-form LTL | holds | NuSMV only. |
 | Mobile | `plan-before-follow` | precedence | holds | |
@@ -302,31 +348,36 @@ The start of the output for the drone example:
 
 ```console
 $ python -m experiments.ltl examples/aerial/drone_mission.xml --rules experiments/ltl/rules/aerial.yaml --backend both
-DroneMission (btcpp-v3): 10 actions, 23 edges, 2 conditions (simplified guards)
-explicit model: 26 reachable states
+DroneMission (btcpp-v3): 10 actions, 34 edges, 3 conditions (simplified guards)
+explicit model: 36 reachable states
 guards: an edge can always be taken
-NuSMV model: 104 reachable states out of 112; guards_total is true
-approximations: 3; each verdict is about the graph as drawn, not the tree
-  - examples/aerial/drone_mission.xml:11: warning: ReactiveFallback "mission_with_failsafe": walked like a Fallback; its conditions are re-checked every tick, but preemption edges are not shown yet [approximated]
-  - examples/aerial/drone_mission.xml:12: warning: ReactiveSequence "failsafe": walked like a Sequence; its conditions are re-checked every tick, but preemption edges are not shown yet [approximated]
-  - examples/aerial/drone_mission.xml:22: warning: RetryUntilSuccessful: the retry loop is folded into a note; the loop edge is not shown yet [approximated]
+NuSMV model: 248 reachable states out of 336; guards_total is true
 HOLDS          arm-before-takeoff: TakeOff never happens before Arm ends in success
-  [explicit] holds (0.2 ms)
-  [nusmv] holds (8.1 ms)
+  [explicit] holds (0.0 ms)
+  [nusmv] holds (7.1 ms)
 VIOLATED       no-rearm-after-emergency-landing: after LandNow, never Arm
-  [explicit] violated (0.2 ms)
+  [explicit] violated (0.1 ms)
       START
         --[IsBatteryCritical]--> LandNow  (examples/aerial/drone_mission.xml:14, path mission_with_failsafe/failsafe/LandNow)
         --[failure]--> Arm  (examples/aerial/drone_mission.xml:17, path mission_with_failsafe/mission/Arm)
-  [nusmv] violated (7.1 ms)
+  [nusmv] violated (11.5 ms)
       START
-        --[IsBatteryCritical]--> LandNow  (examples/aerial/drone_mission.xml:14, path mission_with_failsafe/failsafe/LandNow)
+        --[not IsBatteryCritical]--> Arm  (examples/aerial/drone_mission.xml:17, path mission_with_failsafe/mission/Arm)
+        --[halted and IsBatteryCritical]--> LandNow  (examples/aerial/drone_mission.xml:14, path mission_with_failsafe/failsafe/LandNow)
         --[failure]--> Arm  (examples/aerial/drone_mission.xml:17, path mission_with_failsafe/mission/Arm)
-        --[success]--> TakeOff  (examples/aerial/drone_mission.xml:18, path mission_with_failsafe/mission/TakeOff)
-        --[success and not IsBatteryOK]--> FlyHome  (examples/aerial/drone_mission.xml:36, path mission_with_failsafe/mission/ReturnToLaunch/Sequence/get_home/FlyHome)
-        --[success]--> Land  (examples/aerial/drone_mission.xml:42, path mission_with_failsafe/mission/ReturnToLaunch/Sequence/Land)
-        --[success]--> Disarm  (examples/aerial/drone_mission.xml:43, path mission_with_failsafe/mission/ReturnToLaunch/Sequence/Disarm)
-        --[success]--> SUCCESS
+        --[failure]--> FAILURE
+        (and stays there)
+VIOLATED       no-emergency-landing-once-armed: after Arm, never LandNow
+  [explicit] violated (0.1 ms)
+      START
+        --[not IsBatteryCritical]--> Arm  (examples/aerial/drone_mission.xml:17, path mission_with_failsafe/mission/Arm)
+        --[halted and IsBatteryCritical]--> LandNow  (examples/aerial/drone_mission.xml:14, path mission_with_failsafe/failsafe/LandNow)
+  [nusmv] violated (9.5 ms)
+      START
+        --[not IsBatteryCritical]--> Arm  (examples/aerial/drone_mission.xml:17, path mission_with_failsafe/mission/Arm)
+        --[halted and IsBatteryCritical]--> LandNow  (examples/aerial/drone_mission.xml:14, path mission_with_failsafe/failsafe/LandNow)
+        --[failure]--> Arm  (examples/aerial/drone_mission.xml:17, path mission_with_failsafe/mission/Arm)
+        --[failure]--> FAILURE
         (and stays there)
 ```
 
@@ -336,38 +387,42 @@ Three things to note:
   failed`, `c1 = TRUE`. The vertex id gives the action, its stable path and
   its file and line; the outcome and the condition values pick the edge that
   was taken, so the guard can be printed.
-- **NuSMV's trace is longer than needed.** An LTL counterexample is an
-  infinite run, so NuSMV continues to the end of the tree after the rule is
-  already broken at `Arm`. The Python search stops at the violation and
+- **NuSMV's trace is longer than needed, and takes another way.** An LTL
+  counterexample is an infinite run, so NuSMV continues to the end of the
+  tree after the rule is already broken at `Arm`. Here it also reaches
+  `LandNow` by a halted edge where the Python search starts there. The Python search stops at the violation and
   returns a shortest path.
 - **State counts.** The Python model has one state per vertex and outcome.
-  NuSMV also counts the values of the checks: 104 = 26 × 2² states for the
-  drone, 112 = 28 × 4 for the mobile base, 128 = 32 × 4 for the arm.
+  NuSMV also counts the values of the checks: 112 = 28 × 2² for the mobile
+  base and 256 = 32 × 2³ for the arm. A state "the action is halted" only
+  exists for the values that halt it, so the drone has 248 states and not
+  36 × 2³ = 288: its ten halted states have 4 values each, not 8.
 
 ### Simplified and raw graphs
 
 The three examples are the same graph in both modes: no two of their edges
-join the same vertices with the same outcome, so nothing is merged (23, 25
-and 29 edges, 2 checks each, guards of one alternative). Every verdict above
-was checked on both.
+join the same vertices with the same outcome, so nothing is merged (34, 25
+and 30 edges; 2 or 3 checks, the retry's count included; guards of one
+alternative). Every verdict above was checked on both.
 
-The mission orchestrator of the test corpus is where the modes differ:
+A tree of the test corpus whose edges are merged (`a7-precond-order.xml`):
 
 | | Raw | Simplified |
 | --- | ---: | ---: |
-| Edges | 101 | 34 |
-| Checks (booleans in the SMV model) | 15 | 10 |
+| Edges | 27 | 23 |
+| Checks (booleans in the SMV model) | 2 | 2 |
 | Alternatives in the largest guard | 1 | 2 |
-| Epochs of the checks | 0 to 2 | 0 to 2 |
-| Reachable states, Python model | 10 | 10 |
-| Reachable states, NuSMV | 327,680 = 10 × 2¹⁵ | 10,240 = 10 × 2¹⁰ |
+| Reachable states, Python model | 22 | 22 |
+| Reachable states, NuSMV | 88 = 22 × 2² | 88 = 22 × 2² |
 | `guards_total` | true | true |
-| Python, model and three rules | 13 ms | 0.6 ms |
-| NuSMV, per rule | 22 to 27 ms | 9 to 10 ms |
 
-Three rules written for it (one per pattern; two hold, one is violated) got
-the same verdict from both back ends in both modes. The Python model is
-equal in both modes, state for state. In addition, on 200 random graphs per
+Three rules written for it, one per pattern, got the same verdict from both
+back ends in both modes. The Python model is equal in both modes, state for
+state. Checks read again after a blackboard write (epochs 0 and 1) are
+covered by another tree of the corpus, `a6-script.xml`. The first version of
+this table was about the mission orchestrator (101 raw edges, 34 merged);
+that tree is a `Parallel`, its graph now has a region, and the spike refuses
+it. In addition, on 200 random graphs per
 test run, simplifying the guards with `beehave.simplify_guards` changes
 neither the Python model nor a verdict; this needs no model checker.
 
@@ -376,8 +431,11 @@ neither the Python model nor a verdict; this needs no model checker.
 Yes, on everything tried:
 
 - the 13 rules above, on the v3 and v4 files;
-- three rules on the mission orchestrator, on its raw and its simplified
+- three rules on the tree with merged guards, on its raw and its simplified
   graph;
+- five rules on a hand-made graph with a counted retry and a halted edge,
+  and one random rule on each of 150 random graphs with halted edges and
+  counted loops per test run, with the count of reachable states;
 - 1,500 random pairs of a graph and a rule, generated with Hypothesis: one to
   four actions, cycles, guards of up to two alternatives over two conditions,
   one of them also read after a write (a third atom), guards that cannot
@@ -396,7 +454,7 @@ options, one process per rule.
 
 | Graph | Actions | Edges | Conditions | Python, model and three rules | NuSMV, per rule |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| The three examples | 10 to 13 | 23 to 29 | 2 | under 1 ms | 7 to 10 ms |
+| The three examples | 10 to 13 | 25 to 34 | 2 to 3 | under 1 ms | 7 to 12 ms |
 | Largest tree of the test corpus (a navigation tree with recovery) | 17 | 35 | 0 | 0.4 ms | 9 to 10 ms |
 | Synthetic | 50 | 151 | 5 | 2.4 ms | 21 to 32 ms |
 | Synthetic | 200 | 601 | 10 | 12 ms | 0.08 to 0.26 s |
@@ -435,9 +493,10 @@ reachable states: 1.01092e+07 (2^23.2692) out of 1.25524e+11 (2^36.8692)
 ```
 
 The second line is the important one. It is the rule
-`no-emergency-landing-once-armed`, which holds on the action graph. On the
-tree it is false: the battery turns critical during the mission and the
-failsafe takes over.
+`no-emergency-landing-once-armed`. When this was run, it held on the action
+graph. On the tree it is false: the battery turns critical during the
+mission and the failsafe takes over. The action graph now has that
+transition as a halted edge, and both back ends find the violation on it.
 
 What this cost, and what a generator would have to solve:
 
@@ -468,11 +527,14 @@ the tree:
 
 | Approximation (the diagnostic) | Effect on the graph | Effect on a verdict |
 | --- | --- | --- |
-| Reactive sequence or fallback, `WhileDoElse`, pipeline sequences: preemption edges not shown | Paths are missing. | "Holds" can be wrong. Shown above with a real rule. |
-| Retry, repeat and queue loops folded into a note | Loop edges are missing. | "Holds" can be wrong for rules about order. |
+| A reactive node the walk could not draw, `WhileDoElse`, pipeline sequences: preemption edges not shown | Paths are missing. | "Holds" can be wrong. It was, for a real rule, before reactive nodes were drawn. |
+| A loop whose count is not in the tree, queue loops: folded into a note | Loop edges are missing. | "Holds" can be wrong for rules about order. |
 | `Timeout`: failure edges not shown | Paths are missing. | "Holds" can be wrong. |
-| Parallel: children shown one after another | Some orders are missing, and the order shown may not be a real one. | Both verdicts can be wrong. |
+| A Parallel the walk could not draw: children shown one after another | Some orders are missing, and the order shown may not be a real one. | Both verdicts can be wrong. |
 | "More than N guarded transitions": the rest are not shown | Edges are missing. | "Holds" can be wrong. |
+
+A Parallel the walk *does* draw is a region, and the spike gives no verdict
+at all on a graph with one: the model has one current action.
 
 So on a graph with diagnostics, "holds" means "holds on the graph as drawn",
 and nothing more. The prototype prints the diagnostics with every run and the
@@ -495,18 +557,25 @@ the same key at the same epoch. This errs on the safe side. On an exact graph:
   and a person decides whether they can happen. A later version could accept
   facts such as "these two conditions exclude each other".
 
-**3. One step is one finished action.** `RUNNING` is not in the model, and an
-action that is halted has no outcome. "Every failure is followed by `Land`"
+**3. One step is one finished action.** `RUNNING` is not in the model. An
+action that is halted ends with the outcome `halted`, and only where the
+graph says what halts it. "Every failure is followed by `Land`"
 means "`Land` starts", not "the drone has landed", and it assumes actions end.
 There is no time: "within ten seconds" cannot be said.
 
-**4. Loops will break response rules.** Today the graphs have no cycles, so
-"eventually" only asks where the paths end. When loop edges arrive (FD5), a
-retry loop is a path that goes round forever, and every response rule across
-it fails unless the check knows the loop is bounded or assumes it is left
-eventually. NuSMV has fairness constraints for this; the Python check would
-need the equivalent. The prototype reports such a loop as a violation, with
-the loop in the witness.
+**4. Loops, and what "eventually" means across them.** The graphs have
+cycles now. A retry loop is a path back, and its count is a check the model
+leaves free, so without care it goes round forever and every response rule
+across it fails. Both back ends therefore assume that an edge back guarded
+by a count ("fewer than 3 attempts failed") is not taken forever. In the
+Python check, "avoids the response forever" is decided on the states that go
+on forever without those edges; in SMV every rule reads
+`(F G !counts_down) -> rule`. This is an assumption about the count only: a
+path may still take the edge as often as it likes before it settles, so the
+check does not know that the third failure leaves the loop, only that some
+failure does. A loop with no count (`KeepRunningUntilFailure`, a retry with
+`-1`) can go round forever, and is reported as a violation with the loop in
+the witness. That is right for the tree: nothing bounds it.
 
 **5. The check itself.** The Python check and NuSMV agree on all cases above.
 That supports the three patterns, not more. The `guards_total` invariant
@@ -519,7 +588,10 @@ confirms that an edge can always be taken; it held on the three examples.
   is expressible.
 - BT.CPP XML only at the command line. The graph model is the same for
   py_trees, so nothing in the method depends on the format.
-- No way to state assumptions about conditions or loops.
+- No way to state assumptions about conditions. Counted loops are assumed
+  to end; nothing else can be assumed about a loop.
+- No parallel regions: a graph with one is refused. Checking it needs the
+  product of the branches, with the region's thresholds.
 - One hand-written BehaVerify model. No generator, no trace mapping.
 - Run times are single runs.
 

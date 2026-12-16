@@ -7,7 +7,9 @@ same language):
   ``no_edge`` is a sink entered when no edge can be taken, so the transition
   relation is total and a gap in the guards is found instead of hidden.
 - ``outcome`` is how the current action will end. It is free: the checker
-  tries both.
+  tries success and failure, and ``halted`` where a halted edge of the
+  current action can be taken (an ``INVAR`` says so: an action is only
+  halted when the graph says what halts it).
 - one boolean per check a guard makes, also free at every step: the checker
   knows nothing about batteries or blackboards, so every combination is
   possible. A check is a condition key at an epoch
@@ -19,6 +21,14 @@ same language):
 
 Rules become ``LTLSPEC`` lines; an ``INVARSPEC`` says the sink is never
 reached.
+
+The graph can have cycles. The count of a loop is a check like any other,
+so it is free too, and a retry could go round forever in the model. Every
+``LTLSPEC`` therefore assumes that an edge back of a counted loop is not
+taken forever: ``(F G !back) -> rule``.
+
+A graph with a parallel region is refused: see
+:func:`experiments.ltl.model.unmodelled`.
 """
 
 from __future__ import annotations
@@ -28,7 +38,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from beehave.graph import ActionGraph, Condition, Guard, Outcome, VertexKind
-from experiments.ltl.model import NO_EDGE
+from experiments.ltl.model import NO_EDGE, counts_down, unmodelled
 from experiments.ltl.rules import LTL, Event, RuleError
 
 if TYPE_CHECKING:
@@ -36,11 +46,11 @@ if TYPE_CHECKING:
 
     from experiments.ltl.rules import Rule
 
-OUTCOMES = {Outcome.SUCCESS: "succeeded", Outcome.FAILURE: "failed"}
+OUTCOMES = {Outcome.SUCCESS: "succeeded", Outcome.FAILURE: "failed", Outcome.HALTED: "halted"}
 TOTAL = "guards_total"
 """The name of the invariant "an edge can always be taken"."""
 
-_ATOM = re.compile(r"\b(at|ok|failed|cond)\(\s*([^()]*?)\s*(?:\(\))?\s*(?:@\s*(\d+)\s*)?\)")
+_ATOM = re.compile(r"\b(at|ok|failed|halted|cond)\(\s*([^()]*?)\s*(?:\(\))?\s*(?:@\s*(\d+)\s*)?\)")
 
 
 @dataclass(frozen=True)
@@ -111,7 +121,7 @@ class _Writer:
         out += ["MODULE main", "VAR", f"  state : {{{', '.join(states)}}};"]
         out.append(f"  outcome : {{{', '.join(OUTCOMES.values())}}};")
         out += [f"  {name} : boolean;" for name in self.variables.values()]
-        enabled, moves = [], []
+        enabled, moves, halts, backs = [], [], [], []
         for edge in graph.edges:
             terms = [f"state = {edge.source}"]
             if edge.outcome is not None:
@@ -120,9 +130,19 @@ class _Writer:
                 terms.append(guard)
             enabled.append(f"({' & '.join(terms)})")
             moves.append(f"({' & '.join(terms)} & next(state) = {edge.target})")
+            if edge.outcome is Outcome.HALTED:
+                halts.append(enabled[-1])
+            if counts_down(edge):
+                backs.append(enabled[-1])
+        self.backs = backs
         resting = _any([f"state = {s}" for s in [*ends, NO_EDGE]])
         out += ["DEFINE", f"  resting := {resting};", "  can_move :="]
         out.append("      " + "\n    | ".join(enabled or ["FALSE"]) + ";")
+        out.append("  -- a halted edge of the current action can be taken")
+        out.append("  can_halt := " + ("\n    | ".join(halts) if halts else "FALSE") + ";")
+        out.append("  -- an edge back of a loop with a count is taken")
+        out.append("  counts_down := " + ("\n    | ".join(backs) if backs else "FALSE") + ";")
+        out += ["INVAR", f"  outcome = {OUTCOMES[Outcome.HALTED]} -> can_halt"]
         out += ["INIT", "  state = start", "TRANS"]
         out.append("      " + "\n    | ".join(moves or ["FALSE"]))
         out.append("    | (resting & next(state) = state)")
@@ -167,7 +187,9 @@ class _Writer:
             raise RuleError(msg)
         if epoch is not None:  # "@" only means an epoch inside cond()
             name = f"{name}@{epoch}"
-        outcome = {"ok": Outcome.SUCCESS, "failed": Outcome.FAILURE}.get(kind)
+        outcome = {"ok": Outcome.SUCCESS, "failed": Outcome.FAILURE, "halted": Outcome.HALTED}.get(
+            kind
+        )
         return self.event(Event(tuple(n.strip() for n in name.split("|")), outcome))
 
 
@@ -175,11 +197,19 @@ def export_smv(graph: ActionGraph, rules: Sequence[Rule] = ()) -> SmvModel:
     """Write ``graph`` and ``rules`` as an SMV model.
 
     Raises:
-        RuleError: If a free-form rule names a condition the graph does not have.
+        RuleError: If a free-form rule names a condition the graph does not
+            have, or if the graph has a parallel region: the model has one
+            ``state``, and cannot say that two actions run at once.
     """
+    if (why := unmodelled(graph)) is not None:
+        raise RuleError(why)
     writer = _Writer(graph)
+    body = writer.body()
     specs = {TOTAL: f"INVARSPEC NAME {TOTAL} := state != {NO_EDGE};"}
     for number, rule in enumerate(rules, start=1):
         name = re.sub(r"\W", "_", f"r{number}_{rule.id}")
-        specs[rule.id] = f"-- {rule.id}: {rule}\nLTLSPEC NAME {name} := {writer.formula(rule)};"
-    return SmvModel(writer.body(), specs, {name: atom for atom, name in writer.variables.items()})
+        formula = writer.formula(rule)
+        if writer.backs:  # a counted loop does not go round forever
+            formula = f"(F G !counts_down) -> ({formula})"
+        specs[rule.id] = f"-- {rule.id}: {rule}\nLTLSPEC NAME {name} := {formula};"
+    return SmvModel(body, specs, {name: atom for atom, name in writer.variables.items()})

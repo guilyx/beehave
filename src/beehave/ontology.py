@@ -59,6 +59,9 @@ _FIELDS = ("label", "negated", "phase", "kind", "target")
 # {{ and }} are literal braces; {port} and {port|fallback} are port values.
 _TOKEN = re.compile(r"\{\{|\}\}|\{([A-Za-z_][\w.\-]*)(?:\|([^{}]*))?\}")
 _MAX_LISTED = 10
+# What an ``actions:`` entry can label: an action, and a parallel region (by
+# the type of its node, usually a preset's).
+_LABELLED = (VertexKind.ACTION, VertexKind.PARALLEL)
 
 
 @dataclass(frozen=True)
@@ -208,9 +211,13 @@ def ontology_from_dict(value: Any, *, source: str = "config") -> Ontology:
 def apply_ontology(graph: ActionGraph, flat: FlatTree, ontology: Ontology) -> ActionGraph:
     """Annotate an action graph with what its nodes mean to an operator.
 
-    Actions get :attr:`~beehave.graph.Vertex.operator`, and the conditions in
+    Actions get :attr:`~beehave.graph.Vertex.operator`, and so does a parallel
+    region whose node type has an entry under ``actions:`` (its label, kind and
+    target; its phase is that of its actions). The conditions in
     guards get :attr:`~beehave.graph.Condition.operator_label`: every literal of
-    every alternative of a :class:`~beehave.graph.Guard`. The graph also
+    every alternative of a :class:`~beehave.graph.Guard`. The count of a loop
+    (``fewer than 3 attempts failed``) is not a condition node and keeps its
+    words. The graph also
     remembers the order of the phases (:attr:`~beehave.graph.ActionGraph.phases`),
     for :func:`beehave.phase_view`. Labels, types, ids,
     guard keys and epochs are untouched, and so is the shape of every guard,
@@ -263,8 +270,10 @@ def apply_ontology(graph: ActionGraph, flat: FlatTree, ontology: Ontology) -> Ac
 def ontology_coverage(flat: FlatTree, graph: ActionGraph) -> OntologyCoverage:
     """Count the actions and conditions of a graph that have an operator label.
 
-    A condition counts when a guard checks it and it is a custom condition
-    node; scripts and blackboard checks already read as expressions.
+    Only actions count as actions: a parallel region and the ends of its
+    branches are not counted, with or without a label. A condition counts
+    when a guard checks it and it is a custom condition node; scripts,
+    blackboard checks and the count of a loop already read as expressions.
     """
     placed = _placed(flat)
     unlabelled = [v for v in graph.actions if v.operator is None or v.operator.label is None]
@@ -415,13 +424,27 @@ class _Labeller:
 
     def vertex(self, vertex: Vertex) -> Vertex:
         entry = self.ontology.actions.get(vertex.type or "")
-        if vertex.kind is not VertexKind.ACTION or entry is None or vertex.node is None:
+        if vertex.kind not in _LABELLED or entry is None or vertex.node is None:
             return vertex
         entry = entry.resolve(vertex.subtrees)
         node = self.placed[vertex.node.path].node
+        phase = entry.phase
+        if vertex.kind is VertexKind.PARALLEL and phase is not None:
+            # A region is in the phase of its actions (beehave.phase_view decides).
+            phase = None
+            message = (
+                f"{_who(node)}: a parallel region takes its phase from its actions; "
+                f"the phase '{entry.phase}' of its ontology entry is not used"
+            )
+            self.diagnostics.setdefault(
+                (vertex.node.path, "phase"),
+                Diagnostic(
+                    "ontology-region-phase", message, node_type=node.type, location=node.location
+                ),
+            )
         operator = Operator(
             label=self._fill(entry.label, node, vertex.node.path, "label"),
-            phase=entry.phase,
+            phase=phase,
             kind=entry.kind,
             target=self._fill(entry.target, node, vertex.node.path, "target"),
         )
@@ -454,7 +477,7 @@ class _Labeller:
         kinds: dict[str, set[NodeKind]] = {}
         for found in self.placed.values():
             kinds.setdefault(found.node.type, set()).add(found.node.kind)
-        drawn = {v.type for v in vertices if v.kind is VertexKind.ACTION}
+        drawn = {v.type for v in vertices if v.kind in _LABELLED}
         diagnostics: list[Diagnostic] = []
         unused: list[str] = []
         for name in self.ontology.actions:
@@ -487,8 +510,7 @@ class _Labeller:
         text, missing = render_template(template, node.ports)
         if not missing:
             return text
-        named = node.name and node.name != node.type
-        who = f'{node.type} "{node.name}"' if named else node.type
+        who = _who(node)
         ports = ", ".join(f"'{port}'" for port in missing)
         plural = "ports" if len(missing) > 1 else "port"
         message = (
@@ -502,6 +524,11 @@ class _Labeller:
             ),
         )
         return None
+
+
+def _who(node: Node) -> str:
+    named = node.name and node.name != node.type
+    return f'{node.type} "{node.name}"' if named else node.type
 
 
 def _mismatch(name: str, section: str, what: str) -> Diagnostic:

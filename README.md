@@ -93,25 +93,36 @@ flowchart TD
     start -->|"not IsBatteryCritical"| a2
     a1 -->|"success"| success
     a1 -.->|"failure"| a2
+    a1 ==>|"halted and not IsBatteryCritical"| a2
     a2 -->|"success"| a3
     a2 -.->|"failure"| failure
+    a2 ==>|"halted and IsBatteryCritical"| a1
     a3 -->|"success and IsBatteryOK"| a4
     a3 -->|"success and not IsBatteryOK"| a6
     a3 -.->|"failure"| failure
+    a3 ==>|"halted and IsBatteryCritical"| a1
     a4 -->|"success"| a5
-    a4 -.->|"failure"| a6
+    a4 -.->|"failure and fewer than 3 attempts failed"| a4
+    a4 -.->|"failure and 3 attempts failed"| a6
+    a4 ==>|"halted and IsBatteryCritical"| a1
     a5 -->|"success"| a6
     a5 -.->|"failure"| a6
+    a5 ==>|"halted and IsBatteryCritical"| a1
     a6 -->|"success"| a9
     a6 -.->|"failure"| a7
+    a6 ==>|"halted and IsBatteryCritical"| a1
     a7 -->|"success"| a8
     a7 -.->|"failure"| failure
+    a7 ==>|"halted and IsBatteryCritical"| a1
     a8 -->|"success"| a9
     a8 -.->|"failure"| failure
+    a8 ==>|"halted and IsBatteryCritical"| a1
     a9 -->|"success"| a10
     a9 -.->|"failure"| failure
+    a9 ==>|"halted and IsBatteryCritical"| a1
     a10 -->|"success"| success
     a10 -.->|"failure"| failure
+    a10 ==>|"halted and IsBatteryCritical"| a1
     classDef start fill:#1b1813,stroke:#1b1813,stroke-width:1.5px,color:#f5f0e9
     classDef action fill:#fdfbf9,stroke:#1b1813,stroke-width:1.5px,color:#1b1813
     classDef success fill:#107550,stroke:#fdfbf9,stroke-width:2px,color:#fdfbf9
@@ -121,8 +132,9 @@ flowchart TD
     class success success
     class failure failure
     linkStyle 0,1 stroke:#1b1813,stroke-width:1.75px
-    linkStyle 2,4,6,7,9,11,13,15,17,19,21 stroke:#107550,stroke-width:1.75px
-    linkStyle 3,5,8,10,12,14,16,18,20,22 stroke:#b93917,stroke-width:1.75px,stroke-dasharray:7 4
+    linkStyle 2,5,8,9,12,16,19,22,25,28,31 stroke:#107550,stroke-width:1.75px
+    linkStyle 3,6,10,13,14,17,20,23,26,29,32 stroke:#b93917,stroke-width:1.75px,stroke-dasharray:7 4
+    linkStyle 4,7,11,15,18,21,24,27,30,33 stroke:#063e7d,stroke-width:3px
 ```
 
 "What if the emergency landing fails?" now takes one arrow to answer, and the
@@ -131,7 +143,7 @@ mission again. `beehave lint` finds it without anyone looking:
 
 ```console
 $ beehave lint examples/aerial/drone_mission.xml -q
-examples/aerial/drone_mission.xml:14: warning (under approximation): when LandNow fails, Arm runs next, although it otherwise starts only when not IsBatteryCritical [fall-through BH204]
+examples/aerial/drone_mission.xml:14: warning: when LandNow fails, Arm runs next, although it otherwise starts only when not IsBatteryCritical [fall-through BH204]
     node: mission_with_failsafe/failsafe/LandNow
     edge: LandNow --[failure]--> Arm
     edge: START --[not IsBatteryCritical]--> Arm
@@ -176,8 +188,8 @@ The graph diff shows what it changes:
 ```diff
 -TakeOff --[success and not IsBatteryOK]--> FlyHome
 +TakeOff --[success and not IsBatteryOK]--> FAILURE
--FlyToWaypoint --[failure]--> FlyHome
-+FlyToWaypoint --[failure]--> FAILURE
+-FlyToWaypoint --[failure and 3 attempts failed]--> FlyHome
++FlyToWaypoint --[failure and 3 attempts failed]--> FAILURE
 -CaptureImage --[failure]--> FlyHome
 +CaptureImage --[failure]--> FAILURE
 ```
@@ -236,8 +248,9 @@ events from a ground-control UI
 - **Not an editor or a runtime monitor.** Groot2 does that.
 - **Not a proof.** The graph shows what the tree can do; temporal-logic checks
   are an optional later phase.
-- **Not exact everywhere yet.** Reactive nodes, loops and `Parallel` are
-  approximated, and every approximation is printed as a warning.
+- **Not exact everywhere.** Loops, reactive nodes and `Parallel` are drawn
+  exactly where a static graph can; custom nodes and the cases it cannot draw
+  are approximated, and every approximation is printed as a warning.
 
 ## Install
 
@@ -325,9 +338,9 @@ Beehave moves along eight tracks, in six milestones
 | Runs | Read BT.CPP logs and Nav2 bags: timelines, edge coverage, conformance | M2 |
 | Tests | Coverage criteria, `beehave plan`, mock files for BT.CPP and py_trees | M2 |
 
-Nodes Beehave cannot model exactly yet (reactive nodes, loops, Parallel,
-unknown custom nodes) are approximated **and always reported**, never
-silently. See the
+Nodes Beehave cannot model exactly (unknown custom nodes, `Timeout`, and the
+loops, reactive nodes and `Parallel`s a static graph cannot draw) are
+approximated **and always reported**, never silently. See the
 [node support table](https://guilyx.github.io/beehave/design/phase-1/#node-support).
 
 ## Learn more

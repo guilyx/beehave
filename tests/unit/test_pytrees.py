@@ -679,7 +679,8 @@ def test_py_trees_classes_take_presets() -> None:
         (graph.vertex(e.source).label, e.outcome, graph.vertex(e.target).label) for e in graph.edges
     ] == [
         ("START", None, "A"),
-        ("A", Outcome.SUCCESS, "SUCCESS"),  # it never fails, so B never runs
+        ("A", Outcome.SUCCESS, "SUCCESS"),
+        ("A", Outcome.FAILURE, "A"),  # it never fails, so B never runs
         ("B", Outcome.SUCCESS, "SUCCESS"),
         ("B", Outcome.FAILURE, "FAILURE"),
     ]

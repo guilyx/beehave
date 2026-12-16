@@ -15,7 +15,13 @@ SOURCE --[outcome and guard]--> TARGET
   after an outcome: `Drive --[failure and (IsObstacle or (IsLost and not IsGpsOK))]--> Stop`.
   See [Guards](guards.md).
 - Actions that share a label get a suffix: `FlyToZone#1`, `FlyToZone#2`.
-- Notes such as `retry ×3` are listed at the end.
+- An action stopped while it runs ends with `halted`:
+  `TakeOff --[halted and IsBatteryCritical]--> LandNow`.
+- An edge that starts a branch of a parallel region reads `branch 1`,
+  `branch 2`…, and the two ends of its branches are named after it:
+  `Scan --[success]--> Parallel: branch succeeded`.
+- Notes such as `retry ×3`, and what makes a parallel region succeed or fail,
+  are listed at the end.
 
 ## Operator labels
 
@@ -77,8 +83,10 @@ always carries both views. See
 ## Mermaid
 
 A `flowchart TD`. Actions are boxes, `START` is a circle, `SUCCESS` and
-`FAILURE` are rounded terminals. Success edges are solid, failure edges dashed.
-Edge labels hold the outcome and the guard.
+`FAILURE` are rounded terminals. Success edges are solid, failure edges dashed,
+halted edges thick. Edge labels hold the outcome and the guard. A parallel
+region is a `subgraph` around its vertices: a hexagon for the region itself,
+the actions of its branches, and two small terminals where a branch ends.
 
 A BehaviorTree.CPP v4 tree that can be skipped as a whole (every path through
 it can hit a `_skipIf`, say) also has a `SKIPPED` terminal, with a dashed
@@ -86,8 +94,9 @@ outline. It only appears when some path reaches it.
 
 ## Graphviz DOT
 
-A `digraph` named after the tree, with the same conventions as Mermaid. Render
-it with `dot -Tsvg` or `dot -Tpng`.
+A `digraph` named after the tree, with the same conventions as Mermaid
+(halted edges are bold, a parallel region is a `cluster`). Render it with
+`dot -Tsvg` or `dot -Tpng`.
 
 ## JSON
 
@@ -100,18 +109,19 @@ an ontology, `operator` and `operator_label` are `null`.
 ```json
 {
   "schema": "beehave.action-graph",
-  "version": 2,
+  "version": 3,
   "tree": "DroneMission",
   "source_format": "btcpp-v3",
-  "graph_hash": "sha256:0686e09d2804a97157a5ea2d8e7de651218733624ede63ca3d6c8baa0acaf4cc",
+  "graph_hash": "sha256:f2e3712b7691cf2254e7fdb2771f107dbd6b5d57a2da7a3f1c4951f52b84be53",
   "tree_hash": "sha256:a2a6aac5293fb84efadc5217879b2995bf29c8a1b2b9e33b0694a319d197d6dd",
   "guards": "simplified",
   "nodes": [
-    {"id": "start", "kind": "start", "label": "START"},
+    {"id": "start", "kind": "start", "label": "START", "region": null},
     {
       "id": "a4",
       "kind": "action",
       "label": "FlyToWaypoint",
+      "region": null,
       "type": "FlyToWaypoint",
       "ports": {"waypoint": "{survey_point}"},
       "notes": ["retry ×3"],
@@ -130,14 +140,15 @@ an ontology, `operator` and `operator_label` are `null`.
         "target": "survey_point"
       }
     },
-    {"id": "success", "kind": "success", "label": "SUCCESS"},
-    {"id": "failure", "kind": "failure", "label": "FAILURE"}
+    {"id": "success", "kind": "success", "label": "SUCCESS", "region": null},
+    {"id": "failure", "kind": "failure", "label": "FAILURE", "region": null}
   ],
   "edges": [
     {
       "from": "a3",
       "to": "a4",
       "outcome": "success",
+      "branch": null,
       "guard": [
         [
           {
@@ -158,27 +169,44 @@ an ontology, `operator` and `operator_label` are `null`.
       ]
     }
   ],
+  "regions": [],
   "diagnostics": [
     {
       "code": "approximated",
       "severity": "warning",
-      "message": "ReactiveFallback \"mission_with_failsafe\": walked like a Fallback; …",
-      "node_type": "ReactiveFallback",
-      "location": {"file": "examples/aerial/drone_mission.xml", "line": 11}
+      "message": "Timeout \"bounded\": walked as its child; …",
+      "node_type": "Timeout",
+      "location": {"file": "tree.xml", "line": 11}
     }
   ],
   "phase_view": {"order": ["Takeoff", "Transit", "…"], "nodes": ["…"], "edges": ["…"], "unphased": []}
 }
 ```
 
+A parallel region is listed under `regions`:
+
+```json
+{
+  "id": "r1",
+  "kind": "parallel",
+  "branches": 3,
+  "success": 2,
+  "failure": 2,
+  "waits_for_all": false,
+  "nodes": ["a2", "a3", "a4", "r1_success", "r1_failure"]
+}
+```
+
 | Field | Meaning |
 | --- | --- |
 | `graph_hash`, `tree_hash` | Content hashes of the graph and of the inlined tree ([Hashes](#hashes)). |
-| `nodes[].id` | `start`, `success`, `failure`, or `a1`, `a2`… for actions in document order. |
-| `nodes[].kind` | `start`, `action`, `success`, `failure`, or `skipped` for a BT.CPP v4 tree that can skip. |
+| `nodes[].id` | `start`, `success`, `failure`, `a1`, `a2`… for actions and `r1`, `r2`… for parallel regions, in document order, and `r1_success`, `r1_failure` for the ends of a region's branches. |
+| `nodes[].kind` | `start`, `action`, `success`, `failure`, `skipped`, `parallel`, `branch_success` or `branch_failure`. |
+| `nodes[].region` | The parallel region the node is in (the innermost one), or `null`. |
 | `nodes[].ports` | Port values after subtree remapping. `{key}` is a blackboard entry. |
 | `nodes[].subtrees` | The subtrees the action was inlined from, outermost first. |
-| `edges[].outcome` | `success`, `failure`, or `null` for edges leaving `start`. |
+| `edges[].outcome` | `success`, `failure`, `halted`, or `null` for edges leaving `start` and for edges that start a branch. More outcomes may be added: do not assume these are the only ones. |
+| `edges[].branch` | For an edge that starts a branch of a parallel region: the branch, from 0. Otherwise `null`. |
 | `guards` | `simplified` (the default) or `raw` (`--raw-guards`): whether edges were merged and their guards simplified. |
 | `edges[].guard` | A list of alternatives; the guard holds when one of them does. `[]` is no guard. With `"guards": "raw"` there is at most one alternative. See [Guards](guards.md). |
 | `edges[].guard[]` | One alternative: a list of terms that must all be as they say. |
@@ -186,6 +214,7 @@ an ontology, `operator` and `operator_label` are `null`.
 | `edges[].guard[][].key` | The condition's identity: its type and port values, or the script. A check that belongs to one node (`WasEntryUpdated`, a bookkeeping action's result) is keyed by its type and [stable path](node-ids.md#paths), `Type@path`. |
 | `edges[].guard[][].epoch` | How many blackboard writes (a script, `SetBlackboard`, a bookkeeping action) come before the check on the way from the edge's source. The same `key` at two epochs is two checks: the write may have changed the answer. |
 | `nodes[].tree_node`, `edges[].guard[][].tree_node` | The node the action or the check comes from: its stable `path`, its BT.CPP v4 `uid` (from 1), its `index` (from 0) and its BT.CPP v4 `runtime_path` (`null` for py_trees). See [Node ids and paths](node-ids.md). |
+| `regions[]` | The parallel regions: how many `branches`, how many must succeed (`success`) or fail (`failure`) for the region to end, whether it `waits_for_all`, and the `nodes` directly inside it. |
 | `nodes[].operator` | What the action means to an operator, from the [ontology](configuration.md#operator-labels): `label`, `phase`, `kind` and `target`, each `null` when not given. `null` when the action has no entry. `label` and `type` are always the tree's own names. |
 | `edges[].guard[][].operator_label` | The term in the operator's words, for the polarity in `holds`; `null` when the condition has no entry. Every term of every alternative has it, with simplified and with raw guards, and the same `key` at two epochs has the same label. `condition` and `key` are always the tree's own. |
 | `edges[].guard[][].text` | The term in the tree's words, for the polarity in `holds`: what the text output shows (`not IsBatteryOK`). |
@@ -197,10 +226,72 @@ Adding fields does not bump it, so a reader must ignore the fields it does
 not know ([What a version means](operator-view.md#what-a-version-means)).
 Version 2 made `edges[].guard` a list of
 alternatives (in version 1 it was one flat list of terms, all of which had to
-hold) and added `guards` and `epoch`. It also has `operator`,
-`operator_label`, `text` and `phase_view`. The published
-[JSON Schema](operator-view.md#the-json-schema) describes version 2 and
-requires every field shown here.
+hold) and added `guards` and `epoch`, then `operator`, `operator_label`,
+`text` and `phase_view`. Version 3 added the `halted` outcome, the
+`parallel`, `branch_success` and `branch_failure` kinds, `region`, `branch`
+and `regions`: by the schema's own rule a closed list that gains a value is a
+new version, and a version 2 reader must not read a halted transition as an
+action that ended. The published
+[JSON Schema](operator-view.md#the-json-schema) describes version 3 and
+requires every field shown here; the schema of version 2 stays published for
+the documents Beehave 0.5 to 0.9 wrote.
+A loop's count is a guard term keyed `Type@path#count`, such as
+`RetryUntilSuccessful@mission/retry#3`.
+
+## Loops, halted actions and parallel regions
+
+The graph is not a tree and not always acyclic
+([ADR 0021](../design/adr/0021-loops-halted-edges-and-parallel-regions.md)).
+
+**A loop is an edge back.** `RetryUntilSuccessful num_attempts="3"` over
+`FlyToWaypoint` gives:
+
+```text
+FlyToWaypoint --[failure and fewer than 3 attempts failed]--> FlyToWaypoint
+FlyToWaypoint --[failure and 3 attempts failed]--> FlyHome
+```
+
+`Repeat` does the same on success (`fewer than 2 cycles done`). A loop with no
+limit has no such term and no exit on that side; `KeepRunningUntilFailure`
+never succeeds. When a loop goes round without running an action, the tree
+waits: there is no edge until a guard holds.
+
+**A halted edge leaves an action that is still running.** A reactive node
+checks its earlier children again on every tick. When their answer changes,
+the running action is halted and the tree goes where that answer leads:
+
+```text
+START --[BatteryOK]--> Fly
+Fly --[halted and not BatteryOK]--> FAILURE
+```
+
+Beehave cannot tell whether an action takes time. It assumes that an action
+that starts runs for at least one tick, so an action started by such a check
+halts the one that ran. List actions that only check something under
+`conditions:` in [`beehave.yaml`](configuration.md).
+
+**A parallel region groups what runs at the same time.** Edges enter the
+region and leave it like an action: on success, on failure, or halted. Inside,
+each child of the `Parallel` is a branch that starts at the region and ends at
+`branch succeeded` or `branch failed`:
+
+```text
+START --> Parallel
+Parallel --[branch 1]--> Scan
+Parallel --[branch 2]--> Track
+Parallel --[success]--> Report
+Parallel --[failure]--> FAILURE
+Scan --[success]--> Parallel: branch succeeded
+Scan --[failure]--> Parallel: branch failed
+…
+notes:
+  Parallel: succeeds when all 2 branches succeed
+  Parallel: fails when 1 branch fails
+```
+
+The branches start in order. The region ends as soon as enough branches
+succeeded or failed, and what still runs in it is halted. A `Parallel` whose
+children only check something is not a region: it is a guard.
 
 ## HTML
 
@@ -222,10 +313,10 @@ config alone.
 
 ```console
 $ beehave graph examples/aerial/drone_mission.xml --print-hash -q
-graph sha256:0686e09d2804a97157a5ea2d8e7de651218733624ede63ca3d6c8baa0acaf4cc
+graph sha256:f2e3712b7691cf2254e7fdb2771f107dbd6b5d57a2da7a3f1c4951f52b84be53
 tree  sha256:a2a6aac5293fb84efadc5217879b2995bf29c8a1b2b9e33b0694a319d197d6dd
 $ beehave graph examples/aerial/drone_mission_v4.xml --print-hash -q
-graph sha256:0686e09d2804a97157a5ea2d8e7de651218733624ede63ca3d6c8baa0acaf4cc
+graph sha256:f2e3712b7691cf2254e7fdb2771f107dbd6b5d57a2da7a3f1c4951f52b84be53
 tree  sha256:5756624c76d745dc717e65369f1ea1aa40b1116e8de46354bddf93b6a9e241cd
 ```
 

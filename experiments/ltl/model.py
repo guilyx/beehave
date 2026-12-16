@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -23,6 +24,45 @@ NOT_APPLICABLE = "not-applicable"
 UNSUPPORTED = "unsupported"
 
 _APPROXIMATION_CODES = frozenset({"approximated", "too-many-paths"})
+# The count of a loop is a guard term keyed ``Type@path#bound`` (ADR 0021).
+_COUNT = re.compile(r".+@.+#\d+$")
+
+
+def unmodelled(graph: ActionGraph) -> str | None:
+    """Say why the spike cannot check this graph, or ``None`` when it can.
+
+    Both back ends read the graph as one thread: the tree is in one vertex.
+    A parallel region runs several actions at once, and neither back end
+    builds the product of its branches. A verdict on such a graph would be
+    about a tree that does not exist, so none is given.
+    """
+    if not graph.regions:
+        return None
+    names = ", ".join(graph.vertex(region.id).label for region in graph.regions)
+    one = len(graph.regions) == 1
+    return (
+        f"the graph has {'a parallel region' if one else 'parallel regions'} ({names}): "
+        "the spike does not model actions that run at the same time"
+    )
+
+
+def counts_down(edge: Edge) -> bool:
+    """Tell whether an edge can only be taken a bounded number of times in a row.
+
+    That is an edge back of a loop with a count: every alternative of its
+    guard asks for "fewer than N attempts failed" (or cycles done). The
+    back ends leave the count free, like every other check, so on its own
+    such an edge could be taken forever; both forbid that.
+    """
+    return bool(edge.guard.alternatives) and all(
+        any(
+            lit.positive
+            and _COUNT.match(lit.condition.key)
+            and lit.condition.label.startswith("fewer than ")
+            for lit in alternative
+        )
+        for alternative in edge.guard.alternatives
+    )
 
 
 @dataclass(frozen=True)

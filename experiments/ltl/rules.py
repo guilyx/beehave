@@ -23,13 +23,14 @@ has an ``id``, a ``pattern`` and the two events of that pattern:
         formula: G ((at(TakeOff) & X at(FlyToWaypoint)) -> cond(IsBatteryOK))
 
 An event is an action name, a list of names, or a mapping with ``action`` and
-an optional ``outcome`` (``success`` or ``failure``). A name is an action's
+an optional ``outcome`` (``success``, ``failure``, or ``halted`` for an action
+stopped while it runs). A name is an action's
 label (its instance name, or its type when it has none), its stable path or
 its vertex id; ``type:FollowPath`` names every action of that node type;
 ``SUCCESS``, ``FAILURE`` and ``SKIPPED`` name the ends of the tree. The pattern
 names follow Dwyer's specification patterns with the global scope.
 
-In a free-form formula, ``at(X)``, ``ok(X)`` and ``failed(X)`` are events and
+In a free-form formula, ``at(X)``, ``ok(X)``, ``failed(X)`` and ``halted(X)`` are events and
 ``cond(C)`` is a condition a guard checks, by key or label. When the tree
 reads ``C`` again after a blackboard write, the two reads are two atoms:
 ``cond(C@0)`` is the read before the write and ``cond(C@1)`` the one after.
@@ -158,7 +159,7 @@ def _event(rule_id: str, key: str, raw: Any) -> Event:
             try:
                 outcome = Outcome(raw["outcome"])
             except ValueError:
-                msg = f"rule '{rule_id}': {key}.outcome must be success or failure"
+                msg = f"rule '{rule_id}': {key}.outcome must be success, failure or halted"
                 raise RuleError(msg) from None
         raw = raw.get("action")
     names = [raw] if isinstance(raw, str) else raw

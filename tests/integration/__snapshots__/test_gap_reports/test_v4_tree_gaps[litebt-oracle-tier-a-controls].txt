@@ -13,5 +13,5 @@ info (under approximation): 11 of 16 actions end the tree when they fail, with n
     edge: ActDo --[failure]--> FAILURE  (Sequence/WhileDoElse/ActDo, v4/litebt/tools/btcpp-oracle/samples/tier-a-controls.xml:59)
     edge: ActElseW --[failure]--> FAILURE  (Sequence/WhileDoElse/ActElseW, v4/litebt/tools/btcpp-oracle/samples/tier-a-controls.xml:60)
     edge: ActSkipped --[failure]--> FAILURE  (Sequence/ActSkipped, v4/litebt/tools/btcpp-oracle/samples/tier-a-controls.xml:64)
-    approximated: Sequence/ReactiveFallback, Sequence/WhileDoElse
+    approximated: Sequence/WhileDoElse
 2 findings: 2 info

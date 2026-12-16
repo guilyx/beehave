@@ -1,7 +1,8 @@
 """Route (c): check the three rule patterns in plain Python.
 
 The action graph is read as a small transition system. A state is "the tree
-is in vertex ``v`` and that action will end with outcome ``o``". Conditions
+is in vertex ``v`` and that action will end with outcome ``o``": success,
+failure, or halted when the graph gives the action a halted edge. Conditions
 are free: an edge can be taken when its guard is satisfiable, that is, when
 one of its alternatives does not contradict itself. That is the same
 abstraction as the SMV export, so both back ends must agree; the tests compare
@@ -17,6 +18,16 @@ The three patterns need no temporal-logic machinery:
 - ``absence_after``: no path reaches the first event and then the second.
 - ``response``: no path reaches the first event and then avoids the second
   forever (it ends in ``SUCCESS`` or ``FAILURE``, or loops, without it).
+
+The graph can have cycles (ADR 0021). Every search here keeps the states it
+has seen, so all of them end. A loop with a count is an edge back guarded by
+that count, and the count is free like any check, so the model alone would
+let a retry go round forever. A path may take such an edge any number of
+times but not forever: "avoids the second event forever" is decided on the
+states that go on forever without those edges.
+
+A graph with a parallel region is not checked: see
+:func:`experiments.ltl.model.unmodelled`.
 """
 
 from __future__ import annotations
@@ -39,8 +50,10 @@ from experiments.ltl.model import (
     Step,
     Verdict,
     Witness,
+    counts_down,
     guard_holds,
     satisfiable,
+    unmodelled,
 )
 from experiments.ltl.rules import LTL
 
@@ -65,11 +78,18 @@ class Kripke:
         initial: The states the tree starts in.
         successors: For each reachable state, the states that can follow.
         gaps: The vertices and outcomes whose guards do not cover every case.
+        bounded: The steps (a state and the vertex it leads to) that only
+            edges back of a counted loop make: no path takes them forever.
     """
 
     initial: tuple[State, ...]
     successors: dict[State, tuple[State, ...]]
     gaps: tuple[tuple[str, Outcome | None], ...]
+    bounded: frozenset[tuple[State, str]] = frozenset()
+
+    def lasting(self, state: State) -> tuple[State, ...]:
+        """The successors of a state that a path can keep taking forever."""
+        return tuple(t for t in self.successors[state] if (state, t[0]) not in self.bounded)
 
 
 def _covered(edges: list[Edge]) -> bool:
@@ -88,9 +108,12 @@ def kripke(graph: ActionGraph) -> Kripke:
     """Build the transition system both back ends reason about."""
     both = (Outcome.SUCCESS, Outcome.FAILURE)
     kinds = {v.id: v.kind for v in graph.vertices}
+    # An action can be halted only where the graph says what halts it.
+    halts = {e.source for e in graph.edges if e.outcome is Outcome.HALTED and satisfiable(e.guard)}
     initial = tuple((START, o) for o in both)
     successors: dict[State, tuple[State, ...]] = {}
     gaps: set[tuple[str, Outcome | None]] = set()
+    bounded: set[tuple[State, str]] = set()
     queue = deque(initial)
     while queue:
         state = queue.popleft()
@@ -102,13 +125,22 @@ def kripke(graph: ActionGraph) -> Kripke:
         else:
             wanted = None if vertex == START else outcome
             edges = [e for e in graph.outgoing(vertex) if e.outcome is wanted]
-            targets = list(dict.fromkeys(e.target for e in edges if satisfiable(e.guard)))
-            if not _covered(edges):
+            takeable = [e for e in edges if satisfiable(e.guard)]
+            targets = list(dict.fromkeys(e.target for e in takeable))
+            bounded |= {
+                (state, target)
+                for target in targets
+                if all(counts_down(e) for e in takeable if e.target == target)
+            }
+            # A halt has no gap: when no halted edge holds, the action is not halted.
+            if outcome is not Outcome.HALTED and not _covered(edges):
                 gaps.add((vertex, wanted))
                 targets.append(NO_EDGE)
-        successors[state] = tuple((t, o) for t in targets for o in both)
+        successors[state] = tuple(
+            (t, o) for t in targets for o in (*both, *([Outcome.HALTED] if t in halts else []))
+        )
         queue.extend(successors[state])
-    return Kripke(initial, successors, tuple(sorted(gaps, key=str)))
+    return Kripke(initial, successors, tuple(sorted(gaps, key=str)), frozenset(bounded))
 
 
 def _predicate(graph: ActionGraph, event: Event) -> Predicate:
@@ -160,25 +192,43 @@ def _absence_after(k: Kripke, first: Predicate, second: Predicate) -> Witness | 
 def _response(k: Kripke, first: Predicate, second: Predicate) -> Witness | None:
     # The states with an infinite path that never meets ``second``: drop the
     # ones that have no successor left, until nothing changes.
+    # An edge back of a counted loop cannot be taken forever, so it does not
+    # keep a state alive.
     forever = {s for s in k.successors if not second(s)}
     changed = True
     while changed:
-        dead = {s for s in forever if not any(t in forever for t in k.successors[s])}
+        dead = {s for s in forever if not any(t in forever for t in k.lasting(s))}
         forever -= dead
         changed = bool(dead)
-    head = _search(k, k.initial, lambda s: first(s) and s in forever)
+    # From the first event the path may still take such edges a few times
+    # before it settles: any state that reaches ``forever`` without meeting
+    # ``second`` will do.
+    reaches = set(forever)
+    changed = True
+    while changed:
+        more = {
+            s
+            for s in k.successors
+            if s not in reaches and not second(s) and any(t in reaches for t in k.successors[s])
+        }
+        reaches |= more
+        changed = bool(more)
+    head = _search(k, k.initial, lambda s: first(s) and s in reaches)
     if head is None:
         return None
-    path = head
-    # Prefer ending in a state that repeats by itself (an end of the tree).
-    tail = _search(k, [path[-1]], lambda s: s in k.successors[s], lambda s: s in forever)
+    # ``reaches`` holds only states that lead into ``forever``: there is a way.
+    middle = _search(k, [head[-1]], lambda s: s in forever, lambda s: s in reaches) or []
+    path = head + middle[1:]
+    settled = len(path) - 1
+    lasting = Kripke(k.initial, {s: k.lasting(s) for s in k.successors}, k.gaps)
+    tail = _search(lasting, [path[-1]], lambda s: s in k.lasting(s), lambda s: s in forever)
     if tail:
         path = path + tail[1:]
         return _witness(path, loop=len(path) - 1)
     while True:  # only loops are left: walk until a state repeats
-        after = next(t for t in k.successors[path[-1]] if t in forever)
-        if after in path[len(head) - 1 :]:
-            return _witness(path, loop=path.index(after, len(head) - 1))
+        after = next(t for t in k.lasting(path[-1]) if t in forever)
+        if after in path[settled:]:
+            return _witness(path, loop=path.index(after, settled))
         path.append(after)
 
 
@@ -192,6 +242,8 @@ _CHECKS = {"precedence": _precedence, "absence_after": _absence_after, "response
 def check_rule(graph: ActionGraph, rule: Rule, k: Kripke | None = None) -> Verdict:
     """Check one rule on the graph and return the verdict with a shortest witness."""
     started = time.perf_counter()
+    if (why := unmodelled(graph)) is not None:
+        return Verdict(rule, UNSUPPORTED, "explicit", detail=why)
     if rule.pattern == LTL:
         return Verdict(rule, UNSUPPORTED, "explicit", detail="free-form LTL needs a model checker")
     first_event, second_event = rule.events()

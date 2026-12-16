@@ -918,16 +918,35 @@ def test_a_safety_action_with_a_second_line_of_defence_is_fine() -> None:
 
 
 def test_a_finding_under_an_approximated_node_says_so() -> None:
+    # A Timeout can end its child early, and the walk says it does not draw that.
+    report = lint(
+        '<Fallback name="top"><Timeout msec="5"><Sequence name="failsafe"><IsLow/><LandNow/>'
+        "</Sequence></Timeout><Arm/></Fallback>"
+    )
+
+    (finding,) = (f for f in report.findings if f.rule.name == "fall-through")
+    assert finding.approximate
+    assert finding.approximated_by == ("top/Timeout",)
+    assert "warning (under approximation): when LandNow fails" in report.to_text()
+    assert "    approximated: top/Timeout\n" in report.to_text()
+
+
+def test_a_finding_under_a_reactive_node_that_is_drawn_is_asserted() -> None:
+    # The same gap under reactive nodes: they are drawn exactly, so it is asserted.
     report = lint(
         '<ReactiveFallback name="top"><ReactiveSequence name="failsafe"><IsLow/><LandNow/>'
         "</ReactiveSequence><Arm/></ReactiveFallback>"
     )
 
     (finding,) = (f for f in report.findings if f.rule.name == "fall-through")
-    assert finding.approximate
-    assert finding.approximated_by == ("top", "top/failsafe")
-    assert "warning (under approximation): when LandNow fails" in report.to_text()
-    assert "    approximated: top, top/failsafe\n" in report.to_text()
+    assert not finding.approximate
+    assert finding.message == (
+        "when LandNow fails, Arm runs next, although it otherwise starts only when not IsLow"
+    )
+    assert [(e.source, e.outcome, e.target) for e in finding.edges] == [
+        ("a1", Outcome.FAILURE, "a2"),
+        ("start", None, "a2"),
+    ]
 
 
 def test_a_finding_on_exact_nodes_is_asserted() -> None:
@@ -938,9 +957,8 @@ def test_a_finding_on_exact_nodes_is_asserted() -> None:
 
 
 def test_an_action_the_approximation_hides_is_reported_under_approximation() -> None:
-    report = lint(
-        '<Parallel success_count="1" failure_count="1"><AlwaysFailure/><Watch/></Parallel>'
-    )
+    # Thresholds out of range: the walk shows the children one after another, and says so.
+    report = lint('<Parallel success_count="5"><AlwaysFailure/><Watch/></Parallel>')
 
     (finding,) = (f for f in report.findings if f.rule.name == "unreachable-action")
     assert finding.approximated_by == ("Parallel",)
@@ -1031,7 +1049,8 @@ def test_text_and_markdown_say_when_there_is_nothing() -> None:
 
 def test_markdown_links_each_rule_to_its_documentation() -> None:
     report = lint(
-        "<ReactiveFallback><Sequence><IsLow/><LandNow/></Sequence><Arm/></ReactiveFallback>"
+        "<Fallback><Timeout msec='5'><Sequence><IsLow/><LandNow/></Sequence></Timeout><Arm/>"
+        "</Fallback>"
     )
 
     assert report.to_markdown() == (
@@ -1042,16 +1061,15 @@ def test_markdown_links_each_rule_to_its_documentation() -> None:
         "- **warning, under approximation** `BH204` "
         "[fall-through](https://guilyx.github.io/beehave/guide/lint/#fall-through): "
         "when LandNow fails, Arm runs next, although it otherwise starts only when not IsLow\n"
-        "    - node `ReactiveFallback/Sequence/LandNow` (<string>:1)\n"
+        "    - node `Fallback/Timeout/Sequence/LandNow` (<string>:1)\n"
         "    - edge `LandNow --[failure]--> Arm`\n"
         "    - edge `START --[not IsLow]--> Arm`\n"
-        "    - approximated: `ReactiveFallback`\n"
+        "    - approximated: `Fallback/Timeout`\n"
         "\n"
-        "- **info, under approximation** `BH201` "
+        "- **info** `BH201` "
         "[unhandled-failure](https://guilyx.github.io/beehave/guide/lint/#unhandled-failure): "
         "1 of 2 actions end the tree when they fail, with nothing else tried: Arm\n"
-        "    - edge `Arm --[failure]--> FAILURE`  (ReactiveFallback/Arm, <string>:1)\n"
-        "    - approximated: `ReactiveFallback`\n"
+        "    - edge `Arm --[failure]--> FAILURE`  (Fallback/Arm, <string>:1)\n"
     )
 
 
@@ -1284,21 +1302,22 @@ def test_json_has_the_node_names_and_the_operator_labels() -> None:
 
 
 def test_an_approximated_node_is_found_by_the_path_of_its_diagnostic() -> None:
-    body = "<ReactiveFallback><Sequence><IsLow/><LandNow/></Sequence><Arm/></ReactiveFallback>"
+    inner = "<Fallback><Sequence><IsLow/><LandNow/></Sequence><Arm/></Fallback>"
+    body = f"<Timeout msec='5'>{inner}</Timeout>"
     xml = f'<root main_tree_to_execute="Main"><BehaviorTree ID="Main">{body}</BehaviorTree></root>'
     flat = flatten(parse_string(xml, config=CONFIG))
     graph = build_graph(flat)
     (approximated,) = (d for d in graph.diagnostics if d.code == "approximated")
-    assert approximated.path == "ReactiveFallback"
+    assert approximated.path == "Timeout"
 
     def rests_on(diagnostic: Diagnostic) -> set[tuple[str, ...]]:
         report = find_gaps(replace(graph, diagnostics=(diagnostic,)), flat, config=CONFIG)
         return {f.approximated_by for f in report.findings}
 
     # The path is enough, and a diagnostic without one is found by type and place as before.
-    assert rests_on(approximated) == {("ReactiveFallback",)}
-    assert rests_on(replace(approximated, node_type=None, location=None)) == {("ReactiveFallback",)}
-    assert rests_on(replace(approximated, path=None)) == {("ReactiveFallback",)}
+    assert rests_on(approximated) == {("Timeout",)}
+    assert rests_on(replace(approximated, node_type=None, location=None)) == {("Timeout",)}
+    assert rests_on(replace(approximated, path=None)) == {("Timeout",)}
     assert rests_on(replace(approximated, path=None, node_type=None)) == {()}
 
 
@@ -1310,7 +1329,7 @@ def test_the_drone_example_reports_the_land_now_gap(capsys: pytest.CaptureFixtur
 
     out = capsys.readouterr().out
     assert (
-        "warning (under approximation): when LandNow fails, Arm runs next, although it "
+        "warning: when LandNow fails, Arm runs next, although it "
         "otherwise starts only when not IsBatteryCritical [fall-through BH204]\n"
         "    node: mission_with_failsafe/failsafe/LandNow\n"
         "    edge: LandNow --[failure]--> Arm\n"
@@ -1345,10 +1364,21 @@ def test_cli_lint_takes_raw_guards_and_shows_the_way_through_the_tree(
     assert json.loads(capsys.readouterr().out)["guards"] == "raw"
 
 
-def test_cli_lint_prints_diagnostics_unless_quiet(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["lint", DRONE]) == 0
+def test_cli_lint_prints_diagnostics_unless_quiet(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tree = tmp_path / "tree.xml"
+    tree.write_text(
+        "<root><BehaviorTree ID='T'><Timeout msec='5'><A/></Timeout></BehaviorTree></root>"
+    )
 
+    assert main(["lint", str(tree)]) == 0
     assert "beehave: " in capsys.readouterr().err
+    assert main(["lint", str(tree), "-q"]) == 0
+    assert capsys.readouterr().err == ""
+    # The drone example is drawn exactly: there is nothing to print.
+    assert main(["lint", DRONE]) == 0
+    assert capsys.readouterr().err == ""
 
 
 @pytest.mark.parametrize(
@@ -1392,7 +1422,7 @@ def test_cli_lint_uses_the_config(tmp_path: Path, capsys: pytest.CaptureFixture[
     assert main(["lint", DRONE, "-q", "-c", str(config), "--exit-code", "--fail-on", "error"]) == 3
 
     out = capsys.readouterr().out
-    assert "error (under approximation): when safety action LandNow fails, Arm runs next" in out
+    assert ": error: when safety action LandNow fails, Arm runs next" in out
     assert "[safety-fall-through BH205]" in out
     assert out.endswith("1 finding: 1 error\n")
 
@@ -1409,7 +1439,7 @@ def test_cli_lint_shows_operator_labels_on_request(capsys: pytest.CaptureFixture
 
     # The finding keeps the node's name and path; the witness edges read as the operator's.
     assert (
-        "warning (under approximation): when LandNow fails, Arm runs next, although it "
+        "warning: when LandNow fails, Arm runs next, although it "
         "otherwise starts only when not IsBatteryCritical [fall-through BH204]\n"
         "    node: mission_with_failsafe/failsafe/LandNow\n"
         "    edge: Emergency landing --[failure]--> Arming the motors\n"
@@ -1440,3 +1470,180 @@ def test_cli_lint_reports_errors(tmp_path: Path, capsys: pytest.CaptureFixture[s
     assert main(["lint", str(tmp_path / "missing.xml")]) == 1
 
     assert "beehave: error:" in capsys.readouterr().err
+
+
+# ------------------------------- loops, halted transitions and regions ---
+
+RETRIED = (
+    '<Sequence><RetryUntilSuccessful num_attempts="3"><Sequence><Arm/><Go/></Sequence>'
+    "</RetryUntilSuccessful><Land/></Sequence>"
+)
+REGION = (
+    '<Parallel success_threshold="{succeed}" failure_threshold="{fail}"><Go/><Watch/></Parallel>'
+)
+
+
+def test_an_edge_back_is_neither_a_fall_through_nor_an_unhandled_failure() -> None:
+    report = lint(RETRIED)
+
+    # Go fails and Arm runs again: that is the retry, not another branch.
+    assert [e for e in report.graph.edges if (e.source, e.target) == ("a2", "a1")]
+    assert found(report, "fall-through") == []
+    # Arm and Go are tried again before the tree gives up: only Land is unhandled.
+    assert found(report, "unhandled-failure") == [
+        "1 of 3 actions end the tree when they fail, with nothing else tried: Land"
+    ]
+    assert found(report, "unreachable-action") == []
+
+
+def test_a_safety_action_that_is_tried_again_does_not_fall_through() -> None:
+    config = Config(conditions=CONFIG.conditions, safety=frozenset({"Arm", "Go"}))
+
+    report = lint(RETRIED, config=config)
+
+    assert found(report, "safety-fall-through") == []
+    assert found(report, "unhandled-safety-failure") == []
+
+
+@pytest.mark.parametrize(
+    "loop",
+    [
+        '<Repeat num_cycles="-1"><Go/></Repeat>',
+        "<KeepRunningUntilFailure><Go/></KeepRunningUntilFailure>",
+        (
+            '<Sequence><Arm/><Repeat num_cycles="-1"><Sequence><Go/><Land/></Sequence></Repeat>'
+            "</Sequence>"
+        ),
+    ],
+)
+def test_a_tree_that_goes_round_for_ever_is_written_to_run_forever(loop: str) -> None:
+    report = lint(loop)
+
+    assert "success" not in {e.target for e in report.graph.edges}
+    assert found(report, "unreachable-end") == []
+    assert found(report, "unreachable-action") == []
+
+
+def test_a_loop_with_a_count_does_not_excuse_a_tree_that_can_never_succeed() -> None:
+    report = lint(
+        '<RetryUntilSuccessful num_attempts="3"><Sequence><Go/><AlwaysFailure/></Sequence>'
+        "</RetryUntilSuccessful>"
+    )
+
+    assert found(report, "unreachable-end") == [
+        "the tree can never end with SUCCESS: every path from START ends with FAILURE"
+    ]
+
+
+def test_a_halted_transition_is_not_a_failure_and_not_the_nominal_path() -> None:
+    report = lint(
+        "<ReactiveFallback><ReactiveSequence><IsLow/><Stop/></ReactiveSequence>"
+        "<Sequence><Go/><Land/></Sequence></ReactiveFallback>"
+    )
+    halted = [e for e in report.graph.edges if e.outcome is Outcome.HALTED]
+    assert {(e.source, e.target) for e in halted} >= {("a2", "a1"), ("a3", "a1"), ("a1", "a2")}
+
+    # Stop fails and Go runs: a fall-through, as without the halted edges.
+    assert found(report, "fall-through") == [
+        "when Stop fails, Go runs next, although it otherwise starts only when not IsLow"
+    ]
+    (finding,) = (f for f in report.findings if f.rule.name == "fall-through")
+    # Its witnesses are the failure and the nominal way in: no halted edge.
+    assert [(e.source, e.outcome, e.target) for e in finding.edges] == [
+        ("a1", Outcome.FAILURE, "a2"),
+        ("start", None, "a2"),
+    ]
+    # A halt into Stop is not a failure of Go or Land.
+    assert found(report, "unhandled-failure") == [
+        "2 of 3 actions end the tree when they fail, with nothing else tried: Go and Land"
+    ]
+
+
+def test_an_action_only_a_halt_leads_to_is_reachable() -> None:
+    # Stop only ever starts by halting Go.
+    report = lint(
+        "<ReactiveFallback><ReactiveSequence><IsLow/><Stop/></ReactiveSequence><Go/>"
+        "</ReactiveFallback>"
+    )
+    plain = [e for e in report.graph.edges if e.target == "a1" and e.outcome is Outcome.HALTED]
+    assert plain
+
+    assert found(report, "unreachable-action") == []
+
+
+def test_the_actions_of_a_region_are_on_the_nominal_path() -> None:
+    body = f"<Fallback>{REGION.format(succeed=2, fail=1)}<Land/></Fallback>"
+    config = Config(conditions=CONFIG.conditions, safety=frozenset({"Go"}))
+
+    report = lint(body, config=config)
+
+    assert report.graph.regions
+    # SUCCESS is reached through the end of a branch and the region's own edge.
+    assert found(report, "unreachable-end") == []
+    assert found(report, "unreachable-action") == []
+    # Go fails, the region fails, and Land is tried: handled, and no fall-through.
+    assert found(report, "unhandled-safety-failure") == []
+    assert found(report, "safety-fall-through") == []
+    assert found(report, "unhandled-failure") == [
+        "1 of 3 actions end the tree when they fail, with nothing else tried: Land"
+    ]
+
+
+def test_a_failed_branch_ends_the_tree_only_when_the_region_does() -> None:
+    strict = lint(f"<Sequence>{REGION.format(succeed=2, fail=1)}<Land/></Sequence>")
+    lenient = lint(f"<Sequence>{REGION.format(succeed=1, fail=2)}<Land/></Sequence>")
+
+    # One failed branch fails the region, and the region's failure ends the tree.
+    assert found(strict, "unhandled-failure") == [
+        "3 of 3 actions end the tree when they fail, with nothing else tried: Go, Watch and Land"
+    ]
+    (finding,) = strict.findings
+    assert [strict.graph.vertex(e.target).kind.value for e in finding.edges] == [
+        "branch_failure",
+        "branch_failure",
+        "failure",
+    ]
+    # One success is enough: a failed branch alone ends nothing.
+    assert found(lenient, "unhandled-failure") == [
+        "1 of 3 actions end the tree when they fail, with nothing else tried: Land"
+    ]
+
+
+def test_a_region_is_not_an_action_for_the_inverter_rule() -> None:
+    inverted = lint(
+        f"<Sequence><Inverter>{REGION.format(succeed=2, fail=1)}</Inverter><Land/></Sequence>"
+    )
+    region = REGION.format(succeed=2, fail=1)
+    forced = lint(f"<Sequence><ForceSuccess>{region}</ForceSuccess><Land/></Sequence>")
+
+    # "List it under conditions" is advice for an action, not for a Parallel.
+    assert found(inverted, "masked-failure") == []
+    # A ForceSuccess over a region hides the region's failure, once: the
+    # failures that only end a branch have not left the decorator.
+    assert found(forced, "masked-failure") == [
+        "ForceSuccess hides the failure of Parallel: the tree goes on as if it worked"
+    ]
+    (finding,) = (f for f in forced.findings if f.rule.name == "masked-failure")
+    assert [(e.source, e.outcome) for e in finding.edges] == [("r1", Outcome.FAILURE)]
+
+
+def test_a_failure_hidden_inside_a_branch_is_a_masked_failure() -> None:
+    report = lint(
+        '<Parallel success_threshold="2" failure_threshold="1">'
+        "<ForceSuccess><Go/></ForceSuccess><Watch/></Parallel>"
+    )
+
+    assert found(report, "masked-failure") == [
+        "ForceSuccess hides the failure of Go: the tree goes on as if it worked"
+    ]
+    (finding,) = (f for f in report.findings if f.rule.name == "masked-failure")
+    assert [report.graph.vertex(e.target).kind.value for e in finding.edges] == ["branch_success"]
+
+
+def test_the_report_of_a_graph_with_regions_renders_in_every_format() -> None:
+    report = lint(f"<Sequence>{REGION.format(succeed=2, fail=1)}<Land/></Sequence>")
+
+    assert "edge: Go --[failure]--> Parallel: branch failed" in report.to_text()
+    assert "edge `Go --[failure]--> Parallel: branch failed`" in report.to_markdown()
+    edge = json.loads(report.to_json())["findings"][0]["edges"][0]
+    assert edge["to"] == {"id": "r1_failure", "label": "branch failed"}

@@ -98,25 +98,36 @@ flowchart TD
     start -->|"not IsBatteryCritical"| a2
     a1 -->|"success"| success
     a1 -.->|"failure"| a2
+    a1 ==>|"halted and not IsBatteryCritical"| a2
     a2 -->|"success"| a3
     a2 -.->|"failure"| failure
+    a2 ==>|"halted and IsBatteryCritical"| a1
     a3 -->|"success and IsBatteryOK"| a4
     a3 -->|"success and not IsBatteryOK"| a6
     a3 -.->|"failure"| failure
+    a3 ==>|"halted and IsBatteryCritical"| a1
     a4 -->|"success"| a5
-    a4 -.->|"failure"| a6
+    a4 -.->|"failure and fewer than 3 attempts failed"| a4
+    a4 -.->|"failure and 3 attempts failed"| a6
+    a4 ==>|"halted and IsBatteryCritical"| a1
     a5 -->|"success"| a6
     a5 -.->|"failure"| a6
+    a5 ==>|"halted and IsBatteryCritical"| a1
     a6 -->|"success"| a9
     a6 -.->|"failure"| a7
+    a6 ==>|"halted and IsBatteryCritical"| a1
     a7 -->|"success"| a8
     a7 -.->|"failure"| failure
+    a7 ==>|"halted and IsBatteryCritical"| a1
     a8 -->|"success"| a9
     a8 -.->|"failure"| failure
+    a8 ==>|"halted and IsBatteryCritical"| a1
     a9 -->|"success"| a10
     a9 -.->|"failure"| failure
+    a9 ==>|"halted and IsBatteryCritical"| a1
     a10 -->|"success"| success
     a10 -.->|"failure"| failure
+    a10 ==>|"halted and IsBatteryCritical"| a1
     classDef start fill:#1b1813,stroke:#1b1813,stroke-width:1.5px,color:#f5f0e9
     classDef action fill:#fdfbf9,stroke:#1b1813,stroke-width:1.5px,color:#1b1813
     classDef success fill:#107550,stroke:#fdfbf9,stroke-width:2px,color:#fdfbf9
@@ -126,8 +137,9 @@ flowchart TD
     class success success
     class failure failure
     linkStyle 0,1 stroke:#1b1813,stroke-width:1.75px
-    linkStyle 2,4,6,7,9,11,13,15,17,19,21 stroke:#107550,stroke-width:1.75px
-    linkStyle 3,5,8,10,12,14,16,18,20,22 stroke:#b93917,stroke-width:1.75px,stroke-dasharray:7 4
+    linkStyle 2,5,8,9,12,16,19,22,25,28,31 stroke:#107550,stroke-width:1.75px
+    linkStyle 3,6,10,13,14,17,20,23,26,29,32 stroke:#b93917,stroke-width:1.75px,stroke-dasharray:7 4
+    linkStyle 4,7,11,15,18,21,24,27,30,33 stroke:#063e7d,stroke-width:3px
 ```
 
 What changed:
@@ -137,7 +149,8 @@ What changed:
   both outcomes of `CaptureImage` lead to `FlyHome`.
 - **Conditions became arrow labels.** `IsBatteryOK` is a guard on the two
   success edges out of `TakeOff`.
-- **Retry folded into the action.** It is a note on `FlyToWaypoint`.
+- **Retry became an edge back.** `FlyToWaypoint` fails over to itself while
+  fewer than 3 attempts failed (in Phase 1 this was only a note on the box).
 - **Subtrees are inlined.** `ReturnToLaunch` is gone as a node; its actions
   joined the graph.
 - **The gap is visible.** `LandNow` fails over to `Arm`: if the emergency
@@ -145,10 +158,11 @@ What changed:
   start again. In Phase 2 the gap report will flag paths like this
   automatically.
 
-The reactive failsafe is walked like a plain Fallback in Phase 1, so the graph
-shows `IsBatteryCritical` only at the start. Phase 2 adds a preemption edge
-from every action to `LandNow`. Until then, `beehave` prints a warning for
-each reactive node so the reader knows.
+Phase 1 walked the reactive failsafe like a plain Fallback, so the graph showed
+`IsBatteryCritical` only at the start, and printed a warning for each reactive
+node. The graph above is today's: every mission action has a `halted` edge to
+`LandNow`, taken as soon as `IsBatteryCritical` holds
+([ADR 0021](adr/0021-loops-halted-edges-and-parallel-regions.md)).
 
 ## The walk
 
@@ -229,12 +243,12 @@ That one check proves the guards are complete and mutually exclusive.
 | `AlwaysSuccess`, `AlwaysFailure`, `SetBlackboard` | exact | Not shown as boxes. |
 | `Delay` | exact | Transparent: it waits, then runs its child. |
 | `SubTree`, `SubTreePlus` | exact | Inlined with remapping. |
-| `ReactiveSequence`, `ReactiveFallback` | approximated | Walked like the plain version; no preemption edges yet. |
-| `RetryUntilSuccessful`, `Repeat` | approximated | Loop folded into a note (`retry ×3`). |
-| `KeepRunningUntilFailure` | approximated | Transparent; it never succeeds, which the graph does not show yet. |
+| `ReactiveSequence`, `ReactiveFallback` | approximated | Walked like the plain version; no preemption edges yet. Since ADR 0021: `halted` edges. |
+| `RetryUntilSuccessful`, `Repeat` | approximated | Loop folded into a note (`retry ×3`). Since ADR 0021: an edge back, guarded by the count. |
+| `KeepRunningUntilFailure` | approximated | Transparent; it never succeeds, which the graph does not show yet. Since ADR 0021: an edge back on success. |
 | `Timeout` | approximated | Transparent; the extra failure when time runs out is not shown yet. |
 | `WhileDoElse` | approximated | Exactly 3 children in v3.8. Walked like `IfThenElse`. |
-| `Parallel` | approximated | Children shown as if run one after another. |
+| `Parallel` | approximated | Children shown as if run one after another. Since ADR 0021: a parallel region. |
 | `ManualSelector` | approximated | Walked like a `Fallback`. |
 | Custom action / condition | exact | Action unless configured or declared as a condition. |
 | Custom decorator | approximated | Treated as transparent, unless the config gives it a [preset](../guide/configuration.md#presets). |
@@ -251,6 +265,11 @@ references.
 Every approximated node produces a diagnostic with its location. The
 `approximated` line of `beehave stats` is the plan's **breakage** metric: what
 Phase 2 has to fix.
+
+The table is the Phase 1 state. The loops, reactive nodes and `Parallel` have
+exact rules since
+[ADR 0021](adr/0021-loops-halted-edges-and-parallel-regions.md), which also
+lists the cases that stay approximated; the walk rules for them are there.
 
 ## Loading rules
 
@@ -309,8 +328,9 @@ explicit XML form. It is how to fix "conditions in disguise".
 | longest guard | Terms in the longest guard. Phase 1 counted raw guards; since Phase 2 they are simplified unless `--raw-guards` is given. |
 | approximated | Node types Phase 1 could not model exactly (breakage). |
 
-For the drone mission: 22 nodes, 10 actions, 55% reduction, 23 transitions,
-longest guard 1 term, 3 approximated nodes.
+For the drone mission: 22 nodes, 10 actions, 55% reduction, 34 transitions,
+longest guard 1 term, no approximated node (in Phase 1: 23 transitions and 3
+approximated nodes).
 
 ## Exit criteria
 

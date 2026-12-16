@@ -1,7 +1,8 @@
 """Mermaid flowchart rendering.
 
-Success edges are solid, failure edges dashed, so the graph stays readable in
-greyscale and for colour-blind readers; colour is only a second cue.
+Success edges are solid, failure edges dashed and halted edges thick, so the
+graph stays readable in greyscale and for colour-blind readers; colour is only
+a second cue. A parallel region is a ``subgraph`` around its vertices.
 """
 
 from __future__ import annotations
@@ -18,11 +19,14 @@ from beehave.render._common import (
     display_names,
     edge_label,
     header,
-    phase_edge_labels,
+    nested,
+    phase_arrows,
     vertex_label,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from beehave.graph import ActionGraph, Vertex
 
 _SHAPES = {
@@ -31,7 +35,11 @@ _SHAPES = {
     VertexKind.SUCCESS: ("([", "])"),
     VertexKind.FAILURE: ("([", "])"),
     VertexKind.SKIPPED: ("([", "])"),
+    VertexKind.PARALLEL: ("{{", "}}"),
+    VertexKind.BRANCH_SUCCESS: ("([", "])"),
+    VertexKind.BRANCH_FAILURE: ("([", "])"),
 }
+_ARROWS = {Outcome.FAILURE: "-.->", Outcome.HALTED: "==>"}
 
 
 def to_mermaid(
@@ -52,13 +60,19 @@ def to_mermaid(
     if View(view) is View.PHASES:
         return _phases(graph, labels)
     lines = [*theme.MERMAID_FRONTMATTER, f"%% {header(graph)}", "flowchart TD"]
-    lines += [f"    {_vertex(v, labels)}" for v in graph.vertices]
+    for vertex, inside, opens, closes in nested(graph):
+        if opens:
+            title = f'["{escape(vertex_label(vertex, labels))}"]'
+            lines.append(f"{'    ' * inside}subgraph {vertex.id}_region{title}")
+        lines.append(f"{'    ' * (inside + 1)}{_vertex(vertex, labels)}")
+        lines += [f"{'    ' * level}end" for level in range(inside, inside - closes, -1)]
     lines += [
         _edge(edge.source, edge.target, edge.outcome, edge_label(edge, labels))
         for edge in graph.edges
     ]
     kinds = {vertex.id: vertex.kind.value for vertex in graph.vertices}
-    lines += _styles(kinds, [edge.outcome for edge in graph.edges])
+    regions = [region.id for region in graph.regions]
+    lines += _styles(kinds, [edge.outcome for edge in graph.edges], regions)
     return "\n".join(lines) + "\n"
 
 
@@ -69,6 +83,7 @@ def _phases(graph: ActionGraph, labels: Labels | str) -> str:
     members = {phase.id: phase.actions for phase in view.phases}
     kinds = {box: "phase" if box in members else graph.vertex(box).kind.value for box in view.boxes}
     lines = [*theme.MERMAID_FRONTMATTER, f"%% {header(graph, View.PHASES)}", "flowchart TD"]
+    joins: list[str] = []
     for box in view.boxes:
         if box in members:
             inside = "<br/>".join(escape(actions[action]) for action in members[box])
@@ -76,16 +91,28 @@ def _phases(graph: ActionGraph, labels: Labels | str) -> str:
         else:
             left, right = _SHAPES[graph.vertex(box).kind]
             lines.append(f'    {box}{left}"{escape(names[box])}"{right}')
-    lines += [
-        _edge(edge.source, edge.target, edge.outcome, label)
-        for edge, label in zip(view.edges, phase_edge_labels(view, graph, labels), strict=True)
-    ]
-    lines += _styles(kinds, [edge.outcome for edge in view.edges])
+    links: list[str] = []
+    outcomes: list[Outcome | None] = []
+    for arrow in phase_arrows(view, graph, labels):
+        source = arrow.sources[0]
+        if len(arrow.sources) > 1:
+            # Several boxes halted for one reason: their lines meet in a dot,
+            # and one labelled arrow goes on from there.
+            source = f"h{len(joins) + 1}"
+            joins.append(source)
+            links += [f"    {box} === {source}" for box in arrow.sources]
+            outcomes += [arrow.outcome] * len(arrow.sources)
+        links.append(_edge(source, arrow.target, arrow.outcome, arrow.label))
+        outcomes.append(arrow.outcome)
+    lines += [f'    {join}((" "))' for join in joins]
+    lines += links
+    kinds |= dict.fromkeys(joins, "join")
+    lines += _styles(kinds, outcomes)
     return "\n".join(lines) + "\n"
 
 
 def _edge(source: str, target: str, outcome: Outcome | None, label: str) -> str:
-    arrow = "-.->" if outcome is Outcome.FAILURE else "-->"
+    arrow = _ARROWS.get(outcome, "-->") if outcome else "-->"
     text = f'|"{escape(label)}"|' if label else ""
     return f"    {source} {arrow}{text} {target}"
 
@@ -106,18 +133,23 @@ def _vertex(vertex: Vertex, labels: Labels | str) -> str:
     return f'{vertex.id}{left}"{label}"{right}'
 
 
-def _styles(kinds: dict[str, str], outcomes: list[Outcome | None]) -> list[str]:
+def _styles(
+    kinds: dict[str, str], outcomes: list[Outcome | None], regions: Sequence[str] = ()
+) -> list[str]:
     groups: dict[str, list[str]] = {}
     for box, kind in kinds.items():
         groups.setdefault(kind, []).append(box)
     lines = [
         f"    classDef {name} {style}"
         for name, style in theme.MERMAID_CLASSES.items()
-        if name != "skipped" or name in groups
+        if name not in theme.MERMAID_OPTIONAL or name in groups
     ]
     if "phase" in groups:
         lines.append(f"    classDef phase {theme.MERMAID_PHASE}")
+    if "join" in groups:
+        lines.append(f"    classDef join {theme.MERMAID_JOIN}")
     lines += [f"    class {','.join(ids)} {kind}" for kind, ids in groups.items()]
+    lines += [f"    style {region}_region {theme.MERMAID_REGION}" for region in regions]
     by_outcome: dict[Outcome | None, list[str]] = {}
     for index, outcome in enumerate(outcomes):
         by_outcome.setdefault(outcome, []).append(str(index))

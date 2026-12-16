@@ -77,10 +77,17 @@ are remapped too, so a guard shows the key the subtree really reads.
 
 ### What is approximated
 
-As in v3, nodes Beehave cannot model exactly in one pass are drawn with a
-documented approximation and reported: reactive nodes, `Parallel` and
-`ParallelAll`, loops (`Repeat`, `RetryUntilSuccessful`, `Loop*`), `Timeout`,
-`RunOnce`, and `_while` while a node is running. Post-conditions
+Loops (`Repeat`, `RetryUntilSuccessful`, `KeepRunningUntilFailure`), reactive
+nodes, `Parallel` and `ParallelAll` are drawn as in v3: edges back, `halted`
+edges and regions ([Loops, halted actions and regions](output-formats.md#loops-halted-actions-and-parallel-regions)).
+A `Parallel` with a child that may be skipped is drawn as a region and
+reported; when every child may be skipped it is walked in order.
+
+Nodes Beehave cannot model exactly are drawn with a documented approximation
+and reported: `Loop*`, `Timeout`, `RunOnce`, `WhileDoElse`, `_while` while a
+node is running, and the loops, reactive nodes and `Parallel`s listed in
+[ADR 0021](../design/adr/0021-loops-halted-edges-and-parallel-regions.md#what-is-still-approximated-and-reported).
+Post-conditions
 (`_onSuccess`, `_post`…) are read but not drawn yet. Constructs that make
 BT.CPP throw, such as a skipped first child of `IfThenElse`, are reported as
 errors and draw no edge. The [v4 reference](../research/btcpp-v4-xml.md) has
@@ -115,9 +122,9 @@ print(beehave.to_text(beehave.analyze_py_trees(create_root()).graph))
 | --- | --- |
 | `Sequence(memory=True)`, `Selector(memory=True)` | BT.CPP `Sequence`, `Fallback` |
 | `Sequence(memory=False)`, `Selector(memory=False)` | `ReactiveSequence`, `ReactiveFallback` |
-| `Parallel` | `Parallel`, with its policy recorded |
+| `Parallel` | `Parallel`, with its policy recorded; approximated, its children shown one after another |
 | `Inverter`, `FailureIsSuccess`, `SuccessIsFailure` | `Inverter`, `ForceSuccess`, `ForceFailure` |
-| `Retry`, `Repeat`, `FailureIsRunning`, `SuccessIsRunning` | retry and repeat loops, noted on the action |
+| `Retry`, `Repeat`, `FailureIsRunning`, `SuccessIsRunning` | retry and repeat loops: an edge back to the child |
 | `EternalGuard` | a reactive sequence over its condition and its child |
 | `CheckBlackboardVariableValue` and the other checks | a guard such as `battery_level < 20` |
 | `WaitFor…`, `timers.Timer` | an action that only succeeds |

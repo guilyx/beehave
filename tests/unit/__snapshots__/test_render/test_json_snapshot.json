@@ -1,21 +1,23 @@
 {
   "schema": "beehave.action-graph",
-  "version": 2,
+  "version": 3,
   "tree": "DroneMission",
   "source_format": "btcpp-v3",
-  "graph_hash": "sha256:0686e09d2804a97157a5ea2d8e7de651218733624ede63ca3d6c8baa0acaf4cc",
+  "graph_hash": "sha256:f2e3712b7691cf2254e7fdb2771f107dbd6b5d57a2da7a3f1c4951f52b84be53",
   "tree_hash": "sha256:a2a6aac5293fb84efadc5217879b2995bf29c8a1b2b9e33b0694a319d197d6dd",
   "guards": "raw",
   "nodes": [
     {
       "id": "start",
       "kind": "start",
-      "label": "START"
+      "label": "START",
+      "region": null
     },
     {
       "id": "a1",
       "kind": "action",
       "label": "LandNow",
+      "region": null,
       "type": "LandNow",
       "ports": {},
       "notes": [],
@@ -36,6 +38,7 @@
       "id": "a2",
       "kind": "action",
       "label": "Arm",
+      "region": null,
       "type": "Arm",
       "ports": {},
       "notes": [],
@@ -56,6 +59,7 @@
       "id": "a3",
       "kind": "action",
       "label": "TakeOff",
+      "region": null,
       "type": "TakeOff",
       "ports": {
         "altitude": "{cruise_altitude}"
@@ -78,6 +82,7 @@
       "id": "a4",
       "kind": "action",
       "label": "FlyToWaypoint",
+      "region": null,
       "type": "FlyToWaypoint",
       "ports": {
         "waypoint": "{survey_point}"
@@ -102,6 +107,7 @@
       "id": "a5",
       "kind": "action",
       "label": "CaptureImage",
+      "region": null,
       "type": "CaptureImage",
       "ports": {},
       "notes": [],
@@ -122,6 +128,7 @@
       "id": "a6",
       "kind": "action",
       "label": "FlyHome",
+      "region": null,
       "type": "FlyHome",
       "ports": {
         "home": "{home_position}"
@@ -146,6 +153,7 @@
       "id": "a7",
       "kind": "action",
       "label": "FindLandingSpot",
+      "region": null,
       "type": "FindLandingSpot",
       "ports": {
         "spot": "{landing_spot}"
@@ -170,6 +178,7 @@
       "id": "a8",
       "kind": "action",
       "label": "FlyToLandingSpot",
+      "region": null,
       "type": "FlyToLandingSpot",
       "ports": {
         "spot": "{landing_spot}"
@@ -194,6 +203,7 @@
       "id": "a9",
       "kind": "action",
       "label": "Land",
+      "region": null,
       "type": "Land",
       "ports": {},
       "notes": [],
@@ -216,6 +226,7 @@
       "id": "a10",
       "kind": "action",
       "label": "Disarm",
+      "region": null,
       "type": "Disarm",
       "ports": {},
       "notes": [],
@@ -237,12 +248,14 @@
     {
       "id": "success",
       "kind": "success",
-      "label": "SUCCESS"
+      "label": "SUCCESS",
+      "region": null
     },
     {
       "id": "failure",
       "kind": "failure",
-      "label": "FAILURE"
+      "label": "FAILURE",
+      "region": null
     }
   ],
   "edges": [
@@ -250,6 +263,7 @@
       "from": "start",
       "to": "a1",
       "outcome": null,
+      "branch": null,
       "guard": [
         [
           {
@@ -273,6 +287,7 @@
       "from": "start",
       "to": "a2",
       "outcome": null,
+      "branch": null,
       "guard": [
         [
           {
@@ -296,30 +311,83 @@
       "from": "a1",
       "to": "success",
       "outcome": "success",
+      "branch": null,
       "guard": []
     },
     {
       "from": "a1",
       "to": "a2",
       "outcome": "failure",
+      "branch": null,
       "guard": []
+    },
+    {
+      "from": "a1",
+      "to": "a2",
+      "outcome": "halted",
+      "branch": null,
+      "guard": [
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": false,
+            "text": "not IsBatteryCritical",
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            },
+            "operator_label": null
+          }
+        ]
+      ]
     },
     {
       "from": "a2",
       "to": "a3",
       "outcome": "success",
+      "branch": null,
       "guard": []
     },
     {
       "from": "a2",
       "to": "failure",
       "outcome": "failure",
+      "branch": null,
       "guard": []
+    },
+    {
+      "from": "a2",
+      "to": "a1",
+      "outcome": "halted",
+      "branch": null,
+      "guard": [
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": true,
+            "text": "IsBatteryCritical",
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            },
+            "operator_label": null
+          }
+        ]
+      ]
     },
     {
       "from": "a3",
       "to": "a4",
       "outcome": "success",
+      "branch": null,
       "guard": [
         [
           {
@@ -343,6 +411,7 @@
       "from": "a3",
       "to": "a6",
       "outcome": "success",
+      "branch": null,
       "guard": [
         [
           {
@@ -366,124 +435,342 @@
       "from": "a3",
       "to": "failure",
       "outcome": "failure",
+      "branch": null,
       "guard": []
+    },
+    {
+      "from": "a3",
+      "to": "a1",
+      "outcome": "halted",
+      "branch": null,
+      "guard": [
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": true,
+            "text": "IsBatteryCritical",
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            },
+            "operator_label": null
+          }
+        ]
+      ]
     },
     {
       "from": "a4",
       "to": "a5",
       "outcome": "success",
+      "branch": null,
       "guard": []
+    },
+    {
+      "from": "a4",
+      "to": "a4",
+      "outcome": "failure",
+      "branch": null,
+      "guard": [
+        [
+          {
+            "condition": "fewer than 3 attempts failed",
+            "key": "RetryUntilSuccessful@mission_with_failsafe/mission/ForceSuccess/survey/RetryUntilSuccessful#3",
+            "epoch": 0,
+            "holds": true,
+            "text": "fewer than 3 attempts failed",
+            "tree_node": {
+              "path": "mission_with_failsafe/mission/ForceSuccess/survey/RetryUntilSuccessful",
+              "uid": 11,
+              "index": 10,
+              "runtime_path": "RetryUntilSuccessful::11"
+            },
+            "operator_label": null
+          }
+        ]
+      ]
     },
     {
       "from": "a4",
       "to": "a6",
       "outcome": "failure",
-      "guard": []
+      "branch": null,
+      "guard": [
+        [
+          {
+            "condition": "fewer than 3 attempts failed",
+            "key": "RetryUntilSuccessful@mission_with_failsafe/mission/ForceSuccess/survey/RetryUntilSuccessful#3",
+            "epoch": 0,
+            "holds": false,
+            "text": "3 attempts failed",
+            "tree_node": {
+              "path": "mission_with_failsafe/mission/ForceSuccess/survey/RetryUntilSuccessful",
+              "uid": 11,
+              "index": 10,
+              "runtime_path": "RetryUntilSuccessful::11"
+            },
+            "operator_label": null
+          }
+        ]
+      ]
+    },
+    {
+      "from": "a4",
+      "to": "a1",
+      "outcome": "halted",
+      "branch": null,
+      "guard": [
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": true,
+            "text": "IsBatteryCritical",
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            },
+            "operator_label": null
+          }
+        ]
+      ]
     },
     {
       "from": "a5",
       "to": "a6",
       "outcome": "success",
+      "branch": null,
       "guard": []
     },
     {
       "from": "a5",
       "to": "a6",
       "outcome": "failure",
+      "branch": null,
       "guard": []
+    },
+    {
+      "from": "a5",
+      "to": "a1",
+      "outcome": "halted",
+      "branch": null,
+      "guard": [
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": true,
+            "text": "IsBatteryCritical",
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            },
+            "operator_label": null
+          }
+        ]
+      ]
     },
     {
       "from": "a6",
       "to": "a9",
       "outcome": "success",
+      "branch": null,
       "guard": []
     },
     {
       "from": "a6",
       "to": "a7",
       "outcome": "failure",
+      "branch": null,
       "guard": []
+    },
+    {
+      "from": "a6",
+      "to": "a1",
+      "outcome": "halted",
+      "branch": null,
+      "guard": [
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": true,
+            "text": "IsBatteryCritical",
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            },
+            "operator_label": null
+          }
+        ]
+      ]
     },
     {
       "from": "a7",
       "to": "a8",
       "outcome": "success",
+      "branch": null,
       "guard": []
     },
     {
       "from": "a7",
       "to": "failure",
       "outcome": "failure",
+      "branch": null,
       "guard": []
+    },
+    {
+      "from": "a7",
+      "to": "a1",
+      "outcome": "halted",
+      "branch": null,
+      "guard": [
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": true,
+            "text": "IsBatteryCritical",
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            },
+            "operator_label": null
+          }
+        ]
+      ]
     },
     {
       "from": "a8",
       "to": "a9",
       "outcome": "success",
+      "branch": null,
       "guard": []
     },
     {
       "from": "a8",
       "to": "failure",
       "outcome": "failure",
+      "branch": null,
       "guard": []
+    },
+    {
+      "from": "a8",
+      "to": "a1",
+      "outcome": "halted",
+      "branch": null,
+      "guard": [
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": true,
+            "text": "IsBatteryCritical",
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            },
+            "operator_label": null
+          }
+        ]
+      ]
     },
     {
       "from": "a9",
       "to": "a10",
       "outcome": "success",
+      "branch": null,
       "guard": []
     },
     {
       "from": "a9",
       "to": "failure",
       "outcome": "failure",
+      "branch": null,
       "guard": []
+    },
+    {
+      "from": "a9",
+      "to": "a1",
+      "outcome": "halted",
+      "branch": null,
+      "guard": [
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": true,
+            "text": "IsBatteryCritical",
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            },
+            "operator_label": null
+          }
+        ]
+      ]
     },
     {
       "from": "a10",
       "to": "success",
       "outcome": "success",
+      "branch": null,
       "guard": []
     },
     {
       "from": "a10",
       "to": "failure",
       "outcome": "failure",
+      "branch": null,
       "guard": []
-    }
-  ],
-  "diagnostics": [
-    {
-      "code": "approximated",
-      "severity": "warning",
-      "message": "ReactiveFallback \"mission_with_failsafe\": walked like a Fallback; its conditions are re-checked every tick, but preemption edges are not shown yet",
-      "node_type": "ReactiveFallback",
-      "location": {
-        "file": "drone_mission.xml",
-        "line": 11
-      }
     },
     {
-      "code": "approximated",
-      "severity": "warning",
-      "message": "ReactiveSequence \"failsafe\": walked like a Sequence; its conditions are re-checked every tick, but preemption edges are not shown yet",
-      "node_type": "ReactiveSequence",
-      "location": {
-        "file": "drone_mission.xml",
-        "line": 12
-      }
-    },
-    {
-      "code": "approximated",
-      "severity": "warning",
-      "message": "RetryUntilSuccessful: the retry loop is folded into a note; the loop edge is not shown yet",
-      "node_type": "RetryUntilSuccessful",
-      "location": {
-        "file": "drone_mission.xml",
-        "line": 22
-      }
+      "from": "a10",
+      "to": "a1",
+      "outcome": "halted",
+      "branch": null,
+      "guard": [
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": true,
+            "text": "IsBatteryCritical",
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            },
+            "operator_label": null
+          }
+        ]
+      ]
     }
   ],
+  "regions": [],
+  "diagnostics": [],
   "phase_view": null
 }

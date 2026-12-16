@@ -141,7 +141,14 @@ def test_page_policy_allows_only_its_own_style_and_script(drone: beehave.ActionG
 def test_page_uses_the_brand_tokens_of_the_theme(drone: beehave.ActionGraph) -> None:
     style = _parse(beehave.to_html(drone)).text["style"][0]
 
-    for colour in (theme.INK, theme.PAPER, theme.PAPER_TEXT, theme.LEAF, theme.CINNABAR):
+    for colour in (
+        theme.INK,
+        theme.PAPER,
+        theme.PAPER_TEXT,
+        theme.LEAF,
+        theme.CINNABAR,
+        theme.PRUSSIAN,
+    ):
         assert colour in style
 
 

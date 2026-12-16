@@ -153,9 +153,8 @@ def test_a_v3_project_can_have_its_own_node_named_like_a_v4_one(tmp_path: Path) 
     node = document.trees["T"].root
     assert (node.semantics, node.behaves_like) == (Semantics.PARALLEL_ALL, "parallel_all")
     g = beehave.analyze(path, config=declared).graph
-    assert messages(g) == [
-        "ParallelAll (parallel_all): children are shown as if they ran one after another"
-    ]
+    assert not g.diagnostics
+    assert [(r.branches, r.failure, r.waits_for_all) for r in g.regions] == [(2, 1, True)]
 
 
 def test_a_preset_name_is_not_taken_for_py_trees_xml() -> None:
@@ -187,6 +186,9 @@ EXACT = [
     ("force_success", "ForceSuccess", "<Sequence><A/><D/></Sequence>"),
     ("force_failure", "ForceFailure", "<A/>"),
     ("pass_through", "Sequence", "<A/>"),
+    ("reactive_sequence", "ReactiveSequence", "<C/><A/>"),
+    ("reactive_fallback", "ReactiveFallback", "<C/><A/>"),
+    ("keep_running_until_failure", "KeepRunningUntilFailure", "<Sequence><C/><A/></Sequence>"),
 ]
 
 
@@ -206,6 +208,27 @@ def test_try_catch_preset() -> None:
     custom = graph("<Guarded><A/><B/><Clean/></Guarded>", {"Guarded": "try_catch"}, v4=True)
 
     assert edges(custom) == edges(graph("<TryCatch><A/><B/><Clean/></TryCatch>", v4=True))
+
+
+def test_counted_loop_and_parallel_presets_read_the_ports_of_the_built_in() -> None:
+    nodes = {"Again": "retry", "Twice": "repeat", "Both": "parallel"}
+
+    g = graph(
+        '<Again num_attempts="2"><Twice num_cycles="2"><Both success_threshold="2"><A/><B/>'
+        "</Both></Twice></Again>",
+        nodes,
+    )
+
+    assert [e for e in edges(g) if e.startswith("Both -")] == [
+        "Both -> A",
+        "Both -> B",
+        "Both -success-> Both [fewer than 2 cycles done]",
+        "Both -success-> SUCCESS [2 cycles done]",
+        "Both -failure-> Both [fewer than 2 attempts failed]",
+        "Both -failure-> FAILURE [2 attempts failed]",
+    ]
+    assert not g.diagnostics
+    assert all(PRESETS[name].exact for name in nodes.values())
 
 
 # ----------------------------------------------------- approximated presets ---
@@ -253,8 +276,9 @@ def test_a_parallel_that_succeeds_on_the_first_success() -> None:
     ]
 
 
-@pytest.mark.parametrize("preset", ["reactive_sequence", "parallel", "parallel_all"])
-def test_presets_of_approximated_built_ins_are_reported_too(preset: str) -> None:
+@pytest.mark.parametrize("preset", ["reactive_sequence", "parallel"])
+def test_presets_of_built_ins_are_reported_when_they_are_approximated(preset: str) -> None:
+    # Two actions under a reactive node, and a v3 Parallel without its threshold.
     g = graph("<Mine><A/><B/></Mine>", {"Mine": preset})
 
     assert [d.code for d in g.diagnostics] == ["approximated"]
@@ -272,16 +296,12 @@ def test_until_success_never_fails() -> None:
     assert edges(g) == [
         "START -> A",
         "A -success-> B",
+        "A -failure-> A",
         "B -success-> SUCCESS",
         "B -failure-> FAILURE",
     ]
     assert g.vertex("a1").notes == ("until success",)
-    assert messages(g) == [
-        (
-            "KeepTrying (until_success): a failed child is ticked again until it succeeds, so it "
-            "never fails; the edges back to the child are not shown yet"
-        )
-    ]
+    assert not g.diagnostics
 
 
 def test_polling_a_condition_is_exact() -> None:
@@ -309,16 +329,13 @@ def test_loop_until_flag_exits_when_the_flag_is_set() -> None:
         "START -> B [finished]",
         "START -> A [!finished]",
         "A -success-> B [finished]",
+        "A -success-> A [!finished]",
         "A -failure-> FAILURE",
+        "A -halted-> B [finished]",  # the flag is checked on every tick while A runs
         "B -success-> SUCCESS",
         "B -failure-> FAILURE",
     ]
-    assert messages(g) == [
-        (
-            "RepeatUntilDone (loop_until_flag): the child is ticked again until finished is set; "
-            "the edges back to the child are not shown yet"
-        )
-    ]
+    assert not g.diagnostics
     flag = g.edges[0].guard.conditions[0]
     assert flag.node is not None
     assert flag.node.path == "Sequence/RepeatUntilDone"
@@ -335,7 +352,7 @@ def test_loop_until_flag_can_exit_with_failure() -> None:
         "B -success-> SUCCESS",
         "B -failure-> FAILURE",
     ]
-    assert not g.diagnostics  # its child runs no action: nothing is missing
+    assert not g.diagnostics  # while the flag is not set and C holds, it waits: no edge
 
 
 def test_loop_until_flag_reads_the_flag_through_subtrees() -> None:
@@ -352,8 +369,8 @@ def test_loop_until_flag_reads_the_flag_through_subtrees() -> None:
 def test_loop_until_flag_without_its_port_is_an_error() -> None:
     g = graph("<Loop><A/></Loop>", {"Loop": "loop_until_flag"})
 
-    assert edges(g) == ["START -> A", "A -failure-> FAILURE"]
-    assert [d.code for d in g.diagnostics] == ["runtime-error", "approximated"]
+    assert edges(g) == ["START -> A", "A -success-> A", "A -failure-> FAILURE"]
+    assert [d.code for d in g.diagnostics] == ["runtime-error"]
     assert (
         messages(g)[0] == "Loop (loop_until_flag): no port 'flag' holds the flag; it is never set"
     )

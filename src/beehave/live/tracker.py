@@ -25,10 +25,29 @@ What it does with a transition depends on the node:
 - anything else (controls, decorators, subtree nodes): ignored, and counted in
   :attr:`Tracker.ignored`.
 
-Every step (the last action that finished, then the next one that starts) is
-checked against the graph. A step that is not an edge is never fixed up or
-guessed at: it is reported as a :class:`Deviation` on the event, classified
-from the graph's diagnostics.
+Every step (an action that ended, then the next one that starts) is checked
+against the graph. A step that is not an edge is never fixed up or guessed
+at: it is reported as a :class:`Deviation` on the event, classified from the
+graph's diagnostics.
+
+**Loops, halts and parallel regions.** The graph draws them (ADR 0021), so
+the tracker follows them:
+
+- an action that fails and runs again follows the edge back of its loop;
+- an action that goes from RUNNING to IDLE was **halted**: what starts next
+  must be the target of one of its ``halted`` edges. A reactive node starts
+  the next action first and halts the old one after; the tracker takes the
+  step when the new action starts, and expects the old one to go idle;
+- several actions run at once inside a **parallel region**. The tracker
+  keeps one thread per branch: an action that starts is the start of a
+  branch of a region the run is in, or follows an action of its own branch.
+  When a branch ends and the region ends with it, the actions still running
+  in the region are halted, and the step goes on from the region.
+
+The tracker does not count a region's thresholds: it cannot see a branch
+that ends without running an action. So it accepts a region that ends when
+one of its branches ends the way the region does, and never when an action
+still runs inside it.
 
 **Guards.** A guard is a formula: alternatives, each a list of checks that
 must all hold (:class:`beehave.Guard`). A check is a condition at an *epoch*,
@@ -41,9 +60,16 @@ show never counts against a step. That rule gives the same verdict on the
 graph with simplified guards and on the graph as the walk found it: the
 simplified guard holds for exactly the same results of the checks.
 
+A tree checks a condition again on every tick while it waits or while a
+reactive node watches an action, so the answer that counts is the **last**
+one the run showed before the step. For a halted step and for the steps
+through a region (the start of a branch, the way out) the tracker only reads
+checks made before any blackboard write, and inside a region it reads none
+once a write was seen there: it cannot tell which thread a write belongs to.
+
 When the tracker cannot know how many writes there were (a write node with a
 pre- or post-condition script, a write named by a name several nodes share, a
-write reported twice with no reset between), it stops reading conditions
+write reported twice since the last action finished), it stops reading conditions
 until the next action finishes, rather than file them under a guess.
 """
 
@@ -53,15 +79,17 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
-from beehave.graph import FAILURE, SKIPPED, START, SUCCESS, ActionGraph, Outcome
+from beehave.graph import FAILURE, SKIPPED, START, SUCCESS, ActionGraph, Outcome, VertexKind
 from beehave.ids import node_refs
 from beehave.model import NodeKind, Semantics
-from beehave.render._common import Labels, display_names, guard_label
+from beehave.render._common import Labels, display_names, guard_label, outcome_label
 from beehave.walk import plain_condition, writes_blackboard
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from beehave.flatten import FlatTree
-    from beehave.graph import Literal
+    from beehave.graph import Edge, Literal
     from beehave.ids import NodeRef
     from beehave.model import Node
 
@@ -121,9 +149,12 @@ class Reason(str, Enum):
     """The edges exist, but conditions seen in the run rule out every alternative
     of their guards."""
     CONCURRENT = "concurrent"
-    """The target started while another action was still running."""
+    """The target started while another action was still running, and the
+    graph has neither a parallel region that runs them together nor a halted
+    edge from the one to the other."""
     HALTED = "halted"
-    """The target started after the source was halted, without a result."""
+    """The target started after the source was halted, without a result, and
+    the graph has no halted edge for that step."""
     STILL_RUNNING = "still-running"
     """The tree ended while an action was still running."""
 
@@ -263,8 +294,11 @@ class NextAction:
     """One thing that can happen when an action ends: an outgoing edge.
 
     Attributes:
-        outcome: The outcome of the running action this edge is for.
-        target: The vertex id the edge reaches: an action or a terminal.
+        outcome: The outcome of the running action this edge is for:
+            success, failure, or halted (stopped while it runs).
+        target: The vertex id the edge reaches: an action (the action itself
+            when a loop runs it again), a terminal, a parallel region, or
+            the end of a branch of the region the action is in.
         label: The target's name, as the tree writes it.
         guard: What must hold, as a formula in the tree's words:
             ``BatteryLow or not GpsOK``; ``""`` when nothing must.
@@ -281,10 +315,18 @@ class NextAction:
     operator_guard: str = ""
 
     def text(self, labels: Labels | str = Labels.NODE) -> str:
-        """Return the hint: ``on failure -> FlyHome if battery low or not GPS OK``."""
+        """Return the hint: ``on failure -> FlyHome if battery low or not GPS OK``.
+
+        A halted edge reads ``if halted because IsBatteryCritical -> LandNow``,
+        and ``if interrupted because battery critical -> Emergency landing``
+        in the operator's words.
+        """
         operator = Labels(labels) is Labels.OPERATOR
         name = (operator and self.operator_label) or self.label
         guard = self.operator_guard if operator else self.guard
+        if self.outcome is Outcome.HALTED:
+            word = outcome_label(self.outcome, labels)
+            return f"if {word}{f' because {guard}' if guard else ''} -> {name}"
         return f"on {self.outcome.value} -> {name}{f' if {guard}' if guard else ''}"
 
     def to_dict(self) -> dict[str, Any]:
@@ -324,7 +366,10 @@ def next_actions(graph: ActionGraph, vertex_id: str) -> tuple[NextAction, ...]:
         if edge.outcome is None:  # pragma: no cover - only START has such edges
             continue
         target = graph.vertex(edge.target)
-        labelled = target.operator is not None and target.operator.label is not None
+        # The end of a branch is named after its region, which may have a label.
+        ends_branch = target.kind in _BRANCH_ENDS and target.region is not None
+        named = graph.vertex(target.region or "") if ends_branch else target
+        labelled = named.operator is not None and named.operator.label is not None
         hints.append(
             NextAction(
                 edge.outcome,
@@ -365,6 +410,7 @@ _LOOPING = frozenset(
     }
 )
 _INTERRUPTIONS = (Reason.HALTED, Reason.CONCURRENT, Reason.STILL_RUNNING)
+_BRANCH_ENDS = (VertexKind.BRANCH_SUCCESS, VertexKind.BRANCH_FAILURE)
 _TERMINALS = {Status.SUCCESS: SUCCESS, Status.FAILURE: FAILURE, Status.SKIPPED: SKIPPED}
 _ACTIVE = (Status.RUNNING, Status.SUCCESS, Status.FAILURE)
 _RESULTS = (Status.SUCCESS, Status.FAILURE)
@@ -390,13 +436,42 @@ class _Tracked:
         return self.vertex is not None or self.check is not None or self.root or self.write
 
 
-@dataclass
-class _Cursor:
-    """Where the run is in the graph: the last action that ended, and how."""
+@dataclass(frozen=True)
+class _End:
+    """A loose end of the run: an action that ended, and how. What starts next follows it."""
 
     vertex: str = START
     outcome: Outcome | None = None
-    halted: bool = False
+
+
+@dataclass(frozen=True)
+class _Hop:
+    """The edges of the graph from one vertex to another, for one outcome or branch."""
+
+    source: str
+    outcome: Outcome | None
+    branch: int | None
+    target: str
+    edges: tuple[Edge, ...]
+
+
+@dataclass(frozen=True)
+class _Route:
+    """A way the graph gives from where the run is to a vertex that starts.
+
+    Attributes:
+        hops: The edges it takes. More than one when it goes through a
+            parallel region: into it and to the start of a branch, or from
+            the end of a branch out of it.
+        end: The loose end it leaves from, if any.
+        dooms: The running actions it halts: they are expected to go idle.
+        closes: A region it leaves by being halted from outside.
+    """
+
+    hops: tuple[_Hop, ...]
+    end: _End | None = None
+    dooms: tuple[str, ...] = ()
+    closes: str | None = None
 
 
 @dataclass
@@ -468,16 +543,32 @@ class Tracker:
         self._paths = {v.id: v.node.path for v in graph.actions if v.node}
         self._names = display_names(graph)
         self._regions, self._all_approximated = _approximated(graph, tree)
+        self._kinds = {v.id: v.kind for v in graph.vertices}
+        self._region_of = {v.id: v.region for v in graph.vertices}
+        self._out = _hops(graph)
         self._node_status: dict[str, Status] = {}
         self._status = {v.id: Status.IDLE.value for v in graph.actions}
         self._running: list[str] = []
-        self._cursor = _Cursor()
+        self._ends: list[_End] = [_End()]
+        """The loose ends of the run: what ended and has not been followed yet.
+        One outside a parallel region; one per branch that ended inside one."""
+        self._cursor = _End()
+        """The last thing that ended, for the message of a step with no loose end."""
+        self._doomed: dict[str, str] = {}
+        """Running actions that the start of another action halts, by vertex,
+        with that other action: they are expected to go idle."""
+        self._active: dict[str, set[int]] = {}
+        """The parallel regions the run is in, with the branches that started."""
         self._last: tuple[str, Outcome] | None = None
         self._observed: dict[tuple[str, int], bool] = {}
-        """What the run showed since the cursor moved, by condition key and epoch."""
+        """What the run showed last since an action ended, by condition key and epoch."""
         self._writes: int | None = 0
-        """How many blackboard writes were seen since the cursor moved: the
+        """How many blackboard writes were seen since an action ended: the
         epoch of the next check. ``None`` when the run does not tell."""
+        self._written: set[str] = set()
+        """The write nodes that reported a result since an action ended."""
+        self._blind = False
+        """A write was seen inside a parallel region: no check is read until it is left."""
         self._terminal: str | None = None
         self._ended = False
         self._deviations: list[Deviation] = []
@@ -519,6 +610,18 @@ class Tracker:
         """Every deviation flagged so far, in order."""
         return tuple(self._deviations)
 
+    @property
+    def active_regions(self) -> dict[str, tuple[str, ...]]:
+        """The parallel regions the run is in, with the actions running in each.
+
+        By the vertex id of the region (``r1``), outermost first. An action in
+        a region inside another one is listed under both.
+        """
+        return {
+            region: tuple(v for v in self._running if region in self._around(v))
+            for region in self._active
+        }
+
     def next_actions(self, vertex_id: str | None = None) -> tuple[NextAction, ...]:
         """Return what can run next: the outgoing edges of a running action.
 
@@ -541,11 +644,17 @@ class Tracker:
     def _explained(self, reason: Reason, source: str, target: str) -> bool:
         """Whether an approximation of the walk accounts for a step that is not an edge.
 
-        - A node that can interrupt its children (a reactive node, a Parallel,
-          a Timeout, ``_while``) accounts for an action that is halted or runs
-          beside another one, when either end of the step is under it.
-        - A loop, or a Parallel, accounts for any step between two actions
-          that are both under it: the way back, or another order.
+        Only nodes the walk *reported* count. A reactive node, a loop or a
+        Parallel that is drawn exactly has halted edges, edges back or a
+        region, and the tracker follows those: a step around such a node that
+        is still not an edge is a real deviation.
+
+        - An approximated node that can interrupt its children (a reactive
+          node, a Parallel, a Timeout, ``_while``) accounts for an action
+          that is halted or runs beside another one, when either end of the
+          step is under it.
+        - An approximated loop, or Parallel, accounts for any step between
+          two actions that are both under it: the way back, or another order.
         - A node Beehave knows nothing exact about (a custom control or
           decorator, the other approximated nodes) accounts for any step with
           an end under it.
@@ -597,6 +706,9 @@ class Tracker:
                 # The same result twice: one run of the node, or two with the
                 # reset between them missing. The count is not known any more.
                 self._writes = None
+            if found.check is not None and new in _RESULTS and self._writes is not None:
+                # The same answer again, on a later tick: it is the last one.
+                self._observed[found.check, self._writes] = new is Status.SUCCESS
             return []
         events: list[StatusEvent] = []
         if self._ended and new in _ACTIVE:
@@ -617,18 +729,28 @@ class Tracker:
         A write comes before the node's own check, as in the walk: the result
         of a bookkeeping action is a check made after what it wrote.
         """
-        if node.write and self._writes is not None:
-            self._writes = self._writes + 1 if node.certain else None
+        if node.write:
+            if self._active:
+                self._blind = True
+            if self._writes is not None:
+                # A write node that reports again since the last action ended
+                # was ticked again (the tree waits, or a reactive node looks
+                # again): the count of one way through the tree is lost.
+                again = node.path in self._written
+                self._writes = self._writes + 1 if node.certain and not again else None
+            self._written.add(node.path)
         if node.check is not None and self._writes is not None:
-            # Checks of one epoch agree, says the graph. If the run reads one
-            # twice with two results, the first stands: it is the one the
-            # graph's guards were built from.
-            self._observed.setdefault((node.check, self._writes), succeeded)
+            # A tree that waits, or watches a running action, checks again on
+            # every tick: the last answer is the one a step was decided on.
+            self._observed[node.check, self._writes] = succeeded
 
     def _forget(self) -> None:
-        """The cursor moved: what was seen before decides nothing after it."""
+        """An action ended: what was seen before decides nothing after it."""
         self._observed.clear()
+        self._written.clear()
         self._writes = 0
+        if not self._active:
+            self._blind = False
 
     def _resolve(self, node: int | str, scheme: Scheme) -> _Tracked | None:
         candidates = self._index.by_key[scheme].get(node, [])
@@ -657,26 +779,50 @@ class Tracker:
     ) -> None:
         if new is Status.RUNNING:
             step = self._step(vertex)
+            self._drop_end(vertex)
             self._running.append(vertex)
             self._emit(events, t, vertex, new, step)
         elif new in (Status.SUCCESS, Status.FAILURE):
             step = None
             if previous is Status.RUNNING:
                 self._running.remove(vertex)
+                preempted_by = self._doomed.pop(vertex, None)
+                if preempted_by is not None:
+                    # Another action started on a halted edge of this one, and
+                    # this one was not halted: the two ran side by side.
+                    name = self._name
+                    message = (
+                        f"{name(preempted_by)} started while {name(vertex)} was still running, "
+                        f"and {name(vertex)} was not halted"
+                    )
+                    step = (
+                        self._deviation(Reason.CONCURRENT, vertex, None, preempted_by, message),
+                        (),
+                    )
             else:  # it started and finished at once
                 step = self._step(vertex)
             outcome = Outcome.SUCCESS if new is Status.SUCCESS else Outcome.FAILURE
-            self._cursor = _Cursor(vertex, outcome)
+            self._add_end(vertex, outcome)
             self._last = (vertex, outcome)
             self._forget()
             self._emit(events, t, vertex, new, step)
         elif previous is Status.RUNNING:  # halted: it stops without a result
             self._running.remove(vertex)
-            self._cursor = _Cursor(vertex, halted=True)
-            self._forget()
+            if self._doomed.pop(vertex, None) is None:
+                # What starts next follows a halted edge. The checks that
+                # halted it were made just before: they are kept.
+                self._add_end(vertex, Outcome.HALTED)
             self._emit(events, t, vertex, Status.IDLE)
         # Otherwise the node was reset after it finished, or skipped: the
         # action keeps the status it had.
+
+    def _add_end(self, vertex: str, outcome: Outcome) -> None:
+        self._drop_end(vertex)
+        self._cursor = _End(vertex, outcome)
+        self._ends.append(self._cursor)
+
+    def _drop_end(self, vertex: str) -> None:
+        self._ends = [end for end in self._ends if end.vertex != vertex]
 
     def _end(self, result: Status, t: float | None, events: list[StatusEvent]) -> None:
         step = self._step(_TERMINALS[result])
@@ -694,7 +840,10 @@ class Tracker:
             if status != Status.IDLE.value:
                 self._emit(events, t, vertex, Status.IDLE)
         self._running.clear()
-        self._cursor = _Cursor()
+        self._ends = [_End()]
+        self._cursor = _End()
+        self._doomed.clear()
+        self._active.clear()
         self._last = None
         self._forget()
         self._node_status.clear()
@@ -748,70 +897,226 @@ class Tracker:
 
     def _step(self, target: str) -> _Step:
         """Check the step from where the run is to ``target`` against the graph."""
-        cursor = self._cursor
         name = self._name
-        if self._running:
-            source = self._running[0]
-            if target in (SUCCESS, FAILURE, SKIPPED):
-                reason = Reason.STILL_RUNNING
-                message = f"the tree ended with {name(source)} still running"
-            else:
-                reason = Reason.CONCURRENT
-                message = f"{name(target)} started while {name(source)} was still running"
-            return self._deviation(reason, source, None, target, message), ()
-        if cursor.halted:
-            message = f"{name(target)} follows {name(cursor.vertex)}, which was halted"
-            return self._deviation(Reason.HALTED, cursor.vertex, "halted", target, message), ()
-        outcome = cursor.outcome.value if cursor.outcome else None
-        step = f"{name(cursor.vertex)}{f' {outcome}' if outcome else ''} -> {name(target)}"
-        edges = [
-            edge
-            for edge in self.graph.outgoing(cursor.vertex)
-            if edge.outcome == cursor.outcome and edge.target == target
-        ]
-        if not edges:
-            message = f"{step} is not an edge of the graph"
-            return self._deviation(Reason.NO_EDGE, cursor.vertex, outcome, target, message), ()
-        # The step is one edge with a formula for a guard, or (on the walk's
-        # graph) several edges with one alternative each. Either way it can
-        # have been taken when one alternative has no term the run showed to
-        # be false. A term the run did not show rules nothing out.
-        alternatives = [alt for edge in edges for alt in edge.guard.alternatives or ((),)]
-        epochs: dict[str, set[int]] = {}
-        for literal in (literal for alternative in alternatives for literal in alternative):
-            epochs.setdefault(literal.condition.key, set()).add(literal.condition.epoch)
+        terminal = target in (SUCCESS, FAILURE, SKIPPED)
+        live = [vertex for vertex in self._running if vertex not in self._doomed]
+        if terminal and live:
+            message = f"the tree ended with {name(live[0])} still running"
+            return self._deviation(Reason.STILL_RUNNING, live[0], None, target, message), ()
+        refused: tuple[_Route, dict[Literal, None]] | None = None
+        for route in self._routes(target, live, terminal=terminal):
+            possible, open_terms, false_terms = self._judge(route)
+            if possible:
+                self._take(route, target)
+                return None, self._checks(route, open_terms)
+            refused = refused or (route, false_terms)
+        if refused is not None:
+            # The edges exist, and the run rules out every alternative of
+            # their guards. The step is flagged, and the run goes on from it.
+            route, false_terms = refused
+            self._take(route, target)
+            first = route.hops[0]
+            outcome = first.outcome.value if first.outcome else None
+            terms = " and ".join(check.text() for check in self._checks(route, false_terms))
+            step = f"{name(first.source)}{f' {outcome}' if outcome else ''} -> {name(target)}"
+            message = f"{step}: the run shows that {terms} did not hold"
+            return self._deviation(Reason.GUARD, first.source, outcome, target, message), ()
+        return self._no_route(target, live), ()
 
-        def check(literal: Literal) -> Check:
-            return Check(
+    def _no_route(self, target: str, live: list[str]) -> Deviation:
+        """Flag a step the graph has no edges for, and let the run go on from it."""
+        name = self._name
+        if live:
+            message = f"{name(target)} started while {name(live[0])} was still running"
+            return self._deviation(Reason.CONCURRENT, live[0], None, target, message)
+        halted = [end for end in self._ends if end.outcome is Outcome.HALTED]
+        if halted:
+            end = halted[-1]
+            self._ends.remove(end)
+            message = f"{name(target)} follows {name(end.vertex)}, which was halted"
+            return self._deviation(Reason.HALTED, end.vertex, "halted", target, message)
+        end = self._ends[-1] if self._ends else self._cursor
+        if end in self._ends:
+            self._ends.remove(end)
+        outcome = end.outcome.value if end.outcome else None
+        step = f"{name(end.vertex)}{f' {outcome}' if outcome else ''} -> {name(target)}"
+        message = f"{step} is not an edge of the graph"
+        return self._deviation(Reason.NO_EDGE, end.vertex, outcome, target, message)
+
+    # ------------------------------------------------- routes in the graph ---
+
+    def _around(self, vertex: str) -> tuple[str, ...]:
+        """The parallel regions a vertex is in, innermost first."""
+        regions = []
+        region = self._region_of.get(vertex)
+        while region is not None:
+            regions.append(region)
+            region = self._region_of.get(region)
+        return tuple(regions)
+
+    def _routes(self, target: str, live: list[str], *, terminal: bool) -> Iterator[_Route]:
+        """Every way the graph gives from where the run is to ``target``, likeliest first."""
+        # 1. From something that ended: its edges for that outcome. An action
+        #    that was halted inside a region may also have been halted with
+        #    the region, from outside: then the region's halted edges apply.
+        for end in reversed(self._ends):
+            sources = [end.vertex]
+            if end.outcome is Outcome.HALTED:
+                sources += [r for r in self._around(end.vertex) if not self._runs_in(r, live)]
+            for index, source in enumerate(sources):
+                for hop in self._out.get(source, ()):
+                    if hop.outcome is end.outcome and hop.branch is None:
+                        for hops in self._onward(hop, target, frozenset(), live):
+                            yield _Route(hops, end, closes=source if index else None)
+        # 2. The start of a branch of a region the run is in. A branch may
+        #    also end without running an action, and the region with it.
+        for region, started in list(self._active.items()):
+            for hop in self._out.get(region, ()):
+                if hop.branch is not None and hop.branch not in started:
+                    for hops in self._onward(hop, target, frozenset(), live):
+                        yield _Route(hops)
+        if terminal:
+            return
+        # 3. A halted edge of an action that still runs, or of a region around
+        #    it: a reactive node starts the next action, then halts the old one.
+        for vertex in live:
+            for index, source in enumerate((vertex, *self._around(vertex))):
+                doomed = [v for v in live if v == vertex or (index and source in self._around(v))]
+                rest = [v for v in live if v not in doomed]
+                for hop in self._out.get(source, ()):
+                    if hop.outcome is Outcome.HALTED and hop.branch is None:
+                        for hops in self._onward(hop, target, frozenset(), rest):
+                            yield _Route(hops, None, tuple(doomed), source if index else None)
+
+    def _onward(
+        self, hop: _Hop, target: str, passed: frozenset[str], live: list[str]
+    ) -> Iterator[tuple[_Hop, ...]]:
+        """Follow a hop to ``target``, through regions and the ends of branches.
+
+        A region vertex and the two ends of its branches are not actions: no
+        transition of the run says the run is there. A hop into a region goes
+        on with the start of one of its branches; a hop to the end of a
+        branch goes on with the region ending the same way, which it can only
+        do when no action still runs in it.
+        """
+        reached = hop.target
+        if reached == target:
+            yield (hop,)
+            return
+        if reached in passed:
+            return
+        kind = self._kinds[reached]
+        if kind is VertexKind.PARALLEL:
+            for onward in self._out.get(reached, ()):
+                if onward.branch is not None:
+                    for hops in self._onward(onward, target, passed | {reached}, live):
+                        yield (hop, *hops)
+        elif kind in _BRANCH_ENDS:
+            region = self._region_of[reached]
+            if region is None or self._runs_in(region, live):
+                return
+            ends_as = Outcome.SUCCESS if kind is VertexKind.BRANCH_SUCCESS else Outcome.FAILURE
+            for onward in self._out.get(region, ()):
+                if onward.outcome is ends_as and onward.branch is None:
+                    for hops in self._onward(onward, target, passed | {reached}, live):
+                        yield (hop, *hops)
+
+    def _runs_in(self, region: str, live: list[str]) -> bool:
+        return any(region in self._around(vertex) for vertex in live)
+
+    def _take(self, route: _Route, target: str) -> None:
+        """Move the run along a route: loose ends, regions and halts follow."""
+        if route.end in self._ends:
+            self._ends.remove(route.end)
+        for vertex in route.dooms:
+            self._doomed[vertex] = target
+        if route.closes is not None:
+            self._leave(route.closes)
+        for hop in route.hops:
+            if hop.source in self._kinds and self._kinds[hop.source] in _BRANCH_ENDS:
+                continue  # pragma: no cover - a branch end has no edges of its own
+            if hop.branch is not None:
+                self._active.setdefault(hop.source, set()).add(hop.branch)
+            reached = self._kinds[hop.target]
+            if reached is VertexKind.PARALLEL and hop.target != target:
+                self._leave(hop.target)  # entered anew: no branch has started
+                self._active[hop.target] = set()
+            elif reached in _BRANCH_ENDS and hop is not route.hops[-1]:
+                region = self._region_of[hop.target]
+                if region is not None:
+                    self._leave(region)  # the region ended with this branch
+
+    def _leave(self, region: str) -> None:
+        """The run left a region: its branches and what ended in them are done with."""
+        for active in list(self._active):
+            if active == region or region in self._around(active):
+                del self._active[active]
+        self._ends = [end for end in self._ends if region not in self._around(end.vertex)]
+
+    # ---------------------------------------------------------------- guards ---
+
+    def _judge(self, route: _Route) -> tuple[bool, dict[Literal, None], dict[Literal, None]]:
+        """Whether the run lets a route have been taken, with its open and its false terms.
+
+        A hop is one edge with a formula for a guard, or (on the walk's
+        graph) several edges with one alternative each. Either way it can
+        have been taken when one alternative has no term the run showed to
+        be false. A term the run did not show rules nothing out. A route can
+        have been taken when each of its hops can.
+        """
+        possible = True
+        open_terms: dict[Literal, None] = {}
+        false_terms: dict[Literal, None] = {}
+        for index, hop in enumerate(route.hops):
+            exact = index == 0 and hop.outcome is not Outcome.HALTED and hop.branch is None
+            alternatives = [alt for edge in hop.edges for alt in edge.guard.alternatives or ((),)]
+            can = False
+            refuted: dict[Literal, None] = {}
+            for alternative in alternatives:
+                contradicted = [
+                    literal for literal in alternative if self._seen(literal, exact) is False
+                ]
+                can = can or not contradicted
+                (refuted if contradicted else open_terms).update(
+                    dict.fromkeys(contradicted or alternative)
+                )
+            if not can:
+                possible = False
+                false_terms.update(refuted)
+        return possible, open_terms, false_terms
+
+    def _checks(self, route: _Route, terms: dict[Literal, None]) -> tuple[Check, ...]:
+        epochs: dict[str, set[int]] = {}
+        for hop in route.hops:
+            for edge in hop.edges:
+                for literal in edge.guard.literals:
+                    epochs.setdefault(literal.condition.key, set()).add(literal.condition.epoch)
+        return tuple(
+            Check(
                 str(literal),
                 self._seen(literal) is not None,
                 literal.operator_label,
                 literal.condition.epoch,
                 repeated=len(epochs[literal.condition.key]) > 1,
             )
+            for literal in terms
+        )
 
-        possible = False
-        open_terms: dict[Literal, None] = {}
-        false_terms: dict[Literal, None] = {}
-        for alternative in alternatives:
-            contradicted = [literal for literal in alternative if self._seen(literal) is False]
-            possible = possible or not contradicted
-            (false_terms if contradicted else open_terms).update(
-                dict.fromkeys(contradicted or alternative)
-            )
-        if possible:
-            return None, tuple(check(literal) for literal in open_terms)
-        terms = " and ".join(check(literal).text() for literal in false_terms)
-        message = f"{step}: the run shows that {terms} did not hold"
-        return self._deviation(Reason.GUARD, cursor.vertex, outcome, target, message), ()
-
-    def _seen(self, literal: Literal) -> bool | None:
+    def _seen(self, literal: Literal, exact: bool = True) -> bool | None:
         """Whether the run showed a guard term to hold, or ``None`` if it did not show.
 
         A term is a condition at an epoch. Only the result of that condition
-        after that many writes decides it.
+        after that many writes decides it. ``exact`` is for the edge an
+        action leaves when it ended: the run counts writes from there, like
+        the graph. Anywhere else (a halted edge, an edge of a region) only a
+        check before any write can be matched, and inside a region none once
+        a write was seen there.
         """
         condition = literal.condition
+        if self._blind and self._active:
+            return None
+        if not exact and (self._writes != 0 or condition.epoch != 0):
+            return None
         seen = self._observed.get((condition.key, condition.epoch))
         return None if seen is None else seen == literal.positive
 
@@ -828,6 +1133,21 @@ class Tracker:
 
     def _name(self, vertex: str) -> str:
         return self._names[vertex] if vertex in self._names else vertex.upper()
+
+
+def _hops(graph: ActionGraph) -> dict[str, tuple[_Hop, ...]]:
+    """The edges of a graph, grouped by source, outcome, branch and target."""
+    grouped: dict[str, dict[tuple[Outcome | None, int | None, str], list[Edge]]] = {}
+    for edge in graph.edges:
+        key = (edge.outcome, edge.branch, edge.target)
+        grouped.setdefault(edge.source, {}).setdefault(key, []).append(edge)
+    return {
+        source: tuple(
+            _Hop(source, outcome, branch, target, tuple(edges))
+            for (outcome, branch, target), edges in hops.items()
+        )
+        for source, hops in grouped.items()
+    }
 
 
 def _after(epoch: int) -> str:

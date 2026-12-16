@@ -1,10 +1,8 @@
-v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a2-reactive.xml:15: info (under approximation): ForceSuccess hides the failure of ActGuarded: the tree goes on as if it worked [masked-failure BH101]
+v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a2-reactive.xml:15: info: ForceSuccess hides the failure of ActGuarded: the tree goes on as if it worked [masked-failure BH101]
     node: Sequence/ForceSuccess
     edge: ActGuarded --[failure and ready == true]--> ActReactEnd  (Sequence/ForceSuccess/ReactiveSequence/ActGuarded, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a2-reactive.xml:19)
     edge: ActGuarded --[failure and !(ready == true)]--> ActWait  (Sequence/ForceSuccess/ReactiveSequence/ActGuarded, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a2-reactive.xml:19)
-    approximated: Sequence/ForceSuccess/ReactiveSequence
-info (under approximation): 2 of 3 actions end the tree when they fail, with nothing else tried: ActWait and ActReactEnd [unhandled-failure BH201]
+info: 2 of 3 actions end the tree when they fail, with nothing else tried: ActWait and ActReactEnd [unhandled-failure BH201]
     edge: ActWait --[failure]--> FAILURE  (Sequence/ReactiveFallback/ActWait, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a2-reactive.xml:26)
     edge: ActReactEnd --[failure]--> FAILURE  (Sequence/ActReactEnd, v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a2-reactive.xml:30)
-    approximated: Sequence/ReactiveFallback
 2 findings: 2 info

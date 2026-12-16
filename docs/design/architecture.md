@@ -111,7 +111,12 @@ branch points are expanded into guards on the edges. For BT.CPP v4 a third
 continuation says where to go when a node is skipped
 ([ADR 0009](adr/0009-bt-cpp-v4-skipped.md)).
 
-Nodes that Phase 1 cannot model exactly are walked with a documented
+A loop is a continuation that points back to its child, so the graph can have
+cycles. A reactive node gives the actions below it a third way to end,
+*halted*, and a `Parallel` is a region whose branches run at the same time
+([ADR 0021](adr/0021-loops-halted-edges-and-parallel-regions.md)).
+
+Nodes the walk cannot model exactly are walked with a documented
 approximation and reported as diagnostics
 ([ADR 0004](adr/0004-approximate-and-report.md)).
 
@@ -141,7 +146,7 @@ and review the diff in a pull request.
 - **Text**: `A --[failure and not BatteryOK]--> B`, one transition per line.
 - **Mermaid**: renders on GitHub, GitLab and in these docs.
 - **DOT**: for Graphviz, large graphs and image export.
-- **JSON**: a versioned document (`beehave.action-graph`, version 2) for
+- **JSON**: a versioned document (`beehave.action-graph`, version 3) for
   other tools. It is described by a published JSON Schema
   (`beehave.schema`, `beehave schema`), and carries the phase view next to
   the action graph.
@@ -149,8 +154,9 @@ and review the diff in a pull request.
   phase view. It takes status events from a host page; it has no build step
   and makes no network request (`beehave/viewer/`).
 
-Failure edges are always dashed, so the graph still reads in greyscale and for
-colour-blind readers.
+Failure edges are always dashed and halted edges thick, so the graph still
+reads in greyscale and for colour-blind readers. A parallel region is drawn as
+a frame around its actions.
 
 Text, Mermaid and DOT show the tree's names, or the operator labels of the
 project's ontology with `labels="operator"`. The labels are an annotation on
@@ -200,7 +206,7 @@ See [ADR 0005](adr/0005-python-minimal-dependencies.md).
 | Support a new built-in node | `BUILTINS` in the parser, a `Semantics` member, a rule in `walk.py`, tests. |
 | Support a new tree format | A new module in `beehave/parsers/` producing a `Document`. |
 | Add an output format | A new module in `beehave/render/` and an entry in `FORMATS`. |
-| Add a field to the JSON | `beehave/render/json.py` and `beehave/schemas/action-graph-2.json` (and its copy in `docs/schema/`); the tests refuse a field the schema does not describe. Only add: see the compatibility promise in [ADR 0018](adr/0018-phase-view-schema-and-viewer.md). |
+| Add a field to the JSON | `beehave/render/json.py` and `beehave/schemas/action-graph-3.json` (and its copy in `docs/schema/`); the tests refuse a field the schema does not describe. Only add: see the compatibility promise in [ADR 0018](adr/0018-phase-view-schema-and-viewer.md). |
 | Add a metric | `beehave/stats.py`. |
 | Add a lint rule | A `Rule` in `beehave/rules.py` (a new ID, never a reused one), a check in `beehave/gaps.py`, tests, and a run on the public trees ([results](gap-report-results.md)). |
 | Feed live status from a runtime | Nothing in Beehave: call `beehave.live.Tracker.feed` from your adapter, or write trace lines. |

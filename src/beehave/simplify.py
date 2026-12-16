@@ -37,6 +37,10 @@ DEFAULT_MAX_GUARD_ATOMS = 16
 def simplify_guards(graph: ActionGraph, *, max_atoms: int = DEFAULT_MAX_GUARD_ATOMS) -> ActionGraph:
     """Merge edges that share source, outcome and target, and simplify their guards.
 
+    The graph may have cycles and parallel regions: only the edges between
+    the same two vertices are looked at, an edge back to its own source
+    included, so a loop, a halted edge and a region's branches all survive.
+
     Args:
         graph: An action graph, usually straight from the walk.
         max_atoms: The most distinct checks a merged guard may have and still
@@ -49,13 +53,17 @@ def simplify_guards(graph: ActionGraph, *, max_atoms: int = DEFAULT_MAX_GUARD_AT
         implicants. Vertices are untouched; edges keep their order, and the
         checks of a guard are written in the order the tree makes them.
     """
-    groups: dict[tuple[str, Outcome | None, str], list[Edge]] = {}
+    # Edges are only merged when they say the same thing apart from the guard:
+    # a halted edge is never merged with a success or a failure edge, nor the
+    # starts of two branches of a parallel region with each other.
+    groups: dict[tuple[str, Outcome | None, int | None, str], list[Edge]] = {}
     for edge in graph.edges:
-        groups.setdefault((edge.source, edge.outcome, edge.target), []).append(edge)
+        key = (edge.source, edge.outcome, edge.branch, edge.target)
+        groups.setdefault(key, []).append(edge)
 
     edges: list[Edge] = []
     diagnostics: list[Diagnostic] = []
-    for (source, outcome, target), group in groups.items():
+    for (source, outcome, branch, target), group in groups.items():
         alternatives = [alt for edge in group for alt in edge.guard.alternatives or ((),)]
         atoms = dict.fromkeys(lit.condition for alt in alternatives for lit in alt)
         if len(alternatives) > 1 and len(atoms) > max_atoms:
@@ -72,7 +80,7 @@ def simplify_guards(graph: ActionGraph, *, max_atoms: int = DEFAULT_MAX_GUARD_AT
             continue
         guard = _minimise(alternatives, _in_check_order(alternatives, list(atoms)))
         if guard is not None:
-            edges.append(Edge(source, target, outcome, guard))
+            edges.append(Edge(source, target, outcome, guard, branch))
     return replace(
         graph,
         edges=tuple(edges),

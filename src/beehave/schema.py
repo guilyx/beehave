@@ -13,12 +13,14 @@ tests validate every example against the schema.
 Compatibility: the number in a schema's file name is the ``version`` of the
 documents it describes. Within one version fields are only added, and the
 schema lets unknown fields through, so a reader must ignore the fields it does
-not know. Removing, renaming or redefining a field gives a new version and a
-new file.
+not know. Removing, renaming or redefining a field, or a new value in a
+closed list, gives a new version and a new file, next to the old one.
 
-Only the schema of the version this Beehave writes is shipped. Version 1 of
-the action graph (a guard as one flat list of terms) was never published as a
-schema, so there is no ``action-graph-1.json``.
+Every published schema stays shipped: version 3 is what this Beehave writes
+(:data:`SCHEMAS`), and version 2, written by Beehave 0.5 to 0.9, is still
+there for the documents those releases wrote (``json_schema(version=2)``).
+Version 1 of the action graph (a guard as one flat list of terms) was never
+published as a schema, so there is no ``action-graph-1.json``.
 """
 
 from __future__ import annotations
@@ -29,43 +31,60 @@ from typing import Any
 
 from beehave.errors import BeehaveError
 
-SCHEMAS = {"action-graph": "action-graph-2.json"}
-"""Schema file by document name. ``action-graph`` is ``beehave graph -f json``."""
+SCHEMAS = {"action-graph": "action-graph-3.json"}
+"""Schema file by document name, for the version this Beehave writes.
+``action-graph`` is ``beehave graph -f json``."""
+
+SCHEMA_VERSIONS = {"action-graph": {2: "action-graph-2.json", 3: "action-graph-3.json"}}
+"""Every published schema file, by document name and document ``version``."""
 
 
-def schema_text(name: str = "action-graph") -> str:
+def schema_text(name: str = "action-graph", version: int | None = None) -> str:
     """Return a schema as the JSON text that is shipped and published.
 
     Args:
         name: The document name, a key of :data:`SCHEMAS`.
+        version: The document ``version`` the schema describes. Default: the
+            version this Beehave writes.
 
     Raises:
-        beehave.BeehaveError: If there is no schema with this name.
+        beehave.BeehaveError: If there is no schema with this name, or none
+            for this version.
     """
     try:
         filename = SCHEMAS[name]
     except KeyError:
         msg = f"no schema named '{name}'; there is: {', '.join(sorted(SCHEMAS))}"
         raise BeehaveError(msg) from None
+    if version is not None:
+        versions = SCHEMA_VERSIONS[name]
+        if version not in versions:
+            known = ", ".join(str(number) for number in sorted(versions))
+            msg = f"no schema for version {version} of '{name}'; there is: {known}"
+            raise BeehaveError(msg)
+        filename = versions[version]
     return (files("beehave") / "schemas" / filename).read_text(encoding="utf-8")
 
 
-def json_schema(name: str = "action-graph") -> dict[str, Any]:
+def json_schema(name: str = "action-graph", version: int | None = None) -> dict[str, Any]:
     """Return a schema as Python data (JSON Schema, draft-07).
 
     Args:
         name: The document name, a key of :data:`SCHEMAS`.
+        version: The document ``version`` the schema describes. Default: the
+            version this Beehave writes.
 
     Raises:
-        beehave.BeehaveError: If there is no schema with this name.
+        beehave.BeehaveError: If there is no schema with this name, or none
+            for this version.
 
     Example:
         >>> import beehave
         >>> beehave.json_schema()["properties"]["schema"]["const"]
         'beehave.action-graph'
     """
-    schema: dict[str, Any] = json.loads(schema_text(name))
+    schema: dict[str, Any] = json.loads(schema_text(name, version))
     return schema
 
 
-__all__ = ["SCHEMAS", "json_schema", "schema_text"]
+__all__ = ["SCHEMAS", "SCHEMA_VERSIONS", "json_schema", "schema_text"]

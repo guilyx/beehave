@@ -14,4 +14,4 @@ transitions    7
 longest guard  0 terms (simplified)
 approximated   Selector(memory=False) ×1
 
-warning: Selector(memory=False) "Demo Tree": walked like a Fallback; its conditions are re-checked every tick, but preemption edges are not shown yet [approximated]
+warning: Selector(memory=False) "Demo Tree": its earlier children end it or start an action on every tick, so a later child could never keep running (if such a child only checks something, list it under 'conditions' in beehave.yaml); walked like a Fallback, with no edges for halted actions [approximated]

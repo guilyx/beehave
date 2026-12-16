@@ -345,8 +345,82 @@ def test_text_shows_each_changed_field() -> None:
         "~ action RetryUntilSuccessful/go: type Act -> Move",
         "~ action RetryUntilSuccessful/go: ports {speed=1} -> {speed=2}",
         "~ action RetryUntilSuccessful/go: notes [retry ×3] -> [retry ×5]",
-        "transitions: 3 of 3 kept, 3 now; precision 1.00, recall 1.00, F1 1.00",
+        (
+            "~ RetryUntilSuccessful/go --[failure]--> RetryUntilSuccessful/go: "
+            "guard - [fewer than 3 attempts failed]"
+        ),
+        (
+            "~ RetryUntilSuccessful/go --[failure]--> RetryUntilSuccessful/go: "
+            "guard + [fewer than 5 attempts failed]"
+        ),
+        "~ RetryUntilSuccessful/go --[failure]--> FAILURE: guard - [3 attempts failed]",
+        "~ RetryUntilSuccessful/go --[failure]--> FAILURE: guard + [5 attempts failed]",
+        "transitions: 4 of 4 kept, 4 now; precision 1.00, recall 1.00, F1 1.00",
     ]
+
+
+# ------------------------------------------- loops, halted edges, regions ---
+
+
+def test_a_halted_edge_is_a_transition_like_any_other() -> None:
+    old = "<Sequence><IsReady/><Survey/></Sequence>"
+    new = "<ReactiveSequence><IsReady/><Survey/></ReactiveSequence>"
+
+    result = diff(old, new)
+
+    assert [line for line in result.to_text().splitlines() if "halted" in line] == [
+        "+ ReactiveSequence/Survey --[halted and not IsReady]--> FAILURE"
+    ]
+
+
+def test_a_loop_is_a_transition_back() -> None:
+    old = "<Survey/>"
+    new = "<KeepRunningUntilFailure><Survey/></KeepRunningUntilFailure>"
+
+    result = diff_graphs(graph(old), graph(new.replace("<Survey/>", '<Survey name="Survey"/>')))
+
+    assert "SUCCESS became unreachable" in result.to_text()
+
+
+def test_a_parallel_region_is_matched_by_path_and_its_thresholds_are_notes() -> None:
+    old = '<Parallel success_threshold="2"><Arm/><Scan/></Parallel>'
+    new = '<Parallel success_threshold="1"><Arm/><Scan/></Parallel>'
+
+    result = diff(old, new)
+
+    assert result.to_text().splitlines() == [
+        "~ action Parallel: ports {success_threshold=2} -> {success_threshold=1}",
+        (
+            "~ action Parallel: notes [succeeds when all 2 branches succeed, fails when 1 "
+            "branch fails] -> [succeeds when 1 of 2 branches succeed, fails when 1 branch fails]"
+        ),
+        "transitions: 9 of 9 kept, 9 now; precision 1.00, recall 1.00, F1 1.00",
+    ]
+
+
+def test_a_branch_start_names_its_branch() -> None:
+    old = '<Parallel success_threshold="2"><Arm/><Scan/></Parallel>'
+    new = '<Parallel success_threshold="2"><Arm/><Scan/><Log/></Parallel>'
+
+    result = diff(old, new)
+
+    assert "+ Parallel --[branch 3]--> Parallel/Log" in result.to_text().splitlines()
+    assert "+ Parallel/Log --[success]--> Parallel: branch succeeded" in (
+        result.to_text().splitlines()
+    )
+    data = result.to_dict()["transitions"]["added"]
+    assert {"terminal": "branch succeeded", "path": "Parallel"} in [t["to"] for t in data]
+
+
+def test_a_moved_region_takes_its_branch_ends_along() -> None:
+    old = '<Sequence><Parallel success_threshold="2"><Arm/><Scan/></Parallel></Sequence>'
+    new = '<Fallback><Parallel success_threshold="2"><Arm/><Scan/></Parallel></Fallback>'
+
+    result = diff(old, new)
+
+    assert (action("Sequence/Parallel"), action("Fallback/Parallel")) in result.moved_actions
+    assert not result.added_transitions
+    assert not result.removed_transitions
 
 
 # ------------------------------------------------------- simplified guards ---

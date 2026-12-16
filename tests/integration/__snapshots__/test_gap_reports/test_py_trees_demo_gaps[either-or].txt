@@ -2,5 +2,5 @@ warning (under approximation): when Task 1 fails, Task 2 runs next, although it 
     node: Root/Tasks/Either Or/Chooser/Option 1/Task 1
     edge: Task 1 --[failure and either_or/2 == True]--> Task 2
     edge: START --[Joystick 1 and Joystick 2 and (joystick_one == 'enabled' xor joystick_two == 'enabled') and not either_or/1 == True and either_or/2 == True]--> Task 2
-    approximated: Root, Root/Tasks, Root/Tasks/Either Or/Chooser
+    approximated: Root
 1 finding: 1 warning

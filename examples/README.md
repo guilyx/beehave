@@ -34,8 +34,12 @@ What to look for:
   the fallback moves on to the mission and the drone would start again. The
   XML hides this; the graph shows it as one arrow.
 - When `IsBatteryOK` does not hold, the drone skips the survey and flies home.
-- The failsafe is reactive. Phase 1 walks it like a plain fallback and says
-  so in a warning; preemption edges come in Phase 2.
+- The failsafe is reactive: the thick `halted` arrows say that every mission
+  action is stopped, and `LandNow` started, as soon as `IsBatteryCritical`
+  holds. If it stops holding while `LandNow` runs, the mission starts again
+  from `Arm`.
+- `FlyToWaypoint` is retried: the failure arrow back to itself is taken while
+  fewer than 3 attempts failed.
 
 ```mermaid
 ---
@@ -64,25 +68,36 @@ flowchart TD
     start -->|"not IsBatteryCritical"| a2
     a1 -->|"success"| success
     a1 -.->|"failure"| a2
+    a1 ==>|"halted and not IsBatteryCritical"| a2
     a2 -->|"success"| a3
     a2 -.->|"failure"| failure
+    a2 ==>|"halted and IsBatteryCritical"| a1
     a3 -->|"success and IsBatteryOK"| a4
     a3 -->|"success and not IsBatteryOK"| a6
     a3 -.->|"failure"| failure
+    a3 ==>|"halted and IsBatteryCritical"| a1
     a4 -->|"success"| a5
-    a4 -.->|"failure"| a6
+    a4 -.->|"failure and fewer than 3 attempts failed"| a4
+    a4 -.->|"failure and 3 attempts failed"| a6
+    a4 ==>|"halted and IsBatteryCritical"| a1
     a5 -->|"success"| a6
     a5 -.->|"failure"| a6
+    a5 ==>|"halted and IsBatteryCritical"| a1
     a6 -->|"success"| a9
     a6 -.->|"failure"| a7
+    a6 ==>|"halted and IsBatteryCritical"| a1
     a7 -->|"success"| a8
     a7 -.->|"failure"| failure
+    a7 ==>|"halted and IsBatteryCritical"| a1
     a8 -->|"success"| a9
     a8 -.->|"failure"| failure
+    a8 ==>|"halted and IsBatteryCritical"| a1
     a9 -->|"success"| a10
     a9 -.->|"failure"| failure
+    a9 ==>|"halted and IsBatteryCritical"| a1
     a10 -->|"success"| success
     a10 -.->|"failure"| failure
+    a10 ==>|"halted and IsBatteryCritical"| a1
     classDef start fill:#1b1813,stroke:#1b1813,stroke-width:1.5px,color:#f5f0e9
     classDef action fill:#fdfbf9,stroke:#1b1813,stroke-width:1.5px,color:#1b1813
     classDef success fill:#107550,stroke:#fdfbf9,stroke-width:2px,color:#fdfbf9
@@ -92,8 +107,9 @@ flowchart TD
     class success success
     class failure failure
     linkStyle 0,1 stroke:#1b1813,stroke-width:1.75px
-    linkStyle 2,4,6,7,9,11,13,15,17,19,21 stroke:#107550,stroke-width:1.75px
-    linkStyle 3,5,8,10,12,14,16,18,20,22 stroke:#b93917,stroke-width:1.75px,stroke-dasharray:7 4
+    linkStyle 2,5,8,9,12,16,19,22,25,28,31 stroke:#107550,stroke-width:1.75px
+    linkStyle 3,6,10,13,14,17,20,23,26,29,32 stroke:#b93917,stroke-width:1.75px,stroke-dasharray:7 4
+    linkStyle 4,7,11,15,18,21,24,27,30,33 stroke:#063e7d,stroke-width:3px
 ```
 
 ## Mobile robot: navigate to a goal
@@ -218,7 +234,8 @@ flowchart TD
     a1 -->|"success and not IsObjectReachable"| a8
     a1 -.->|"failure"| a8
     a2 -->|"success"| a3
-    a2 -.->|"failure"| a8
+    a2 -.->|"failure and fewer than 3 attempts failed"| a2
+    a2 -.->|"failure and 3 attempts failed"| a8
     a3 -->|"success"| a4
     a3 -.->|"failure"| a8
     a4 -->|"success"| a5
@@ -251,8 +268,8 @@ flowchart TD
     class success success
     class failure failure
     linkStyle 0 stroke:#1b1813,stroke-width:1.75px
-    linkStyle 1,2,4,6,8,10,12,13,15,17,19,21,23,25,27 stroke:#107550,stroke-width:1.75px
-    linkStyle 3,5,7,9,11,14,16,18,20,22,24,26,28 stroke:#b93917,stroke-width:1.75px,stroke-dasharray:7 4
+    linkStyle 1,2,4,7,9,11,13,14,16,18,20,22,24,26,28 stroke:#107550,stroke-width:1.75px
+    linkStyle 3,5,6,8,10,12,15,17,19,21,23,25,27,29 stroke:#b93917,stroke-width:1.75px,stroke-dasharray:7 4
 ```
 
 ## Every example in three formats
@@ -302,10 +319,14 @@ START --[battery critical]--> Emergency landing
 START --[battery not critical]--> Arming the motors
 Emergency landing --[success]--> SUCCESS
 Emergency landing --[failure]--> Arming the motors
+Emergency landing --[interrupted because battery not critical]--> Arming the motors
 Arming the motors --[success]--> Taking off
 Arming the motors --[failure]--> FAILURE
+Arming the motors --[interrupted because battery critical]--> Emergency landing
 Taking off --[success and battery OK for the survey]--> Flying to survey_point
 Taking off --[success and battery too low for the survey]--> Flying home
+Taking off --[failure]--> FAILURE
+Taking off --[interrupted because battery critical]--> Emergency landing
 ...
 ```
 
@@ -333,7 +354,8 @@ START -> Arm ok -> TakeOff ok -> FlyToWaypoint ok -> CaptureImage ok -> FlyHome 
 | --- | --- |
 | `aerial/traces/nominal.jsonl` | A survey flight where everything works. |
 | `aerial/traces/divert.jsonl` | `FlyHome` fails, and the fallback lands somewhere else. |
-| `aerial/traces/retry.jsonl` | `FlyToWaypoint` fails once and is tried again: a step the graph does not show yet, flagged as a known approximation. |
+| `aerial/traces/retry.jsonl` | `FlyToWaypoint` fails once and is tried again: the run follows the edge back of the retry. |
+| `aerial/traces/failsafe.jsonl` | The battery turns critical in flight: `FlyToWaypoint` is halted and the run follows its `halted` edge to `LandNow`. |
 | `mobile/traces/recovery.jsonl` | `FollowPath` fails while stuck: back up, plan again. |
 
 The traces were made by Beehave's reference interpreter with chosen outcomes

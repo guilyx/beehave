@@ -458,8 +458,10 @@ def test_graph_hashes_agree_with_graph_equality(spec: Spec, other: Spec) -> None
 # Custom nodes the config gives a preset. The loops never end when nothing
 # changes between iterations, and in these runs nothing does (every condition
 # and every action keeps its value), so a loop either ends in its first pass
-# or never: the interpreter reports that as "stuck", and the graph has no edge
-# to follow at that point.
+# or never: the interpreter reports that as "stuck". In the graph, the loop
+# then leads back to an action that already ran, or has no edge to follow when
+# its child runs no action. Runs where things do change between iterations
+# are in test_hard_cases_match_execution.
 PRESET_CONFIG = config_from_dict(
     {
         "conditions": list(CONDITIONS),
@@ -566,7 +568,8 @@ def follow_or_stuck(
         current = matching[0].target
         if current in (SUCCESS, FAILURE):
             return trace, current == SUCCESS
-        assert len(trace) <= len(graph.actions), "the graph loops"
+        if index[current] in trace:
+            return trace, None  # round the loop again, with the same results
         trace.append(index[current])
 
 
@@ -594,9 +597,7 @@ def test_presets_agree_with_execution(spec: Spec, data: st.DataObject) -> None:
     assert follow_or_stuck(graph, values, outcomes) == (run.trace, result)
     assert follow_or_stuck(simplified, values, outcomes) == (run.trace, result)
     assert_same_guards(graph, simplified)
-    # Every diagnostic is about a loop whose edges back to its child are missing.
-    for diagnostic in graph.diagnostics:
-        assert "the edges back to the child are not shown yet" in diagnostic.message
+    assert {d.code for d in graph.diagnostics} <= {"approximated"}
 
 
 # ---------------------------------------------------- bookkeeping actions ---

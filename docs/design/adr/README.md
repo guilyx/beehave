@@ -26,6 +26,7 @@ new ADR that supersedes the old one.
 | [0018](0018-phase-view-schema-and-viewer.md) | Collapse the graph into phase visits, publish the JSON as a schema, and ship a static viewer | Accepted |
 | [0019](0019-live-status-without-a-transport.md) | Track live action status in a pure library, define a wire format, and ship no transport | Accepted |
 | [0020](0020-gap-report-and-lint-rules.md) | Find gaps with lint rules, and keep the noise low | Accepted |
+| [0021](0021-loops-halted-edges-and-parallel-regions.md) | Draw loops, halted actions and parallel regions | Accepted |
 
 To propose a decision, copy [the template](template.md), take the next number,
 and open a pull request. Discussion happens on the pull request.

@@ -15,6 +15,7 @@
   --bh-accent-line: #8f5d04;
   --bh-success: #107550;
   --bh-failure: #b93917;
+  --bh-halted: #063e7d;
   --bh-on-status: #fdfbf9;
   --bh-edge: #1b1813;
   --bh-focus: #063e7d;
@@ -36,6 +37,7 @@
     --bh-accent-line: #ecb42e;
     --bh-success: #60c99a;
     --bh-failure: #eb7a52;
+  --bh-halted: #6da0d1;
     --bh-on-status: #1b1813;
     --bh-edge: #e4ddd2;
     --bh-focus: #6da0d1;
@@ -55,6 +57,7 @@
   --bh-accent-line: #ecb42e;
   --bh-success: #60c99a;
   --bh-failure: #eb7a52;
+  --bh-halted: #6da0d1;
   --bh-on-status: #1b1813;
   --bh-edge: #e4ddd2;
   --bh-focus: #6da0d1;
@@ -115,6 +118,9 @@ button[aria-pressed="true"] { background: var(--bh-inverse); color: var(--bh-on-
 .now li { padding-left: 14px; border-left: 3px solid var(--bh-edge); margin-top: 3px; }
 .now li.success { border-left-color: var(--bh-success); }
 .now li.failure { border-left: 3px dashed var(--bh-failure); }
+.now li.halted { border-left: 5px solid var(--bh-halted); padding-left: 12px; }
+.now li.loop { border-left-style: dotted; }
+.now li.branch { border-left-color: var(--bh-border); }
 .now li .if { font: 400 12px/1.2 var(--bh-font-mono); color: var(--bh-text-2); }
 .now li .to { font-weight: 600; }
 
@@ -137,6 +143,13 @@ svg text { font-family: var(--bh-font-sans); fill: var(--bh-text); }
 .row.success .name, .row.failure .name { fill: var(--bh-on-status); }
 .row.skipped .shape { stroke: var(--bh-border); stroke-dasharray: 4 3; }
 .row.unphased .shape { stroke-dasharray: 4 3; }
+.row.parallel .shape { fill: var(--bh-sunken); }
+.row.branch_success .shape { stroke: var(--bh-success); }
+.row.branch_failure .shape { stroke: var(--bh-failure); stroke-dasharray: 4 3; }
+.row.branch_success .name, .row.branch_failure .name { font-size: 11px; font-weight: 500; }
+.row.branch_success .name { fill: var(--bh-success); }
+.row.branch_failure .name { fill: var(--bh-failure); }
+.region { fill: none; stroke: var(--bh-border); stroke-width: 1.5; stroke-dasharray: 6 4; }
 
 .row.is-success .mark { fill: var(--bh-success); }
 .row.is-failure .mark { fill: var(--bh-failure); }
@@ -154,7 +167,12 @@ svg text { font-family: var(--bh-font-sans); fill: var(--bh-text); }
 .edge { fill: none; stroke: var(--bh-edge); stroke-width: 1.75; }
 .edge.success { stroke: var(--bh-success); }
 .edge.failure { stroke: var(--bh-failure); stroke-dasharray: 7 4; }
+.edge.halted { stroke: var(--bh-halted); stroke-width: 3.5; }
+.edge.branch { stroke: var(--bh-border); }
+.edge.loop { stroke-dasharray: 1.5 5; stroke-linecap: round; stroke-width: 2.5; }
 .head { fill: var(--bh-edge); }
+.head.halted { fill: var(--bh-halted); }
+.head.branch { fill: var(--bh-border); }
 .head.success { fill: var(--bh-success); }
 .head.failure { fill: var(--bh-failure); }
 .guard {
@@ -169,6 +187,8 @@ svg text { font-family: var(--bh-font-sans); fill: var(--bh-text); }
 .focused .link.hot, .focused .link.taken { opacity: 1; }
 .link.taken .edge { stroke-width: 2.5; }
 .link.hot .edge { stroke-width: 3.5; }
+.link.taken .edge.halted, .link.hot .edge.halted { stroke-width: 4.5; }
+.link.rail.taken .edge.stub:not(.taken) { stroke-width: 2; opacity: 0.45; }
 .link.hot .guard { fill: var(--bh-text); font-weight: 600; }
 
 footer { margin-top: 12px; font-size: 12px; color: var(--bh-text-2); }

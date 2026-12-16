@@ -11,7 +11,7 @@ from beehave.render._common import (
     box_names,
     display_names,
     edge_label,
-    phase_edge_labels,
+    phase_arrows,
 )
 
 if TYPE_CHECKING:
@@ -32,7 +32,9 @@ def to_text(
             the labels of the project's ontology where it has one.
         view: ``"actions"`` is the action graph; ``"phases"`` collapses it
             into phase visits (``Transit --[failure]--> Return``) and lists
-            the actions of each phase after the transitions.
+            the actions of each phase after the transitions. Halted
+            transitions into one box for one reason share a line, with every
+            box they leave before the arrow.
 
     Raises:
         beehave.BeehaveError: For ``view="phases"``, if no action has a phase.
@@ -45,7 +47,7 @@ def to_text(
         label = edge_label(edge, labels)
         arrow = f"--[{label}]-->" if label else "-->"
         lines.append(f"{names[edge.source]} {arrow} {names[edge.target]}")
-    notes = [(names[v.id], note) for v in graph.actions for note in v.notes]
+    notes = [(names[v.id], note) for v in graph.vertices for note in v.notes]
     if notes:
         lines += ["", "notes:"] + [f"  {name}: {note}" for name, note in notes]
     return "\n".join(lines) + "\n"
@@ -56,9 +58,12 @@ def _phases(graph: ActionGraph, labels: Labels | str) -> str:
     names = box_names(view, graph, labels)
     actions = display_names(graph, labels)
     lines = []
-    for edge, label in zip(view.edges, phase_edge_labels(view, graph, labels), strict=True):
-        arrow = f"--[{label}]-->" if label else "-->"
-        lines.append(f"{names[edge.source]} {arrow} {names[edge.target]}")
+    # Halted edges into one box for one reason are one line: a failsafe reads
+    # ``Takeoff, Transit, Return --[halted and BatteryCritical]--> Land``.
+    for arrow in phase_arrows(view, graph, labels):
+        sources = ", ".join(names[source] for source in arrow.sources)
+        link = f"--[{arrow.label}]-->" if arrow.label else "-->"
+        lines.append(f"{sources} {link} {names[arrow.target]}")
     lines += ["", "phases:"]
     lines += [f"  {p.label}: {', '.join(actions[a] for a in p.actions)}" for p in view.phases]
     return "\n".join(lines) + "\n"

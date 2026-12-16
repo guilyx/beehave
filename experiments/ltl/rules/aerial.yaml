@@ -10,13 +10,15 @@ rules:
     pattern: absence_after
     after: LandNow
     never: Arm
-  # A wrong "holds": true on the graph as drawn, false on the tree. The
-  # failsafe is reactive, so a critical battery interrupts the mission at any
-  # time, and those preemption edges are not in the graph yet.
+  # Violated, as it should be: the failsafe is reactive, so a critical battery
+  # interrupts the mission at any time. Before the graph had halted edges
+  # this rule held on the graph and was false on the tree.
   - id: no-emergency-landing-once-armed
     pattern: absence_after
     after: Arm
     never: LandNow
+  # Violated too: a failed flight is tried again, and the battery can turn
+  # critical during the next attempt. The emergency landing follows.
   - id: waypoint-failure-flies-home
     pattern: response
     trigger: { action: FlyToWaypoint, outcome: failure }

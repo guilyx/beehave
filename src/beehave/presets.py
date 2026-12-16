@@ -14,9 +14,9 @@ the node is walked by that rule instead::
         flag_port: done                       # the port that names the flag
 
 A preset fixes the node's kind (control or decorator), how many children it
-takes, and its walk rule. Presets whose loops or concurrency the graph cannot
-draw yet are walked as far as the rules allow and always reported
-(see :data:`PRESETS` and the configuration guide).
+takes, and its walk rule. Loops, reactive nodes and parallels are drawn like
+the built-in ones (ADR 0021), and reported like them when a tree does not let
+the walk draw them exactly (see :data:`PRESETS` and the configuration guide).
 """
 
 from __future__ import annotations
@@ -41,8 +41,9 @@ class Preset:
         min_children: The fewest children the node may have.
         max_children: The most children the node may have, or ``None``.
         summary: One line saying what the node does.
-        exact: Whether the walk reproduces every edge (some loop presets are
-            exact only when their child runs no action).
+        exact: Whether the walk has an exact rule for the node. Loops,
+            reactive nodes and parallels have one, and are still reported in
+            the trees where it cannot apply (ADR 0021).
         options: Option names, each with its allowed values (``None``: any
             text) and its default.
     """
@@ -105,13 +106,9 @@ _LIST: tuple[Preset, ...] = (
         Semantics.SEQUENCE_WITH_MEMORY,
         "BT.CPP SequenceWithMemory (SequenceStar in v3)",
     ),
-    _control(
-        "reactive_sequence", Semantics.REACTIVE_SEQUENCE, "BT.CPP ReactiveSequence", exact=False
-    ),
+    _control("reactive_sequence", Semantics.REACTIVE_SEQUENCE, "BT.CPP ReactiveSequence"),
     _control("fallback", Semantics.FALLBACK, "BT.CPP Fallback"),
-    _control(
-        "reactive_fallback", Semantics.REACTIVE_FALLBACK, "BT.CPP ReactiveFallback", exact=False
-    ),
+    _control("reactive_fallback", Semantics.REACTIVE_FALLBACK, "BT.CPP ReactiveFallback"),
     _control("if_then_else", Semantics.IF_THEN_ELSE, "BT.CPP IfThenElse", children=(2, 3)),
     _control(
         "while_do_else",
@@ -121,8 +118,8 @@ _LIST: tuple[Preset, ...] = (
         exact=False,
     ),
     _control("try_catch", Semantics.TRY_CATCH, "BT.CPP v4 TryCatch", children=(2, None)),
-    _control("parallel", Semantics.PARALLEL, "BT.CPP Parallel", exact=False),
-    _control("parallel_all", Semantics.PARALLEL_ALL, "BT.CPP v4 ParallelAll", exact=False),
+    _control("parallel", Semantics.PARALLEL, "BT.CPP Parallel"),
+    _control("parallel_all", Semantics.PARALLEL_ALL, "BT.CPP v4 ParallelAll"),
     _control(
         "pipeline_sequence",
         Semantics.PIPELINE_SEQUENCE,
@@ -147,13 +144,12 @@ _LIST: tuple[Preset, ...] = (
     _decorator("force_success", Semantics.FORCE_SUCCESS, "BT.CPP ForceSuccess"),
     _decorator("force_failure", Semantics.FORCE_FAILURE, "BT.CPP ForceFailure"),
     _decorator("pass_through", Semantics.PASS_THROUGH, "returns its child's result unchanged"),
-    _decorator("retry", Semantics.RETRY, "BT.CPP RetryUntilSuccessful", exact=False),
-    _decorator("repeat", Semantics.REPEAT, "BT.CPP Repeat", exact=False),
+    _decorator("retry", Semantics.RETRY, "BT.CPP RetryUntilSuccessful"),
+    _decorator("repeat", Semantics.REPEAT, "BT.CPP Repeat"),
     _decorator(
         "keep_running_until_failure",
         Semantics.KEEP_RUNNING_UNTIL_FAILURE,
         "BT.CPP KeepRunningUntilFailure",
-        exact=False,
     ),
     _decorator("timeout", Semantics.TIMEOUT, "BT.CPP Timeout", exact=False),
     _decorator("run_once", Semantics.RUN_ONCE, "BT.CPP v4 RunOnce", exact=False),
@@ -162,19 +158,16 @@ _LIST: tuple[Preset, ...] = (
         "until_success",
         Semantics.UNTIL_SUCCESS,
         "ticks its child again after each failure, until it succeeds; never fails",
-        exact=False,
     ),
     _decorator(
         "poll_until_success",
         Semantics.UNTIL_SUCCESS,
         "checks its child, usually a condition, until it succeeds; never fails",
-        exact=False,
     ),
     _decorator(
         "loop_until_flag",
         Semantics.LOOP_UNTIL_FLAG,
         "ticks its child again and again until a blackboard flag is set, then exits",
-        exact=False,
         options={
             "flag_port": (None, "flag"),
             "exit": (("success", "failure"), "success"),

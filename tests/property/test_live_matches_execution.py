@@ -21,13 +21,29 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from hypothesis import given, settings
+from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
 from beehave.flatten import flatten
+from beehave.ids import node_refs
 from beehave.live import Decoder, Encoder, Scheme, Status, Tracker, replay
+from beehave.model import Node, NodeKind
 from beehave.parsers import parse_string
 from beehave.parsers.btcpp_v4 import parse_string as parse_v4
+from beehave.simplify import simplify_guards
+from tests.property.test_hard_cases_match_execution import (
+    DONE,
+    FAILED,
+    LOOPS,
+    RUNNING,
+    Machine,
+    action_paths,
+    graph_for,
+    worlds,
+)
+from tests.property.test_hard_cases_match_execution import TREES as HARD_TREES
+from tests.property.test_hard_cases_match_execution import Spec as HardSpec
+from tests.property.test_hard_cases_match_execution import flat_tree as hard_flat_tree
 from tests.property.test_walk_matches_execution import (
     BOOKKEEPING_CONFIG,
     BOOKKEEPING_TREES,
@@ -319,3 +335,172 @@ def test_a_damaged_trace_is_flagged_the_same_on_both_graphs(
         log.append((t, index, turned[status] if turn else status))
 
     replay_on_both(flat, to_trace(log, flat), wire=False)
+
+
+# ------------------------------- loops, reactive nodes and parallel regions ---
+#
+# The ticking reference interpreter of test_hard_cases_match_execution.py runs
+# trees where actions take time, conditions change from tick to tick, nodes
+# are halted and a Parallel runs its children side by side. Its log is turned
+# into the status changes a runtime reports, and the tracker must follow the
+# run on the graph: every halt along a halted edge, every retry along an edge
+# back, every action of a Parallel inside its region. On a tree the walk
+# reports as exact there is no deviation, of any class.
+
+
+def hard_transitions(
+    flat: FlatTree, log: Sequence[tuple[Any, ...]], *, resets: bool
+) -> list[tuple[str, Status]]:
+    """The status changes a runtime would report for a log of the ticking interpreter.
+
+    Nodes are named by stable path. ``resets`` puts every condition back to
+    IDLE at the start of a tick, as BT.CPP v4 does; without it a condition
+    keeps its status until its answer changes, as in BT.CPP v3.
+    """
+    refs = node_refs(flat)
+    kinds = {}
+
+    def visit(node: Node, path: tuple[int, ...]) -> None:
+        kinds[path] = node.kind
+        for index, child in enumerate(node.children):
+            visit(child, (*path, index))
+
+    visit(flat.root, ())
+    actions = action_paths(flat.root)
+    checked: dict[tuple[int, ...], None] = {}
+    out: list[tuple[str, Status]] = []
+    for event in log:
+        kind = event[0]
+        if kind == "tick" and resets:
+            out += [(refs[path].path, Status.IDLE) for path in checked]
+            checked.clear()
+        elif kind == "check" and kinds[event[1]] is NodeKind.CONDITION:
+            checked[event[1]] = None
+            out.append((refs[event[1]].path, Status.SUCCESS if event[3] else Status.FAILURE))
+        elif kind == "start":
+            out.append((refs[actions[event[1]]].path, Status.RUNNING))
+        elif kind == "end":
+            status = Status.SUCCESS if event[2] else Status.FAILURE
+            out.append((refs[actions[event[1]]].path, status))
+        elif kind == "halt":
+            out.append((refs[actions[event[1]]].path, Status.IDLE))
+        elif kind == "result" and event[1] != RUNNING:
+            out.append((refs[()].path, Status.SUCCESS if event[1] == DONE else Status.FAILURE))
+    return out
+
+
+def hard_story(log: Sequence[tuple[Any, ...]]) -> tuple[list[tuple[int, str]], str | None]:
+    """What a log of the ticking interpreter says happened to the actions, and the end."""
+    words = {"start": "running", "halt": "idle"}
+    told_by_log = [
+        (event[1], words.get(event[0]) or ("success" if event[2] else "failure"))
+        for event in log
+        if event[0] in ("start", "end", "halt")
+    ]
+    result = log[-1][1]
+    return told_by_log, {DONE: "SUCCESS", FAILED: "FAILURE"}.get(result)
+
+
+@settings(
+    max_examples=1200,
+    deadline=None,
+    suppress_health_check=[HealthCheck.filter_too_much, HealthCheck.too_slow],
+)
+@given(spec=HARD_TREES, loops=st.sampled_from(LOOPS), data=st.data())
+def test_the_tracker_follows_loops_halts_and_parallel_regions(
+    spec: HardSpec, loops: str, data: st.DataObject
+) -> None:
+    flat = hard_flat_tree(spec)
+    graph = graph_for(flat, loops)
+    # Only what the walk says is exact: a diagnostic is the graph saying that
+    # a step may be missing, and the unit tests pin how such a step is classed.
+    assume(not graph.diagnostics)
+    assume(graph.actions)
+    world = data.draw(worlds(len(graph.actions), loops))
+    resets = data.draw(st.booleans(), label="conditions are reset every tick")
+    with_tree = data.draw(st.booleans(), label="with the tree")
+    log = Machine(flat, world).run()
+    transitions = hard_transitions(flat, log, resets=resets)
+    index = {vertex.id: position for position, vertex in enumerate(graph.actions)}
+    expected, end = hard_story(log)
+    stories = []
+
+    for drawn in (graph, simplify_guards(graph)):
+        tracker = Tracker(drawn, flat if with_tree else None, scheme=Scheme.PATH)
+        events: list[StatusEvent] = []
+        for node, status in transitions:
+            fed = tracker.feed(node, status)
+            events += fed
+            # An action that starts inside a region is listed under each
+            # region around it: the tracker says the run is in them.
+            for event in fed:
+                if event.status != "running" or event.action is None:
+                    continue
+                region = drawn.vertex(event.action).region
+                while region is not None:
+                    assert event.action in tracker.active_regions[region]
+                    region = drawn.vertex(region).region
+
+        assert not tracker.deviations, tracker.deviations[0].message
+        assert not tracker.unknown
+        assert not tracker.ambiguous
+        told_by_tracker = [(index[e.action], e.status) for e in events if e.action is not None]
+        assert told_by_tracker == expected
+        # Without the tree the root is known when it is the first segment of
+        # an action's path, which it always is.
+        assert tracker.terminal == end
+        assert tracker.ended == (end is not None)
+        if end is None:
+            still = sorted(index[vertex] for vertex in tracker.running)
+            started: set[int] = set()
+            for action, word in expected:
+                (started.add if word == "running" else started.discard)(action)
+            assert still == sorted(started)
+        else:
+            assert tracker.running == ()
+        stories.append(story(events))
+        across_the_wire(drawn, events)
+    # The walk's graph and the simplified one tell the same run.
+    assert stories[0] == stories[1]
+
+
+@settings(
+    max_examples=600,
+    deadline=None,
+    suppress_health_check=[HealthCheck.filter_too_much, HealthCheck.too_slow],
+)
+@given(spec=HARD_TREES, loops=st.sampled_from(LOOPS), data=st.data())
+def test_a_damaged_run_with_halts_is_flagged_the_same_on_both_graphs(
+    spec: HardSpec, loops: str, data: st.DataObject
+) -> None:
+    """Merged edges must neither add a deviation nor hide one, with halts and regions too.
+
+    The status changes of a real run are damaged: answers of conditions are
+    turned over, halts and results are lost. Whatever the tracker makes of
+    it on the walk's graph, it makes of it on the simplified one, and it
+    never raises.
+    """
+    flat = hard_flat_tree(spec)
+    graph = graph_for(flat, loops)
+    assume(graph.actions)
+    world = data.draw(worlds(len(graph.actions), loops))
+    transitions = hard_transitions(
+        flat, Machine(flat, world).run(), resets=data.draw(st.booleans())
+    )
+    turned = {Status.SUCCESS: Status.FAILURE, Status.FAILURE: Status.SUCCESS}
+    is_action = {v.node.path for v in graph.actions if v.node is not None}
+    damaged = []
+    for node, status in transitions:
+        fate = data.draw(st.sampled_from(["keep"] * 6 + ["turn", "lose"]))
+        if fate == "lose":
+            continue
+        turn = fate == "turn" and status in turned and node not in is_action
+        damaged.append((node, turned[status] if turn else status))
+
+    stories = []
+    for drawn in (graph, simplify_guards(graph)):
+        tracker = Tracker(drawn, flat, scheme=Scheme.PATH)
+        events = [event for node, status in damaged for event in tracker.feed(node, status)]
+        stories.append(story(events))
+        assert [e.deviation for e in events if e.deviation] == list(tracker.deviations)
+    assert stories[0] == stories[1]

@@ -54,9 +54,9 @@ transitions: 6 of 10 kept, 12 now; precision 0.50, recall 0.60, F1 0.55
 | Line | Meaning |
 | --- | --- |
 | `+ action`, `- action` | An action only the new, or only the old, graph has. |
-| `~ action` | An action in both whose label, type, ports, notes or subtrees changed. |
+| `~ action` | An action in both whose label, type, ports, notes or subtrees changed. A parallel region is compared like an action; its thresholds are its notes. |
 | `> action … moved to …` | An action whose path changed and nothing else. A move alone is not a change. |
-| `+ A --[…]--> B`, `- …` | A transition only one graph has. |
+| `+ A --[…]--> B`, `- …` | A transition only one graph has. The outcome can be `halted`, and `branch 1`, `branch 2`… for an edge that starts a branch of a parallel region. |
 | `~ A --> B: guard - […]`, `guard + […]` | A step in both graphs whose guards changed. A guard with several alternatives (`A or B`) is compared one alternative at a time: each line is one alternative that went or came. |
 | `! X became reachable`, `became unreachable` | An action or an end that one graph reaches from `START` and the other does not. |
 | `transitions:` | The transition score, below. |

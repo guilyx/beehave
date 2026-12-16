@@ -38,6 +38,7 @@ from beehave.graph import (
     Literal,
     Operator,
     Outcome,
+    Region,
     Vertex,
     VertexKind,
 )
@@ -91,6 +92,7 @@ __all__ = [
     "Phase",
     "PhaseEdge",
     "PhaseView",
+    "Region",
     "Rule",
     "RuntimeNode",
     "Severity",

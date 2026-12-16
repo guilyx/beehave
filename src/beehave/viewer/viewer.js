@@ -1,10 +1,19 @@
 // Beehave phase viewer. Plain JavaScript, no dependency, no network.
 //
 // It reads the graph document embedded in the page (the JSON that
-// `beehave graph -f json` writes, version 2) and draws its phase view as a
+// `beehave graph -f json` writes, version 3) and draws its phase view as a
 // column of boxes, with transitions as arcs: success on the right, failure on
 // the left. A guard is a list of alternatives, each a list of terms: it holds
 // when every term of one alternative does.
+//
+// The graph can have loops, halted transitions and parallel regions:
+//   - a loop is a dotted arc back, marked ↻; an action that is tried again
+//     has a small arc from itself to itself;
+//   - a halted transition (the action was stopped while it ran) is a thick
+//     arc on the right; when several boxes are halted into the same box for
+//     the same reason, they share one rail and one label;
+//   - a parallel region is a dashed frame around its actions inside an open
+//     phase; a region that runs several phases at once is a box of its own.
 // A host page drives it through `window.beehaveViewer`:
 //
 //   viewer.setStatus({action: "a4", status: "running"})  // or success, failure, idle
@@ -26,20 +35,71 @@
   var GAP = 20; // between boxes
   var INSET = 14; // of an action inside an open phase
   var CHAR = 6.7; // width of a character of a guard label (11px monospace)
+  var END = 24; // height of the end of a region's branches
+  var RAIL = 150; // from the boxes to the first rail of halted transitions
 
   var doc = JSON.parse(document.getElementById("beehave-graph").textContent);
   var view = doc.phase_view;
   var nodes = new Map(doc.nodes.map(function (node) { return [node.id, node]; }));
+  var order = new Map(doc.nodes.map(function (node, index) { return [node.id, index]; }));
+  var BRANCH_ENDS = ["branch_success", "branch_failure"];
+
+  // What a phase visit holds, in document order: its actions, the parallel
+  // regions that are inside it, and the two ends of the branches of each.
+  function members(box) {
+    var regions = box.regions || [];
+    return doc.nodes.filter(function (node) {
+      return box.actions.indexOf(node.id) >= 0 || regions.indexOf(node.id) >= 0 ||
+        (BRANCH_ENDS.indexOf(node.kind) >= 0 && regions.indexOf(node.region) >= 0);
+    }).map(function (node) { return node.id; });
+  }
+
   var phaseOf = new Map();
   view.nodes.forEach(function (box) {
-    if (box.kind === "phase") box.actions.forEach(function (id) { phaseOf.set(id, box); });
+    if (box.kind !== "phase") return;
+    box.members = members(box);
+    box.members.forEach(function (id) { phaseOf.set(id, box); });
   });
-  // The edges of the phase view, by the boxes they join and their outcome.
+  // The edges of the phase view, by the boxes they join, their outcome and their branch.
   var phaseEdges = new Map(view.edges.map(function (edge) { return [edgeKey(edge), edge]; }));
 
   function edgeKey(edge) {
-    return edge.from + "\n" + edge.to + "\n" + edge.outcome;
+    var branch = edge.branch === undefined ? null : edge.branch;
+    return edge.from + "\n" + edge.to + "\n" + edge.outcome + "\n" + branch;
   }
+
+  // The transitions that go round a loop: back to their own source, or back
+  // to an earlier vertex from which the source is reached again. A halted
+  // transition is never one: it is drawn as halted.
+  var loops = (function () {
+    var next = new Map();
+    doc.edges.forEach(function (edge) {
+      if (edge.outcome === "halted") return;
+      if (!next.has(edge.from)) next.set(edge.from, []);
+      next.get(edge.from).push(edge.to);
+    });
+    function reaches(from, to) {
+      var seen = new Set([from]);
+      var todo = [from];
+      while (todo.length) {
+        var id = todo.pop();
+        if (id === to) return true;
+        (next.get(id) || []).forEach(function (other) {
+          if (!seen.has(other)) { seen.add(other); todo.push(other); }
+        });
+      }
+      return false;
+    }
+    var found = new Set();
+    doc.edges.forEach(function (edge, index) {
+      if (edge.outcome === "halted" || edge.from === "start") return;
+      if (edge.from === edge.to ||
+          (order.get(edge.to) < order.get(edge.from) && reaches(edge.to, edge.from))) {
+        found.add(index);
+      }
+    });
+    return found;
+  })();
 
   var state = {
     labels: document.documentElement.getAttribute("data-labels") === "node" ? "node" : "operator",
@@ -65,7 +125,18 @@
 
   function label(id) {
     var phase = view.nodes.find(function (box) { return box.id === id && box.kind === "phase"; });
-    return phase ? phaseLabel(phase) : actionLabel(nodes.get(id));
+    if (phase) return phaseLabel(phase);
+    var node = nodes.get(id);
+    // The end of a branch is named after its region: "Searching: branch succeeded".
+    if (BRANCH_ENDS.indexOf(node.kind) >= 0 && nodes.has(node.region)) {
+      return actionLabel(nodes.get(node.region)) + ": " + node.label;
+    }
+    return actionLabel(node);
+  }
+
+  // "halted" is a word of the tree; an operator reads "interrupted".
+  function haltedWord() {
+    return state.labels === "operator" ? "interrupted" : "halted";
   }
 
   function termText(term) {
@@ -146,14 +217,19 @@
   }
 
   // Group the transitions that leave one box with one outcome for one box,
-  // like beehave.phase_view does, for the boxes that are shown now.
+  // like beehave.phase_view does, for the boxes that are shown now. A
+  // transition inside a closed phase is not drawn; one from an action that is
+  // shown back to itself is: the action is tried again.
   function mergedEdges() {
     var groups = new Map();
     doc.edges.forEach(function (edge, index) {
       var from = shownAs(edge.from);
       var to = shownAs(edge.to);
-      if (from === to) return;
-      var group = {from: from, to: to, outcome: edge.outcome, via: []};
+      if (from === to && (edge.from !== edge.to || from !== edge.from)) return;
+      var group = {
+        from: from, to: to, outcome: edge.outcome, via: [],
+        branch: edge.branch === undefined ? null : edge.branch,
+      };
       var key = edgeKey(group);
       if (!groups.has(key)) groups.set(key, group);
       groups.get(key).via.push(index);
@@ -162,12 +238,13 @@
     merged.forEach(function (edge) {
       edge.guard = mergedGuard(edge);
       edge.taken = edge.via.some(function (index) { return state.taken.has(index); });
+      edge.loop = edge.via.every(function (index) { return loops.has(index); });
     });
     // Two edges that leave one box with the same words name the action they leave from.
     merged.forEach(function (edge) {
       var twins = merged.filter(function (other) {
         return other.from === edge.from && other.outcome === edge.outcome &&
-          other.guard === edge.guard;
+          other.branch === edge.branch && other.guard === edge.guard;
       });
       var sources = Array.from(new Set(edge.via.map(function (i) { return doc.edges[i].from; })));
       edge.after = twins.length > 1 && edge.from !== sources[0]
@@ -190,10 +267,37 @@
     return state.stale === null;
   }
 
-  function take(from, outcome, to) {
+  function matching(from, outcome, to) {
+    var found = [];
     doc.edges.forEach(function (edge, index) {
-      if (edge.from === from && edge.outcome === outcome && edge.to === to) state.taken.add(index);
+      if (edge.from === from && edge.to === to && (outcome === undefined || edge.outcome === outcome)) {
+        found.push(index);
+      }
     });
+    return found;
+  }
+
+  // Mark the transitions a step of the run took. A step into a parallel
+  // region goes through the region (the action is the start of a branch), and
+  // a step out of one goes through the end of a branch; the second is marked
+  // only when one transition of the region leads to the target, so that the
+  // page never shows a way the run may not have taken.
+  function take(from, outcome, to) {
+    var direct = matching(from, outcome, to);
+    var source = nodes.get(from);
+    var target = nodes.get(to);
+    if (!direct.length && target && target.region) {
+      var entering = matching(from, outcome, target.region);
+      var starts = matching(target.region, null, to);
+      if (entering.length && starts.length) direct = entering.concat(starts);
+    }
+    if (!direct.length && source && source.region) {
+      var end = source.region + "_" + outcome;
+      var ending = matching(from, outcome, end);
+      var leaving = matching(source.region, undefined, to);
+      if (ending.length && leaving.length === 1) direct = ending.concat(leaving);
+    }
+    direct.forEach(function (index) { state.taken.add(index); });
   }
 
   function setStatus(event) {
@@ -212,6 +316,11 @@
     }
     if (event.status === "success" || event.status === "failure") {
       state.last = {id: id, outcome: event.status};
+    }
+    // An action that goes idle while it runs was halted: what starts next
+    // follows its halted transition.
+    if (event.status === "idle" && state.status.get(id) === "running") {
+      state.last = {id: id, outcome: "halted"};
     }
     if (event.status === "idle") state.status.delete(id);
     else state.status.set(id, event.status);
@@ -281,7 +390,7 @@
 
   function tooltip(id) {
     var node = nodes.get(id);
-    if (!node || node.kind !== "action") return label(id);
+    if (!node || (node.kind !== "action" && node.kind !== "parallel")) return label(id);
     var lines = [node.label + " (" + id + ")"];
     if (node.operator && node.operator.label) lines.push(node.operator.label);
     if (node.tree_node) lines.push(node.tree_node.path);
@@ -290,29 +399,61 @@
     return lines.join("\n");
   }
 
-  // The rows, top to bottom. An open phase is a frame around its actions.
+  // How many parallel regions of the same phase visit a vertex is in.
+  function depth(id, box) {
+    var count = 0;
+    var region = nodes.get(id).region;
+    while (region && box.members.indexOf(region) >= 0) {
+      count += 1;
+      region = nodes.get(region).region;
+    }
+    return count;
+  }
+
+  // The rows, top to bottom. An open phase is a frame around what it holds,
+  // and a parallel region inside it is a frame around its branches.
   function layout() {
     var rows = [];
     var frames = [];
+    var groups = [];
     var y = 16;
     view.nodes.forEach(function (box) {
       if (box.kind === "phase" && state.open.has(box.id)) {
         var frame = {box: box, y: y};
+        var open = [];
         y += HEAD;
-        box.actions.forEach(function (id) {
-          rows.push({id: id, kind: "action", inside: box, y: y, h: ROW, inset: INSET});
-          y += ROW + 8;
+        box.members.forEach(function (id) {
+          var node = nodes.get(id);
+          var level = depth(id, box);
+          var isEnd = BRANCH_ENDS.indexOf(node.kind) >= 0;
+          var h = isEnd ? END : ROW;
+          if (node.kind === "parallel") {
+            open.push({id: id, y: y - 4, inset: INSET * (level + 1) - 6});
+          }
+          rows.push({
+            id: id, kind: node.kind, inside: box, y: y, h: h, inset: INSET * (level + 1),
+          });
+          y += h + 8;
+          if (node.kind === "branch_failure") {
+            // The last vertex of a region: its frame closes here.
+            var group = open.pop();
+            if (group) {
+              group.h = y - group.y - 2;
+              groups.push(group);
+              y += 4;
+            }
+          }
         });
         frame.h = y - frame.y + 2;
         frames.push(frame);
         y += 2 + GAP;
       } else {
-        var h = box.kind === "phase" ? PHASE : ROW;
-        rows.push({id: box.id, kind: box.kind, box: box, y: y, h: h, inset: 0});
-        y += h + GAP;
+        var height = box.kind === "phase" ? PHASE : BRANCH_ENDS.indexOf(box.kind) >= 0 ? END : ROW;
+        rows.push({id: box.id, kind: box.kind, box: box, y: y, h: height, inset: 0});
+        y += height + GAP;
       }
     });
-    return {rows: rows, frames: frames, height: y};
+    return {rows: rows, frames: frames, groups: groups, height: y};
   }
 
   function drawRow(row, left, live) {
@@ -324,7 +465,9 @@
     if (active.length) classes.push("has-running");
     if (row.id === state.terminal) classes.push("reached");
     if (row.id === state.selected) classes.push("selected");
-    if (row.kind === "action" && !row.inside) classes.push("unphased");
+    if (!row.inside && ["action", "parallel"].concat(BRANCH_ENDS).indexOf(row.kind) >= 0) {
+      classes.push("unphased");
+    }
     var x = left + row.inset;
     var w = BOX - 2 * row.inset;
     var group = el("g", {
@@ -332,7 +475,7 @@
       "aria-label": label(row.id) + (status ? ", " + status : ""),
     });
     group.appendChild(el("title", {}, tooltip(row.id)));
-    var round = row.kind === "phase" || row.kind === "action" ? 5 : row.h / 2;
+    var round = ["phase", "action", "parallel"].indexOf(row.kind) >= 0 ? 5 : row.h / 2;
     if (status === "running") {
       group.appendChild(el("rect", {
         "class": "pulse", x: x - 5, y: row.y - 5, width: w + 10, height: row.h + 10, rx: round + 5,
@@ -353,6 +496,14 @@
     } else if (row.kind === "action") {
       group.appendChild(el("text", {"class": "name", x: x + 12, y: middle + 4.5},
         clip(actionLabel(nodes.get(row.id)), row.inside ? 32 : 36)));
+    } else if (row.kind === "parallel") {
+      // A parallel region: what is below it, up to the ends of its branches, runs at once.
+      group.appendChild(el("text", {"class": "name", x: x + 12, y: middle + 4.5},
+        "∥ " + clip(actionLabel(nodes.get(row.id)), 30)));
+    } else if (BRANCH_ENDS.indexOf(row.kind) >= 0) {
+      group.appendChild(el("text", {
+        "class": "name", x: x + w / 2, y: middle + 4, "text-anchor": "middle",
+      }, clip(row.inside ? nodes.get(row.id).label : label(row.id), 40)));
     } else {
       group.appendChild(el("text", {
         "class": "name", x: x + w / 2, y: middle + 4.5, "text-anchor": "middle",
@@ -370,20 +521,31 @@
   function drawEdge(edge, from, to, left, hot, labelYs) {
     var right = edge.outcome !== "failure";
     var side = right ? 1 : -1;
-    var down = to.y > from.y;
-    var x1 = left + (right ? BOX - from.inset : from.inset);
-    var x2 = left + (right ? BOX - to.inset : to.inset);
-    var y1 = from.y + from.h / 2 + (down ? 7 : -7);
-    var y2 = to.y + to.h / 2 + (down ? -7 : 7);
-    var bulge = Math.max(26, Math.min(110, 16 + Math.abs(y2 - y1) * 0.22));
-    var out = Math.max(x1 * side, x2 * side) * side + side * bulge;
-    var kind = edge.outcome || "start";
+    var kind = edgeKind(edge);
     var group = el("g", {
-      "class": "link" + (hot ? " hot" : "") + (edge.taken ? " taken" : ""),
+      "class": "link" + (hot ? " hot" : "") + (edge.taken ? " taken" : "") +
+        (edge.loop ? " loop" : ""),
       "data-from": edge.from,
     });
+    var x1 = left + (right ? BOX - from.inset : from.inset);
+    var x2 = left + (right ? BOX - to.inset : to.inset);
+    var y1;
+    var y2;
+    var bulge;
+    if (from === to) {
+      // The action is tried again: a small arc from the box back to itself.
+      y1 = from.y + 7;
+      y2 = from.y + from.h - 7;
+      bulge = 30;
+    } else {
+      var down = to.y > from.y;
+      y1 = from.y + from.h / 2 + (down ? 7 : -7);
+      y2 = to.y + to.h / 2 + (down ? -7 : 7);
+      bulge = Math.max(26, Math.min(110, 16 + Math.abs(y2 - y1) * 0.22));
+    }
+    var out = Math.max(x1 * side, x2 * side) * side + side * bulge;
     group.appendChild(el("path", {
-      "class": "edge " + kind,
+      "class": "edge " + kind + (edge.loop ? " loop" : ""),
       d: "M" + x1 + " " + y1 + " C" + out + " " + y1 + " " + out + " " + y2 + " " +
         (x2 + side * 9) + " " + y2,
     }));
@@ -404,24 +566,92 @@
     return group;
   }
 
-  // The words on an arc: the guard, and whose outcome it is when that is not obvious.
-  function edgeText(edge) {
-    return [edge.after && "after " + edge.after, edge.guard].filter(Boolean).join(": ");
+  // Several boxes halted into one box for one reason: a stub from each to a
+  // shared rail on the right, one arrow from the rail into the target, and
+  // the reason written once.
+  function drawRail(rail, at, left, x, hot, labelYs) {
+    var to = at.get(rail.to);
+    var taken = rail.edges.some(function (edge) { return edge.taken; });
+    var isHot = rail.edges.some(function (edge) { return hot.has(edge.from); });
+    var group = el("g", {
+      "class": "link rail" + (isHot ? " hot" : "") + (taken ? " taken" : ""),
+      "data-from": rail.edges.map(function (edge) { return edge.from; }).join(" "),
+      "data-to": rail.to,
+    });
+    var yTo = to.y + to.h / 2;
+    var ys = [yTo];
+    rail.edges.forEach(function (edge) {
+      var from = at.get(edge.from);
+      var y = from.y + from.h / 2;
+      ys.push(y);
+      group.appendChild(el("path", {
+        "class": "edge halted stub" + (edge.taken ? " taken" : ""), "data-from": edge.from,
+        d: "M" + (left + BOX - from.inset) + " " + y + " H" + x,
+      }));
+    });
+    var x2 = left + BOX - to.inset;
+    group.appendChild(el("path", {
+      "class": "edge halted",
+      d: "M" + x + " " + Math.min.apply(null, ys) + " V" + Math.max.apply(null, ys) +
+        " M" + x + " " + yTo + " H" + (x2 + 9),
+    }));
+    group.appendChild(el("path", {"class": "head halted", d: "M" + x2 + " " + yTo + " l10 -5 v10 z"}));
+    var y = yTo - 8;
+    while (labelYs[1].some(function (used) { return Math.abs(used - y) < 14; })) y += 14;
+    labelYs[1].push(y);
+    group.appendChild(el("text", {"class": "guard", x: x + 8, y: y, "text-anchor": "start"},
+      rail.text));
+    return group;
   }
 
+  function edgeKind(edge) {
+    return edge.outcome || (edge.branch !== null && edge.branch !== undefined ? "branch" : "start");
+  }
+
+  // The words on an arc: whose outcome it is when that is not obvious, then
+  // the guard. A halted arc says so (`halted because battery critical`), the
+  // start of a branch names it, and a loop is marked ↻.
+  function edgeText(edge) {
+    var guard = edge.guard;
+    if (edge.outcome === "halted") {
+      guard = haltedWord() + (guard ? " because " + guard : "");
+    } else if (edge.branch !== null && edge.branch !== undefined) {
+      guard = "branch " + (edge.branch + 1) + (guard ? " if " + guard : "");
+    }
+    var text = [edge.after && "after " + edge.after, guard].filter(Boolean).join(": ");
+    return edge.loop ? ("↻ " + text).trim() : text;
+  }
+
+  // One thing that can happen next, as a sentence:
+  //   on success, if battery OK → Flying to the survey point
+  //   on failure, while fewer than 3 attempts failed → again
+  //   if halted because battery critical → Emergency landing
+  //   starts branch 1 → Scanning
   function sentence(edge) {
-    var item = html("li", edge.outcome || "start");
-    var lead = edge.outcome ? "on " + edge.outcome : "first";
+    var isBranch = edge.branch !== null && edge.branch !== undefined;
+    var item = html("li", edgeKind(edge) + (edge.loop ? " loop" : ""));
+    var lead;
+    var joiner = edge.loop ? ", while " : ", if ";
+    if (edge.outcome === "halted") {
+      lead = "if " + haltedWord();
+      joiner = " because ";
+    } else if (isBranch) {
+      lead = "starts branch " + (edge.branch + 1);
+    } else {
+      lead = edge.outcome ? "on " + edge.outcome : "first";
+    }
     if (edge.after) lead += " of " + edge.after;
     item.appendChild(document.createTextNode(lead));
     if (edge.guard) {
-      item.appendChild(document.createTextNode(", if "));
+      item.appendChild(document.createTextNode(joiner));
       item.appendChild(html("span", "if", edge.guard));
     }
     item.appendChild(document.createTextNode(" → "));
-    item.appendChild(html("span", "to", label(edge.to)));
+    var again = edge.loop && edge.from === edge.to;
+    var target = again ? "again" : (edge.loop ? "back to " : "") + label(edge.to);
+    item.appendChild(html("span", "to", target));
     var phase = phaseOf.get(edge.to);
-    if (phase) item.appendChild(html("span", "where", " · " + phaseLabel(phase)));
+    if (phase && !again) item.appendChild(html("span", "where", " · " + phaseLabel(phase)));
     if (edge.taken) item.appendChild(html("span", "where", " (taken)"));
     return item;
   }
@@ -451,15 +681,19 @@
       var phase = phaseOf.get(id);
       if (phase) what.appendChild(html("span", "where", " · " + phaseLabel(phase)));
       panel.appendChild(what);
-      // An action is described by its own transitions, even inside a closed phase.
-      var isAction = nodes.has(id) && nodes.get(id).kind === "action";
-      var next = !isAction ? edges.filter(function (edge) { return edge.from === id; })
+      // A vertex of the graph is described by its own transitions, even
+      // inside a closed phase; a phase by the edges that leave its box.
+      var isVertex = nodes.has(id) && ["action", "parallel"].indexOf(nodes.get(id).kind) >= 0;
+      var next = !isVertex ? edges.filter(function (edge) { return edge.from === id; })
         : doc.edges.map(function (edge, index) {
           return {
             from: edge.from, to: edge.to, outcome: edge.outcome, after: "",
+            branch: edge.branch === undefined ? null : edge.branch, loop: loops.has(index),
             guard: formula(edge.guard), taken: state.taken.has(index),
           };
         }).filter(function (edge) { return edge.from === id; });
+      var region = nodes.has(id) && nodes.get(id).kind === "parallel" ? nodes.get(id) : null;
+      if (region) region.notes.forEach(function (note) { panel.appendChild(html("p", "where", note)); });
       var list = html("ul");
       next.forEach(function (edge) { list.appendChild(sentence(edge)); });
       panel.appendChild(list);
@@ -475,13 +709,32 @@
     var hot = new Set(live.map(shownAs));
     if (state.selected && at.has(state.selected)) hot.add(state.selected);
 
+    // Halted transitions into one box that read the same share a rail.
+    var rails = [];
+    var byReason = new Map();
+    edges.forEach(function (edge) {
+      if (edge.outcome !== "halted" || edge.from === edge.to) return;
+      var key = edge.to + "\n" + edgeText(edge);
+      if (!byReason.has(key)) byReason.set(key, {to: edge.to, text: edgeText(edge), edges: []});
+      byReason.get(key).edges.push(edge);
+    });
+    byReason.forEach(function (rail) {
+      if (rail.edges.length < 2) return;
+      rails.push(rail);
+      rail.edges.forEach(function (edge) { edge.rail = rail; });
+    });
+
     var widest = {"1": 0, "-1": 0};
     edges.forEach(function (edge) {
       var side = edge.outcome === "failure" ? -1 : 1;
-      widest[side] = Math.max(widest[side], edgeText(edge).length);
+      if (!edge.rail) widest[side] = Math.max(widest[side], edgeText(edge).length);
     });
     var left = Math.round(130 + widest[-1] * CHAR);
-    var width = left + BOX + Math.round(130 + widest[1] * CHAR);
+    var room = 130 + widest[1] * CHAR;
+    rails.forEach(function (rail, index) {
+      room = Math.max(room, RAIL + 18 * index + 16 + rail.text.length * CHAR);
+    });
+    var width = left + BOX + Math.round(room);
 
     svg.textContent = "";
     svg.setAttribute("viewBox", "0 0 " + width + " " + plan.height);
@@ -489,7 +742,7 @@
     svg.setAttribute("height", plan.height);
     svg.setAttribute("class", hot.size || state.taken.size ? "focused" : "");
     plan.frames.forEach(function (frame) {
-      var active = frame.box.actions.some(function (id) { return live.indexOf(id) >= 0; });
+      var active = frame.box.members.some(function (id) { return live.indexOf(id) >= 0; });
       svg.appendChild(el("rect", {
         "class": "frame" + (active ? " has-running" : ""),
         x: left, y: frame.y, width: BOX, height: frame.h, rx: 6,
@@ -502,8 +755,18 @@
         "▾ " + clip(phaseLabel(frame.box), 30)));
       svg.appendChild(head);
     });
+    plan.groups.forEach(function (group) {
+      svg.appendChild(el("rect", {
+        "class": "region", "data-region": group.id,
+        x: left + group.inset, y: group.y, width: BOX - 2 * group.inset, height: group.h, rx: 6,
+      }));
+    });
     var labelYs = {"1": [], "-1": []};
+    rails.forEach(function (rail, index) {
+      svg.appendChild(drawRail(rail, at, left, left + BOX + RAIL + 18 * index, hot, labelYs));
+    });
     edges.forEach(function (edge) {
+      if (edge.rail) return;
       svg.appendChild(drawEdge(edge, at.get(edge.from), at.get(edge.to), left, hot.has(edge.from),
         labelYs));
     });

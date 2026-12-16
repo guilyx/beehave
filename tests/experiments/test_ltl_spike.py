@@ -6,7 +6,9 @@ The tests that call NuSMV are skipped when it is not installed (put it on
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import itertools
+from itertools import product
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from experiments.ltl import nusmv
@@ -21,8 +23,10 @@ from experiments.ltl.model import (
     Step,
     Witness,
     assumptions,
+    counts_down,
     render_witness,
     satisfiable,
+    unmodelled,
 )
 from experiments.ltl.rules import Event, Rule, RuleError, load_rules, parse_rules
 from experiments.ltl.smv import TOTAL, export_smv
@@ -59,9 +63,12 @@ CASES = {
         {
             "arm-before-takeoff": HOLDS,
             "no-rearm-after-emergency-landing": VIOLATED,
-            # Wrong on the real tree: the graph has no preemption edges yet.
-            "no-emergency-landing-once-armed": HOLDS,
-            "waypoint-failure-flies-home": HOLDS,
+            # The failsafe can stop the mission at any time: the graph has the
+            # halted edges now, so this is found.
+            "no-emergency-landing-once-armed": VIOLATED,
+            # A failed flight is tried again, and the battery can turn critical
+            # during the second attempt: the emergency landing, not FlyHome.
+            "waypoint-failure-flies-home": VIOLATED,
             "flight-failure-lands": VIOLATED,
             "survey-needs-battery": HOLDS,
         },
@@ -90,9 +97,14 @@ RawEdge = tuple[str, str, Outcome | None, "tuple[tuple[str, bool], ...] | Guard"
 
 The guard is a :class:`Guard`, or (condition, value) pairs that must all hold.
 """
-# A public tree whose simplified guards have two alternatives and read
-# conditions again after blackboard writes (epochs 0 to 2).
-MERGED = ROOT / "tests/fixtures/public/v4/auto-apms/auto_apms_mission/config/orchestrator_base.xml"
+CORPUS = ROOT / "tests/fixtures/public/v4/litebt/tests/LiteBT.Tests/DifferentialCorpus"
+# A public tree whose simplified guards have two alternatives.
+MERGED = CORPUS / "a7-precond-order.xml"
+# One that reads conditions again after a blackboard write (epochs 0 and 1).
+WRITES = CORPUS / "a6-script.xml"
+# One with a Parallel: its graph has a region, which the spike does not model.
+REGION = ROOT / "tests/fixtures/public/v4/auto-apms/auto_apms_mission/config/orchestrator_base.xml"
+HALT = Outcome.HALTED
 
 
 def example(
@@ -204,7 +216,7 @@ def test_events_name_actions_by_label_path_id_or_type() -> None:
         ("rules: [{id: r, pattern: response, trigger: [], response: A}]", "'trigger' must name"),
         (
             "rules: [{id: r, pattern: response, trigger: {action: A, outcome: no}, response: A}]",
-            "must be success or failure",
+            "must be success, failure or halted",
         ),
     ],
 )
@@ -264,9 +276,15 @@ def test_a_response_witness_ends_where_the_tree_ends() -> None:
 
 
 def test_approximations_travel_with_the_verdicts() -> None:
-    notes = assumptions(example("aerial")[0])
-    assert len(notes) == 3
-    assert "ReactiveFallback" in notes[0]
+    xml = (
+        '<root><BehaviorTree ID="T"><Sequence><A/><Timeout msec="5"><B/></Timeout></Sequence>'
+        "</BehaviorTree></root>"
+    )
+    notes = assumptions(beehave.build_graph(beehave.flatten(beehave.parse_string(xml))))
+    assert len(notes) == 1
+    assert "Timeout" in notes[0]
+    # The examples are drawn exactly: reactive nodes, the retry and all.
+    assert assumptions(example("aerial")[0]) == ()
     assert assumptions(example("mobile")[0]) == ()
 
 
@@ -369,17 +387,20 @@ def test_a_condition_read_after_a_write_is_another_check() -> None:
     assert "(state = start & (!c1 | c2) & next(state) = failure)" in model.body
 
 
-@pytest.mark.parametrize("tree", [MERGED, *(EXAMPLES / f"{t}.xml" for t, _ in CASES.values())])
+@pytest.mark.parametrize(
+    "tree", [MERGED, WRITES, *(EXAMPLES / f"{t}.xml" for t, _ in CASES.values())]
+)
 def test_the_raw_and_the_simplified_graph_give_the_same_model(tree: Path) -> None:
     simplified = beehave.analyze(tree).graph
     raw = beehave.analyze(tree, simplify=False).graph
     assert kripke(simplified) == kripke(raw)
     if tree == MERGED:
-        assert (len(raw.edges), len(simplified.edges)) == (101, 34)
+        assert (len(raw.edges), len(simplified.edges)) == (27, 23)
         assert max(len(e.guard.alternatives) for e in simplified.edges) == 2
-        assert {c.epoch for c in export_smv(simplified).conditions.values()} == {0, 1, 2}
-        assert len(export_smv(raw).conditions) == 15
-        assert len(export_smv(simplified).conditions) == 10
+        assert len(export_smv(raw).conditions) == len(export_smv(simplified).conditions) == 2
+    if tree == WRITES:
+        assert {c.epoch for c in export_smv(simplified).conditions.values()} == {0, 1}
+        assert len(export_smv(simplified).conditions) == 8
 
 
 def test_guard_coverage_is_not_enumerated_past_the_cap() -> None:
@@ -399,26 +420,42 @@ def test_the_smv_model_names_states_outcomes_and_conditions() -> None:
     body = model.body
     assert "--   a1 = LandNow" in body
     assert "drone_mission.xml:14  path mission_with_failsafe/failsafe/LandNow" in body
-    assert "-- NOT EXACT: " in body
+    assert "-- NOT EXACT: " not in body  # the drone example is drawn exactly
     assert (
         "  state : {start, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, success, failure, no_edge};"
         in body
     )
-    assert "  outcome : {succeeded, failed};" in body
+    assert "  outcome : {succeeded, failed, halted};" in body
     assert "(state = a3 & outcome = succeeded & !c2 & next(state) = a6)" in body
+    # A halted edge is a move like any other, and an action is only halted
+    # when one of its halted edges can be taken.
+    assert "(state = a3 & outcome = halted & c1 & next(state) = a1)" in body
+    assert "INVAR\n  outcome = halted -> can_halt\n" in body
+    assert "  can_halt := (state = a1 & outcome = halted & !c1)\n" in body
+    # The retry of FlyToWaypoint is an edge back guarded by its count.
+    assert "--   c3 = fewer than 3 attempts failed\n" in body
+    assert "(state = a4 & outcome = failed & c3 & next(state) = a4)" in body
+    assert "  counts_down := (state = a4 & outcome = failed & c3);\n" in body
     assert "| (!resting & !can_move & next(state) = no_edge)" in body
-    assert model.conditions == {"c1": check("IsBatteryCritical()"), "c2": check("IsBatteryOK()")}
-    assert [c.label for c in model.conditions.values()] == ["IsBatteryCritical", "IsBatteryOK"]
+    assert [c.label for c in model.conditions.values()] == [
+        "IsBatteryCritical",
+        "IsBatteryOK",
+        "fewer than 3 attempts failed",
+    ]
+    assert dict(list(model.conditions.items())[:2]) == {
+        "c1": check("IsBatteryCritical()"),
+        "c2": check("IsBatteryOK()"),
+    }
     assert model.specs[TOTAL] == "INVARSPEC NAME guards_total := state != no_edge;"
     assert model.specs["arm-before-takeoff"].endswith(
-        "LTLSPEC NAME r1_arm_before_takeoff := "
-        "(G !(state = a3)) | (!(state = a3) U ((state = a2) & outcome = succeeded));"
+        "LTLSPEC NAME r1_arm_before_takeoff := (F G !counts_down) -> "
+        "((G !(state = a3)) | (!(state = a3) U ((state = a2) & outcome = succeeded)));"
     )
     assert model.specs["no-rearm-after-emergency-landing"].endswith(
-        ":= G ((state = a1) -> G !(state = a2));"
+        ":= (F G !counts_down) -> (G ((state = a1) -> G !(state = a2)));"
     )
     assert model.specs["survey-needs-battery"].endswith(
-        ":= G (((state = a3) & X (state = a4)) -> c2);"
+        ":= (F G !counts_down) -> (G (((state = a3) & X (state = a4)) -> c2));"
     )
     assert model.text(TOTAL) == body + model.specs[TOTAL] + "\n"
     assert model.text().count("LTLSPEC") == 6
@@ -470,21 +507,21 @@ def test_a_free_form_rule_names_a_check_by_its_epoch() -> None:
 
 
 def test_a_guard_with_alternatives_is_written_as_a_disjunction_of_conjunctions() -> None:
-    model = export_smv(beehave.analyze(MERGED).graph)
-    body = model.body
-    assert "(state = start & ((c1 & c2) | (!c1 & !c3 & c4)) & next(state) = success)" in body
-    assert "& outcome = succeeded & ((c6 & c7) | (!c6 & !c8 & c2)) & next(state) = success)" in body
+    body = export_smv(beehave.analyze(MERGED).graph).body
     # An alternative of one term needs no parentheses of its own.
-    assert "(state = a6 & outcome = failed & (c10 | !c7) & next(state) = failure)" in body
-    # One condition at three epochs is three variables.
-    assert [
-        n for n, c in model.conditions.items() if c.label == "contingency_inactive == true"
-    ] == [
-        "c2",
-        "c4",
-        "c7",
-    ]
-    assert "--   c4 = contingency_inactive == true  (after 2 blackboard write(s))" in body
+    assert "(state = a3 & outcome = succeeded & (c1 | !c2) & next(state) = a8)" in body
+    assert "(state = a3 & outcome = succeeded & !c1 & c2 & next(state) = a4)" in body
+    graph = make_graph(
+        1, [(START, "a1", None, any_of((("C", True, 0), ("D", True, 0)), (("C", False, 0),)))]
+    )
+    assert "(state = start & ((c1 & c2) | !c1) & next(state) = a1)" in export_smv(graph).body
+
+
+def test_one_condition_at_two_epochs_is_two_variables() -> None:
+    model = export_smv(beehave.analyze(WRITES).graph)
+    assert [n for n, c in model.conditions.items() if c.label == "n > 10"] == ["c4", "c7"]
+    assert "--   c4 = n > 10  (after 1 blackboard write(s))" in model.body
+    assert "--   c7 = n > 10\n" in model.body
 
 
 def test_an_empty_graph_still_exports() -> None:
@@ -585,9 +622,28 @@ def test_nusmv_verdicts_on_the_examples(name: str, suffix: str) -> None:
     assert program is not None
     assert nusmv.guards_total(model, program) == (True, None)
     reached, total = nusmv.reachable_states(model, program)
-    explicit = len(kripke(graph).successors)
-    assert reached == explicit * 2 ** len(model.conditions)
-    assert total == (len(graph.vertices) + 1) * 2 * 2 ** len(model.conditions)
+    assert reached == states_with_values(graph)
+    assert total == (len(graph.vertices) + 1) * 3 * 2 ** len(model.conditions)
+
+
+def states_with_values(graph: ActionGraph) -> int:
+    """How many states NuSMV reaches: each state of the explicit model, times
+    the values of the checks it can have. Every check is free, except that an
+    action is only halted when one of its halted edges holds."""
+    atoms = list(dict.fromkeys(c for e in graph.edges for c in e.guard.conditions))
+    valuations = [
+        dict(zip(atoms, v, strict=True)) for v in product((False, True), repeat=len(atoms))
+    ]
+    total = 0
+    for vertex, outcome in kripke(graph).successors:
+        if outcome is not HALT:
+            total += len(valuations)
+            continue
+        halted = [e for e in graph.outgoing(vertex) if e.outcome is HALT]
+        total += sum(
+            any(e.guard.holds(values.__getitem__) for e in halted) for values in valuations
+        )
+    return total
 
 
 @needs_nusmv
@@ -651,9 +707,9 @@ def test_simplifying_the_guards_never_changes_a_verdict(case: tuple[ActionGraph,
 def test_nusmv_agrees_on_a_tree_with_merged_guards(simplify: bool) -> None:
     graph = beehave.analyze(MERGED, simplify=simplify).graph
     rules = [
-        rule("absence_after", "EmergencyEvent", "ResetEvent"),
-        rule("response", "MissionError", "SUCCESS", FAIL),
-        rule("precedence", "BringUpError", "ResetEvent"),
+        rule("absence_after", "ActSK", "ActFS"),
+        rule("response", "ActFW", "SUCCESS", FAIL),
+        rule("precedence", "ActHead", "ActTail"),
     ]
     program = nusmv.find_nusmv()
     assert program is not None
@@ -663,8 +719,8 @@ def test_nusmv_agrees_on_a_tree_with_merged_guards(simplify: bool) -> None:
     model = export_smv(graph)
     assert nusmv.guards_total(model, program) == (True, None)
     reached, _ = nusmv.reachable_states(model, program)
-    assert len(kripke(graph).successors) == 10
-    assert reached == 10 * 2 ** len(model.conditions) == (10240 if simplify else 327680)
+    assert len(kripke(graph).successors) == 22
+    assert reached == 22 * 2 ** len(model.conditions) == 88
 
 
 @needs_nusmv
@@ -681,6 +737,259 @@ def test_both_back_ends_agree_on_random_graphs(case: tuple[ActionGraph, Rule]) -
     assert nusmv.guards_total(model, program)[0] == (not kripke(graph).gaps)
 
 
+# ------------------------- loops, halted edges and parallel regions ---
+
+
+def counted(bound: int = 3, *, more: bool = True) -> Guard:
+    """The count of a loop, as the walk writes it: a check keyed ``Type@path#bound``."""
+    count = Condition(
+        f"RetryUntilSuccessful@T/retry#{bound}", f"fewer than {bound} attempts failed"
+    )
+    return Guard.all_of(Literal(count, more))
+
+
+# A1 is tried up to three times, then A2 takes over. C halts A1 into A2.
+RETRY = make_graph(
+    2,
+    [
+        (START, "a1", None, ()),
+        ("a1", SUCCESS, OK, ()),
+        ("a1", "a1", FAIL, counted()),
+        ("a1", "a2", FAIL, counted(more=False)),
+        ("a1", "a2", HALT, (("C", True),)),
+        ("a2", SUCCESS, OK, ()),
+        ("a2", FAILURE, FAIL, ()),
+    ],
+)
+
+
+def test_a_counted_loop_does_not_go_round_forever() -> None:
+    assert counts_down(RETRY.edges[2])
+    assert not counts_down(RETRY.edges[3])
+    assert not counts_down(LOOP.edges[2])  # no count: that loop can go on forever
+    system = kripke(RETRY)
+    assert system.bounded == {(("a1", FAIL), "a1")}
+    assert ("a1", FAIL) in system.successors[("a1", FAIL)]
+    assert ("a1", FAIL) not in system.lasting(("a1", FAIL))
+    # Every failure of A1 leads to A2 or to the end: after the third at the latest.
+    settles = Rule("r", "response", Event(("A1",), FAIL), Event(("A2", "SUCCESS")))
+    assert check_rule(RETRY, settles).status == HOLDS
+    # A1 may succeed on its second attempt, so A2 alone is not guaranteed.
+    assert check_rule(RETRY, rule("response", "A1", "A2", FAIL)).status == VIOLATED
+    # Without the count the same loop can avoid A2 forever.
+    endless = make_graph(
+        2,
+        [
+            (START, "a1", None, ()),
+            ("a1", "a1", FAIL, (("C", True),)),
+            ("a1", "a2", FAIL, (("C", False),)),
+        ],
+    )
+    verdict = check_rule(endless, rule("response", "A1", "A2", FAIL))
+    assert verdict.status == VIOLATED
+    assert verdict.witness == Witness((Step(START, OK), Step("a1", FAIL)), loop=1)
+
+
+def test_a_path_may_still_take_a_counted_edge_before_it_settles() -> None:
+    # A1 fails, is tried again, and is then halted for good: A2 never runs.
+    graph = make_graph(
+        2,
+        [
+            (START, "a1", None, ()),
+            ("a1", "a2", OK, ()),
+            ("a1", "a1", FAIL, counted()),
+            ("a1", "a2", FAIL, counted(more=False)),
+            ("a1", FAILURE, HALT, (("C", True),)),
+        ],
+    )
+    verdict = check_rule(graph, rule("response", "A1", "A2", FAIL))
+    assert verdict.status == VIOLATED
+    assert verdict.witness is not None
+    assert [(s.vertex, s.outcome) for s in verdict.witness.steps] == [
+        (START, OK),
+        ("a1", FAIL),
+        ("a1", HALT),
+        (FAILURE, OK),
+    ]
+    assert render_witness(graph, verdict.witness) == [
+        "START",
+        "  --> A1",
+        "  --[failure and fewer than 3 attempts failed]--> A1",
+        "  --[halted and C]--> FAILURE",
+        "  (and stays there)",
+    ]
+
+
+def test_an_action_is_halted_only_where_the_graph_says_what_halts_it() -> None:
+    system = kripke(RETRY)
+    assert ("a1", HALT) in system.successors
+    assert ("a2", HALT) not in system.successors
+    assert system.successors[("a1", HALT)] == (("a2", OK), ("a2", FAIL))
+    assert system.gaps == ()  # a halt that no guard allows is not a gap
+    # A halted edge is a way to its target like any other.
+    assert check_rule(RETRY, rule("precedence", "SUCCESS", "A2")).status == VIOLATED
+    halted = Rule("r", "absence_after", Event(("A1",), HALT), Event(("SUCCESS",)))
+    assert check_rule(RETRY, halted).status == VIOLATED
+    assert str(halted) == "after A1 ends in halted, never SUCCESS"
+    # A halted edge whose guard cannot hold is never taken.
+    dead = make_graph(
+        1,
+        [
+            (START, "a1", None, ()),
+            ("a1", SUCCESS, OK, ()),
+            ("a1", FAILURE, HALT, any_of((("C", True, 0), ("C", False, 0)))),
+        ],
+    )
+    assert ("a1", HALT) not in kripke(dead).successors
+
+
+def test_the_smv_model_has_halted_edges_and_bounds_counted_loops() -> None:
+    one = rule("response", "A1", "A2", FAIL)
+    free = Rule("f", "ltl", formula="G (halted(A1) -> X at(A2))")
+    model = export_smv(RETRY, [one, free])
+    assert "  outcome : {succeeded, failed, halted};" in model.body
+    assert "(state = a1 & outcome = halted & c2 & next(state) = a2)" in model.body
+    assert "  can_halt := (state = a1 & outcome = halted & c2);" in model.body
+    assert "  counts_down := (state = a1 & outcome = failed & c1);" in model.body
+    assert model.specs["r"].endswith(
+        ":= (F G !counts_down) -> (G (((state = a1) & outcome = failed) -> F (state = a2)));"
+    )
+    assert model.specs["f"].endswith(
+        ":= (F G !counts_down) -> (G (((state = a1) & outcome = halted) -> X (state = a2)));"
+    )
+    # Without a counted loop there is nothing to assume.
+    assert (
+        export_smv(LOOP, [one])
+        .specs["r"]
+        .endswith(":= G (((state = a1) & outcome = failed) -> F (state = a2));")
+    )
+    assert "  can_halt := FALSE;" in export_smv(LOOP).body
+
+
+def test_a_graph_with_a_parallel_region_is_not_checked() -> None:
+    graph = beehave.analyze(REGION).graph
+    assert graph.regions
+    why = unmodelled(graph)
+    assert why == (
+        "the graph has a parallel region (Parallel): the spike does not model actions "
+        "that run at the same time"
+    )
+    assert unmodelled(RETRY) is None
+    for pattern in ("precedence", "absence_after", "response"):
+        verdict = check_rule(graph, rule(pattern, "BringUpError", "ResetEvent"))
+        assert (verdict.status, verdict.detail, verdict.witness) == (UNSUPPORTED, why, None)
+    with pytest.raises(RuleError, match="does not model actions that run at the same time"):
+        export_smv(graph)
+    two = beehave.build_graph(
+        beehave.flatten(
+            beehave.parse_string(
+                '<root><BehaviorTree ID="T"><Sequence>'
+                '<Parallel name="one" success_threshold="2" failure_threshold="1">'
+                "<A/><B/></Parallel>"
+                '<Parallel name="two" success_threshold="2" failure_threshold="1">'
+                "<C/><D/></Parallel>"
+                "</Sequence></BehaviorTree></root>"
+            )
+        )
+    )
+    assert unmodelled(two) == (
+        "the graph has parallel regions (one, two): the spike does not model actions "
+        "that run at the same time"
+    )
+
+
+@needs_nusmv
+def test_nusmv_agrees_on_halted_edges_and_counted_loops() -> None:
+    program = nusmv.find_nusmv()
+    assert program is not None
+    rules = [
+        rule("response", "A1", "A2", FAIL),
+        rule("response", "A1", "SUCCESS", FAIL),
+        rule("precedence", "SUCCESS", "A2"),
+        Rule("h", "absence_after", Event(("A1",), HALT), Event(("SUCCESS",))),
+        Rule("f", "response", Event(("A1",), HALT), Event(("A2",))),
+    ]
+    for one in rules:
+        model = export_smv(RETRY, [one])
+        assert nusmv.run_nusmv(RETRY, model, one).status == check_rule(RETRY, one).status, one
+    model = export_smv(RETRY)
+    assert nusmv.guards_total(model, program) == (True, None)
+    assert nusmv.reachable_states(model, program)[0] == states_with_values(RETRY)
+
+
+@st.composite
+def hard_graphs_and_rules(draw: st.DrawFn) -> tuple[ActionGraph, Rule]:
+    """A random graph with halted edges and counted edges back, and a random rule."""
+    count = draw(st.integers(1, 3))
+    actions = [f"a{n}" for n in range(1, count + 1)]
+    targets = st.sampled_from([*actions, SUCCESS, FAILURE])
+    checks = st.lists(st.tuples(st.sampled_from(["C1", "C2"]), st.booleans()), max_size=1).map(
+        lambda terms: Guard.all_of(*(Literal(check(k), v) for k, v in terms))
+    )
+    edges: list[RawEdge] = [(START, draw(st.sampled_from(actions)), None, Guard())]
+    for index, action in enumerate(actions):
+        for outcome in (OK, FAIL):
+            if draw(st.booleans()):
+                # A counted loop: back to an action at or before this one, or on.
+                back = draw(st.sampled_from(actions[: index + 1]))
+                bound = draw(st.integers(2, 3))
+                loop = Condition(f"Retry@T/{action}/{outcome.value}#{bound}", f"fewer than {bound}")
+                edges += [
+                    (action, back, outcome, Guard.all_of(Literal(loop, True))),
+                    (action, draw(targets), outcome, Guard.all_of(Literal(loop, False))),
+                ]
+            else:
+                edges += [
+                    (action, draw(targets), outcome, draw(checks))
+                    for _ in range(draw(st.integers(0, 2)))
+                ]
+        edges += [
+            (action, draw(targets), HALT, draw(checks)) for _ in range(draw(st.integers(0, 1)))
+        ]
+    names = st.sampled_from([f"A{n}" for n in range(1, count + 1)] + ["SUCCESS", "FAILURE"])
+    events = st.builds(
+        Event,
+        st.lists(names, min_size=1, max_size=2, unique=True).map(tuple),
+        st.sampled_from([None, OK, FAIL, HALT]),
+    )
+    pattern = draw(st.sampled_from(["precedence", "absence_after", "response"]))
+    return make_graph(count, edges), Rule("r", pattern, draw(events), draw(events))
+
+
+@settings(max_examples=300, deadline=None)
+@given(hard_graphs_and_rules())
+def test_the_explicit_search_ends_on_graphs_with_cycles(case: tuple[ActionGraph, Rule]) -> None:
+    graph, random_rule = case
+    verdict = check_rule(graph, random_rule)
+    assert verdict.status in (HOLDS, VIOLATED, NOT_APPLICABLE)
+    if verdict.witness is not None:
+        render_witness(graph, verdict.witness)
+        system = kripke(graph)
+        steps: list[Any] = [(s.vertex, s.outcome) for s in verdict.witness.steps]
+        assert steps[0] in system.initial
+        for before, after in itertools.pairwise(steps):
+            assert after in dict(system.successors.items()).get(before, ())
+    simplified = beehave.simplify_guards(graph)
+    assert check_rule(simplified, random_rule).status == verdict.status
+
+
+@needs_nusmv
+@settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(hard_graphs_and_rules())
+def test_both_back_ends_agree_on_graphs_with_halts_and_counted_loops(
+    case: tuple[ActionGraph, Rule],
+) -> None:
+    graph, random_rule = case
+    model = export_smv(graph, [random_rule])
+    program = nusmv.find_nusmv()
+    assert program is not None
+    assert (
+        check_rule(graph, random_rule).status == nusmv.run_nusmv(graph, model, random_rule).status
+    )
+    assert nusmv.guards_total(model, program)[0] == (not kripke(graph).gaps)
+    assert nusmv.reachable_states(model, program)[0] == states_with_values(graph)
+
+
 # ------------------------------------------------------------------ CLI ---
 
 
@@ -692,10 +1001,12 @@ def test_the_command_prints_verdicts_and_witnesses(
     rules = str(RULES / "aerial.yaml")
     assert main([tree, "--rules", rules, "--backend", "explicit", "--smv", str(smv)]) == 1
     out = capsys.readouterr().out
-    assert "DroneMission (btcpp-v3): 10 actions, 23 edges, 2 conditions (simplified guards)" in out
-    assert "explicit model: 26 reachable states" in out
+    assert "DroneMission (btcpp-v3): 10 actions, 34 edges, 3 conditions (simplified guards)" in out
+    assert "explicit model: 36 reachable states" in out
     assert "guards: an edge can always be taken" in out
-    assert "approximations: 3; each verdict is about the graph as drawn, not the tree" in out
+    assert "approximations:" not in out
+    assert "VIOLATED       no-emergency-landing-once-armed: after Arm, never LandNow" in out
+    assert "--[halted and IsBatteryCritical]--> LandNow  (" in out
     assert "VIOLATED       no-rearm-after-emergency-landing: after LandNow, never Arm" in out
     assert "--[failure]--> Arm  (" in out
     assert "UNSUPPORTED    survey-needs-battery" in out
@@ -708,10 +1019,23 @@ def test_the_command_checks_the_raw_graph_on_request(capsys: pytest.CaptureFixtu
     simplified = capsys.readouterr().out
     assert main([str(MERGED), "--rules", rules, "--backend", "explicit", "--raw-guards"]) == 0
     raw = capsys.readouterr().out
-    assert "9 actions, 34 edges, 10 conditions (simplified guards)" in simplified
-    assert "9 actions, 101 edges, 15 conditions (raw guards)" in raw
-    assert "explicit model: 10 reachable states" in simplified
-    assert "explicit model: 10 reachable states" in raw
+    assert "8 actions, 23 edges, 2 conditions (simplified guards)" in simplified
+    assert "8 actions, 27 edges, 2 conditions (raw guards)" in raw
+    assert "explicit model: 22 reachable states" in simplified
+    assert "explicit model: 22 reachable states" in raw
+
+
+def test_the_command_refuses_a_graph_with_a_parallel_region(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    rules = str(RULES / "mobile.yaml")
+    assert main([str(REGION), "--rules", rules, "--backend", "explicit"]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        "error: the graph has a parallel region (Parallel): the spike does not model "
+        "actions that run at the same time\n"
+    )
 
 
 def test_the_command_reports_errors(
@@ -732,7 +1056,7 @@ def test_the_command_runs_both_back_ends(capsys: pytest.CaptureFixture[str]) -> 
     tree = str(EXAMPLES / "manipulation" / "pick_and_place.xml")
     assert main([tree, "--rules", str(RULES / "manipulation.yaml"), "--backend", "both"]) == 1
     out = capsys.readouterr().out
-    assert "NuSMV model: 128 reachable states out of 136; guards_total is true" in out
+    assert "NuSMV model: 256 reachable states out of 408; guards_total is true" in out
     assert "DISAGREE" not in out
     assert "HOLDS          lift-needs-grasp-check" in out
     assert out.count("[nusmv] violated") == 1

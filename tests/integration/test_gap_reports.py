@@ -138,7 +138,7 @@ def test_findings_on_the_public_btcpp_trees_by_rule() -> None:
     assert dict(v4) == {
         "dead-branch": 5,
         "fall-through": 2,
-        "masked-failure": 24,
+        "masked-failure": 23,
         "unhandled-failure": 29,
         "unreachable-action": 2,
     }
@@ -146,8 +146,12 @@ def test_findings_on_the_public_btcpp_trees_by_rule() -> None:
 
 @pytest.mark.usefixtures("in_public_dir")
 @pytest.mark.parametrize("simplify", [True, False], ids=["simplified", "raw"])
-def test_no_guard_overlaps_another_or_leaves_a_hole(simplify: bool) -> None:
+def test_no_guard_overlaps_another_and_a_hole_is_a_wait(simplify: bool) -> None:
     # Why there is no lint rule for it (ADR 0020): there is nothing to find.
+    # Guards never overlap. A hole is not a gap of the tree either: an action
+    # is not halted when no halted transition holds, and a tree that goes
+    # round a loop without running an action waits (ADR 0021). A graph with
+    # no halted transition, no region and no way back has no hole at all.
     graphs = [
         beehave.analyze(relative, *_models(relative), simplify=simplify).graph
         for _, relative in V3_TREES
@@ -155,11 +159,21 @@ def test_no_guard_overlaps_another_or_leaves_a_hole(simplify: bool) -> None:
     graphs += [
         beehave.analyze(*files, tree=tree, simplify=simplify).graph for _, files, tree in V4_TREES
     ]
-    guarded = 0
+    guarded = plain = 0
     for graph in graphs:
-        leaving: dict[tuple[str, beehave.Outcome | None], list[beehave.Guard]] = defaultdict(list)
+        order = {vertex.id: index for index, vertex in enumerate(graph.vertices)}
+        ends = ("success", "failure", "skipped")
+        waits = bool(graph.regions) or any(
+            edge.outcome is beehave.Outcome.HALTED
+            or (edge.target not in ends and order[edge.target] <= order[edge.source])
+            for edge in graph.edges
+        )
+        plain += not waits
+        leaving: dict[tuple[str, beehave.Outcome | None, int | None], list[beehave.Guard]] = (
+            defaultdict(list)
+        )
         for edge in graph.edges:
-            leaving[edge.source, edge.outcome].append(edge.guard)
+            leaving[edge.source, edge.outcome, edge.branch].append(edge.guard)
         for guards in leaving.values():
             guarded += any(guards)
             alternatives = [alt for guard in guards for alt in guard.alternatives]
@@ -167,10 +181,14 @@ def test_no_guard_overlaps_another_or_leaves_a_hole(simplify: bool) -> None:
             assert not any(lit.negate() in alt for alt in alternatives for lit in alt)
             atoms = list(dict.fromkeys(c for guard in guards for c in guard.conditions))
             for values in assignments(atoms):
-                # Whatever the checks say, exactly one edge is taken.
-                assert sum(guard.holds(values.__getitem__) for guard in guards) == 1
+                # Whatever the checks say, at most one edge is taken, and
+                # exactly one where the tree cannot wait.
+                taken = sum(guard.holds(values.__getitem__) for guard in guards)
+                assert taken <= 1
+                assert taken == 1 or waits
 
     assert guarded > 50
+    assert plain > 10
 
 
 @pytest.mark.usefixtures("clean_blackboard")
@@ -219,5 +237,7 @@ def test_the_drone_example_reports_the_failed_landing_that_arms_again() -> None:
     assert finding.path == "mission_with_failsafe/failsafe/LandNow"
     assert finding.location is not None
     assert finding.location.line == 14
-    # The failsafe sits under reactive nodes, which the walk still approximates.
-    assert finding.approximated_by == ("mission_with_failsafe", "mission_with_failsafe/failsafe")
+    # The failsafe sits under reactive nodes, which the walk draws exactly:
+    # the finding is asserted, not "under approximation".
+    assert finding.approximated_by == ()
+    assert not report.graph.diagnostics

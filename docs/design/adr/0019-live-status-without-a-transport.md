@@ -190,3 +190,16 @@ ZMQ client, ROS node or recorder.
 - The graph hash in HELLO and in a trace header is the hash of the graph in
   one guard mode. `replay` accepts a trace header made in the other mode;
   the wire does not, so both ends of a link build the graph the same way.
+
+## Follow-up: loops, halts and regions are followed
+
+When this was decided, a retry, a halted action and the children of a
+Parallel were steps the graph did not have, and the tracker classed them
+`known-approximation`. [ADR 0021](0021-loops-halted-edges-and-parallel-regions.md)
+draws them, and the tracker follows them: the edge back of a loop, the
+`halted` edge of an action that goes from RUNNING to IDLE, a region for
+actions that run side by side. Only a node the walk still reports accounts
+for a deviation. The decoded status event and the wire format did not
+change. The guard rule changed in one place: when a run shows a check
+several times, the last result counts, not the first, because a tree that
+waits or watches an action checks again on every tick.

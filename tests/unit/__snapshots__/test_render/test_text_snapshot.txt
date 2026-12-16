@@ -2,25 +2,36 @@ START --[IsBatteryCritical]--> LandNow
 START --[not IsBatteryCritical]--> Arm
 LandNow --[success]--> SUCCESS
 LandNow --[failure]--> Arm
+LandNow --[halted and not IsBatteryCritical]--> Arm
 Arm --[success]--> TakeOff
 Arm --[failure]--> FAILURE
+Arm --[halted and IsBatteryCritical]--> LandNow
 TakeOff --[success and IsBatteryOK]--> FlyToWaypoint
 TakeOff --[success and not IsBatteryOK]--> FlyHome
 TakeOff --[failure]--> FAILURE
+TakeOff --[halted and IsBatteryCritical]--> LandNow
 FlyToWaypoint --[success]--> CaptureImage
-FlyToWaypoint --[failure]--> FlyHome
+FlyToWaypoint --[failure and fewer than 3 attempts failed]--> FlyToWaypoint
+FlyToWaypoint --[failure and 3 attempts failed]--> FlyHome
+FlyToWaypoint --[halted and IsBatteryCritical]--> LandNow
 CaptureImage --[success]--> FlyHome
 CaptureImage --[failure]--> FlyHome
+CaptureImage --[halted and IsBatteryCritical]--> LandNow
 FlyHome --[success]--> Land
 FlyHome --[failure]--> FindLandingSpot
+FlyHome --[halted and IsBatteryCritical]--> LandNow
 FindLandingSpot --[success]--> FlyToLandingSpot
 FindLandingSpot --[failure]--> FAILURE
+FindLandingSpot --[halted and IsBatteryCritical]--> LandNow
 FlyToLandingSpot --[success]--> Land
 FlyToLandingSpot --[failure]--> FAILURE
+FlyToLandingSpot --[halted and IsBatteryCritical]--> LandNow
 Land --[success]--> Disarm
 Land --[failure]--> FAILURE
+Land --[halted and IsBatteryCritical]--> LandNow
 Disarm --[success]--> SUCCESS
 Disarm --[failure]--> FAILURE
+Disarm --[halted and IsBatteryCritical]--> LandNow
 
 notes:
   FlyToWaypoint: retry ×3

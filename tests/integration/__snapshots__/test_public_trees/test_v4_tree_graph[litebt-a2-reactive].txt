@@ -5,8 +5,11 @@ ActGuarded --[success and ready == true]--> ActReactEnd
 ActGuarded --[success and !(ready == true)]--> ActWait
 ActGuarded --[failure and ready == true]--> ActReactEnd
 ActGuarded --[failure and !(ready == true)]--> ActWait
+ActGuarded --[halted and ((!(gate == true) and ready == true) or (!(power > 0) and ready == true))]--> ActReactEnd
+ActGuarded --[halted and ((!(gate == true) and !(ready == true)) or (!(power > 0) and !(ready == true)))]--> ActWait
 ActWait --[success]--> ActReactEnd
 ActWait --[failure]--> FAILURE
+ActWait --[halted and ready == true]--> ActReactEnd
 ActReactEnd --[success]--> SUCCESS
 ActReactEnd --[failure]--> FAILURE
 
@@ -14,9 +17,7 @@ tree           Main (btcpp-v4)
 nodes          10 (3 control, 1 decorator, 3 condition, 3 action)
 actions        3
 reduction      70% (10 nodes -> 3 actions)
-transitions    11
+transitions    14
 longest guard  4 terms (simplified)
-approximated   ReactiveFallback ×1, ReactiveSequence ×1
+approximated   none
 
-v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a2-reactive.xml:16: warning: ReactiveSequence: walked like a Sequence; its conditions are re-checked every tick, but preemption edges are not shown yet [approximated]
-v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a2-reactive.xml:24: warning: ReactiveFallback: walked like a Fallback; its conditions are re-checked every tick, but preemption edges are not shown yet [approximated]

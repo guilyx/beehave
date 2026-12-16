@@ -268,10 +268,11 @@ logger, visitor or receiver.
 | --- | --- |
 | `Document` | Every tree loaded from the files, plus load diagnostics. |
 | `FlatTree` | One tree with every subtree inlined. |
-| `ActionGraph` | Vertices (`START`, actions, `SUCCESS`, `FAILURE`, and `SKIPPED` for v4 trees that can skip), edges and diagnostics. |
-| `Vertex` | A box: `id`, `kind`, `label`, `type`, `ports`, `notes`, `subtrees`, `location`, and for actions `node` and `operator`. |
+| `ActionGraph` | Vertices (`START`, actions, parallel regions and the ends of their branches, `SUCCESS`, `FAILURE`, and `SKIPPED` for v4 trees that can skip), edges, `regions` and diagnostics. It can have cycles. |
+| `Vertex` | A box: `id`, `kind`, `label`, `type`, `ports`, `notes`, `subtrees`, `location`, `node` for actions and regions, `operator` for actions, and `region`, the parallel region it is in. |
 | `Operator` | What an action means to an operator: `label`, `phase`, `kind`, `target`. |
-| `Edge` | `source`, `target`, `outcome` (`None` from `START`) and `guard`. |
+| `Edge` | `source`, `target`, `outcome` (`Outcome.SUCCESS`, `FAILURE` or `HALTED`; `None` from `START` and for an edge that starts a branch), `guard` and `branch`. |
+| `Region` | A parallel region: `id`, `branches`, and how many must succeed (`success`) or fail (`failure`) for it to end. `graph.members(id)` lists what is in it. |
 | `Guard` | A formula: `alternatives`, a tuple of tuples of `Literal`s. It holds when every literal of one alternative does. Also `literals`, `conditions`, `holds(value)`, `str()` and `format(text)`, the formula with each literal written by `text`. |
 | `Literal`, `Condition` | One term of a guard: a `Condition` (`key`, `label`, `node`, `epoch`) that must hold or not. `Literal.operator_label` is the term in the operator's words, if the ontology has it. |
 | `Ontology`, `OntologyEntry` | The `ontology` section of the config. |

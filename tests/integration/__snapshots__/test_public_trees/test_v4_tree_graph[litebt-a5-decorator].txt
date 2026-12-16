@@ -5,7 +5,7 @@ ActFS --[success]--> ActFF
 ActFS --[failure]--> ActFF
 ActFF --[success]--> ActKR
 ActFF --[failure]--> ActKR
-ActKR --[success]--> FAILURE
+ActKR --[success]--> ActKR
 ActKR --[failure and tokens > 0]--> ActPre1
 ActKR --[failure and !(tokens > 0) and tokens > 5]--> ActPre2
 ActKR --[failure and !(tokens > 0) and !(tokens > 5) and tokens > 99]--> ActPre3
@@ -30,6 +30,5 @@ actions        8
 reduction      58% (19 nodes -> 8 actions)
 transitions    25
 longest guard  3 terms (simplified)
-approximated   KeepRunningUntilFailure ×1
+approximated   none
 
-v4/litebt/tests/LiteBT.Tests/DifferentialCorpus/a5-decorator.xml:33: warning: KeepRunningUntilFailure: never succeeds (a successful child is ticked again); walked as transparent, the loop is not shown yet [approximated]
