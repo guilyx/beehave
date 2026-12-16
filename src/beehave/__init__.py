@@ -34,6 +34,7 @@ from beehave.parsers import parse_file, parse_string
 from beehave.parsers.pytrees import from_py_trees, load_py_trees
 from beehave.presets import PRESETS, NodePreset
 from beehave.render import to_dot, to_json, to_mermaid, to_text
+from beehave.rules import RULES, Rule
 from beehave.stats import Stats, compute_stats
 from beehave.walk import build_graph
 
@@ -44,6 +45,7 @@ except PackageNotFoundError:  # pragma: no cover - running from a source tree
 
 __all__ = [
     "PRESETS",
+    "RULES",
     "ActionGraph",
     "Analysis",
     "BeehaveError",
@@ -61,6 +63,7 @@ __all__ = [
     "NodeRef",
     "Outcome",
     "ParseError",
+    "Rule",
     "RuntimeNode",
     "Stats",
     "TreeSelectionError",
