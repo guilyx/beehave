@@ -20,7 +20,7 @@ from beehave.render._common import (
     edge_label,
     header,
     nested,
-    phase_edge_labels,
+    phase_arrows,
     vertex_label,
 )
 
@@ -83,6 +83,7 @@ def _phases(graph: ActionGraph, labels: Labels | str) -> str:
     members = {phase.id: phase.actions for phase in view.phases}
     kinds = {box: "phase" if box in members else graph.vertex(box).kind.value for box in view.boxes}
     lines = [*theme.MERMAID_FRONTMATTER, f"%% {header(graph, View.PHASES)}", "flowchart TD"]
+    joins: list[str] = []
     for box in view.boxes:
         if box in members:
             inside = "<br/>".join(escape(actions[action]) for action in members[box])
@@ -90,11 +91,23 @@ def _phases(graph: ActionGraph, labels: Labels | str) -> str:
         else:
             left, right = _SHAPES[graph.vertex(box).kind]
             lines.append(f'    {box}{left}"{escape(names[box])}"{right}')
-    lines += [
-        _edge(edge.source, edge.target, edge.outcome, label)
-        for edge, label in zip(view.edges, phase_edge_labels(view, graph, labels), strict=True)
-    ]
-    lines += _styles(kinds, [edge.outcome for edge in view.edges])
+    links: list[str] = []
+    outcomes: list[Outcome | None] = []
+    for arrow in phase_arrows(view, graph, labels):
+        source = arrow.sources[0]
+        if len(arrow.sources) > 1:
+            # Several boxes halted for one reason: their lines meet in a dot,
+            # and one labelled arrow goes on from there.
+            source = f"h{len(joins) + 1}"
+            joins.append(source)
+            links += [f"    {box} === {source}" for box in arrow.sources]
+            outcomes += [arrow.outcome] * len(arrow.sources)
+        links.append(_edge(source, arrow.target, arrow.outcome, arrow.label))
+        outcomes.append(arrow.outcome)
+    lines += [f'    {join}((" "))' for join in joins]
+    lines += links
+    kinds |= dict.fromkeys(joins, "join")
+    lines += _styles(kinds, outcomes)
     return "\n".join(lines) + "\n"
 
 
@@ -133,6 +146,8 @@ def _styles(
     ]
     if "phase" in groups:
         lines.append(f"    classDef phase {theme.MERMAID_PHASE}")
+    if "join" in groups:
+        lines.append(f"    classDef join {theme.MERMAID_JOIN}")
     lines += [f"    class {','.join(ids)} {kind}" for kind, ids in groups.items()]
     lines += [f"    style {region}_region {theme.MERMAID_REGION}" for region in regions]
     by_outcome: dict[Outcome | None, list[str]] = {}

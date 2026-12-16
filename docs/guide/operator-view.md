@@ -30,14 +30,16 @@ START --[battery not critical]--> Takeoff
 Takeoff --[success and battery OK for the survey]--> Transit
 Takeoff --[success and battery too low for the survey]--> Return
 Takeoff --[failure]--> FAILURE
+Takeoff, Transit, Search, Return, Land#2 --[interrupted because battery critical]--> Land#1
 Transit --[success]--> Search
-Transit --[failure]--> Return
+Transit --[failure and 3 attempts failed]--> Return
 Search --[success]--> Return
 Search --[failure]--> Return
 Return --[success]--> Land#2
 Return --[failure]--> FAILURE
 Land#1 --[success]--> SUCCESS
 Land#1 --[failure]--> Takeoff
+Land#1 --[interrupted because battery not critical]--> Takeoff
 Land#2 --[success]--> SUCCESS
 Land#2 --[failure]--> FAILURE
 
@@ -50,7 +52,7 @@ phases:
   Land#2: Landing, Disarming the motors
 ```
 
-Ten actions and 23 transitions became six boxes and 15 arrows. `--view phases`
+Ten actions and 34 transitions became six boxes and 17 arrows. `--view phases`
 works with `-f text`, `mermaid` and `dot`, and with `--labels node` or
 `operator`.
 
@@ -66,6 +68,23 @@ works with `-f text`, `mermaid` and `dot`, and with `--labels node` or
 - **An arrow stands for one or more transitions** that leave the same box
   with the same outcome and reach the same box. Transitions inside a box
   are not shown.
+- **A loop inside a phase is inside its box.** `Transit` retries its flight
+  three times; the view shows no arrow from `Transit` to itself, only when
+  the phase is left: `Transit --[failure and 3 attempts failed]--> Return`.
+  A loop that goes back to an earlier phase is an arrow back to that box,
+  with the loop's count in its guard:
+  `Search --[success and fewer than 3 cycles done]--> Transit`.
+- **A `halted` arrow leaves a phase while one of its actions runs**
+  (`interrupted because …` in the operator's words). A failsafe can stop
+  every phase, so all those arrows are drawn as one: the line above reads
+  "any of Takeoff, Transit, Search, Return and Land#2 is interrupted when the
+  battery is critical, and the emergency landing starts". Arrows are merged
+  only when they are halted, reach the same box and read the same. In
+  Mermaid and DOT their lines meet in a dot, and one labelled arrow goes on.
+- **A halt does not join two visits.** `Land#2` can be interrupted into
+  `Land#1`; they stay two boxes, because the emergency landing is not the
+  landing carrying on. A halt between two actions of one visit is inside the
+  box.
 - **The outcome is that of the action the phase was left from**, not a
   verdict on the phase. `Takeoff --[failure]--> FAILURE` means: an action of
   Takeoff failed, and the tree ended.
@@ -119,6 +138,31 @@ arrow are the raw ones, one per way through the tree. (Where those ways check
 more than 16 different things, the raw view shows less and ends with
 `and ...`.)
 
+### Parallel regions
+
+A [parallel region](output-formats.md#loops-halted-actions-and-parallel-regions)
+runs several actions at once.
+
+- When all its actions have the same phase, the region is inside the visit
+  of that phase, like its actions. Nothing more is drawn.
+- When its branches are in different phases (or some of its actions have no
+  phase), the mission is in several phases at once, and no single box can
+  say so. The region then stays in the view as itself, with the two ends of
+  its branches, and the boxes of its branches hang from it:
+
+```text
+Takeoff --[success]--> both
+both --[branch 1]--> Search
+both --[branch 2]--> Transit
+both --[success]--> Land
+both --[failure]--> FAILURE
+Transit --[success]--> both: branch succeeded
+Search --[failure]--> both: branch failed
+```
+
+Beehave says so in one info line (`phase-region-split`). A region has no
+phase of its own in the ontology: it is always placed by its actions.
+
 ### Actions without a phase
 
 An action the ontology gives no phase stays in the view as itself, after the
@@ -145,7 +189,7 @@ graph, under `phase_view` (`null` when no action has a phase):
 ```json
 {
   "schema": "beehave.action-graph",
-  "version": 2,
+  "version": 3,
   "guards": "simplified",
   "nodes": ["..."],
   "edges": ["..."],
@@ -153,8 +197,8 @@ graph, under `phase_view` (`null` when no action has a phase):
     "order": ["Takeoff", "Transit", "Search", "Return", "Land"],
     "nodes": [
       {"id": "start", "kind": "start", "label": "START"},
-      {"id": "p1", "kind": "phase", "label": "Takeoff", "visit": 1, "visits": 1, "actions": ["a2", "a3"]},
-      {"id": "p5", "kind": "phase", "label": "Land", "visit": 1, "visits": 2, "actions": ["a1"]},
+      {"id": "p1", "kind": "phase", "label": "Takeoff", "visit": 1, "visits": 1, "actions": ["a2", "a3"], "regions": []},
+      {"id": "p5", "kind": "phase", "label": "Land", "visit": 1, "visits": 2, "actions": ["a1"], "regions": []},
       {"id": "success", "kind": "success", "label": "SUCCESS"}
     ],
     "edges": [
@@ -162,14 +206,27 @@ graph, under `phase_view` (`null` when no action has a phase):
         "from": "p1",
         "to": "p4",
         "outcome": "success",
+        "branch": null,
         "guard": [
           [{"condition": "IsBatteryOK", "epoch": 0, "holds": false, "text": "not IsBatteryOK", "operator_label": "battery too low for the survey", "...": "..."}]
         ],
         "exact": true,
-        "transitions": [7]
+        "transitions": [9]
+      },
+      {
+        "from": "p2",
+        "to": "p5",
+        "outcome": "halted",
+        "branch": null,
+        "guard": [
+          [{"condition": "IsBatteryCritical", "epoch": 0, "holds": true, "text": "IsBatteryCritical", "operator_label": "battery critical", "...": "..."}]
+        ],
+        "exact": true,
+        "transitions": [15]
       }
     ],
-    "unphased": []
+    "unphased": [],
+    "regions": []
   }
 }
 ```
@@ -177,12 +234,15 @@ graph, under `phase_view` (`null` when no action has a phase):
 | Field | Meaning |
 | --- | --- |
 | `order` | The phase names this tree uses, in mission order. Enough for a strip of chips. |
-| `nodes` | The boxes in drawing order. A phase visit has `kind: "phase"`, its `visit` number out of `visits`, and the ids of its `actions`. Every other box is a node of the graph with the same id. |
+| `nodes` | The boxes in drawing order. A phase visit has `kind: "phase"`, its `visit` number out of `visits`, the ids of its `actions`, and the ids of the parallel `regions` that are inside it. Every other box is a node of the graph with the same id. |
 | `nodes[].id` | `p1`, `p2`… in mission order. Display ids, like `a1`: they change when the tree or the phase list does. |
 | `edges[].guard` | What holds whenever the mission goes this way, in the same form as the graph's guards: a list of alternatives, each a list of terms. `[]` is no guard. Every transition the arrow stands for requires at least this ([Guards on the arrows](#guards-on-the-arrows)). |
 | `edges[].exact` | `true` when `guard` is the whole condition: each action the arrow leaves from goes on to the box `to` exactly when it holds. `false` when those actions require different things; `guard` then has only the terms they all require. Show it as "and more". |
 | `edges[].transitions` | The transitions the arrow stands for, as indexes into the document's `edges`: merged transitions with `"guards": "simplified"`, ways through the tree with `"guards": "raw"`. |
+| `edges[].outcome` | `success`, `failure` or `halted`; `null` out of `start` and for the start of a branch. There is one `halted` edge per box that can be stopped: the document does not merge them, a drawing may. |
+| `edges[].branch` | For an edge that starts a branch of a region that is a box of its own: the branch, from 0. Otherwise `null`. |
 | `unphased` | The ids of the actions without a phase. |
+| `regions` | The ids of the parallel regions that are boxes of their own, because their actions are not all in one phase. |
 
 It is hierarchical: a phase lists its actions, an action is a node of the
 graph, and an arrow lists its transitions. A UI can open any of them without

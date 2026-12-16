@@ -14,7 +14,7 @@ from beehave.render._common import (
     edge_label,
     header,
     nested,
-    phase_edge_labels,
+    phase_arrows,
     vertex_label,
 )
 
@@ -71,10 +71,21 @@ def _phases(graph: ActionGraph, labels: Labels | str) -> str:
             label = names[box]
             style = theme.DOT_VERTICES[graph.vertex(box).kind.value]
         lines.append(f"  {quote(box)} [label={quote(label)}, {style}];")
-    lines += [
-        _edge(edge.source, edge.target, edge.outcome, label)
-        for edge, label in zip(view.edges, phase_edge_labels(view, graph, labels), strict=True)
-    ]
+    joins = 0
+    for arrow in phase_arrows(view, graph, labels):
+        source = arrow.sources[0]
+        if len(arrow.sources) > 1:
+            # Several boxes halted for one reason: their lines meet in a point,
+            # and one labelled arrow goes on from there.
+            joins += 1
+            source = f"h{joins}"
+            lines.append(f"  {quote(source)} [{theme.DOT_JOIN}];")
+            lines += [
+                f"  {quote(box)} -> {quote(source)} "
+                f"[{theme.DOT_EDGES[arrow.outcome]}, arrowhead=none];"
+                for box in arrow.sources
+            ]
+        lines.append(_edge(source, arrow.target, arrow.outcome, arrow.label))
     lines.append("}")
     return "\n".join(lines) + "\n"
 

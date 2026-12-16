@@ -181,6 +181,32 @@ was reworked for the three additions.
 - Coverage in `beehave stats` counts actions only. A region and its branch
   ends are not actions, and a loop's count is not a condition.
 
+**The phase view** ([ADR 0018](0018-phase-view-schema-and-viewer.md)).
+
+- A visit is still "actions of one phase linked by transitions inside that
+  phase", with one change: **a halted transition does not link**. A halt is
+  not the phase carrying on; something else took over. Otherwise a failsafe
+  in the phase `Land` would be merged with the landing at the end, and one
+  `Land` box would show paths the tree cannot take. Visits and their numbers
+  are therefore the ones the tree had before its reactive nodes were drawn.
+- A transition inside a box is never an edge of the view. That covers a loop
+  that runs an action of the box again (no edge from a box to itself, no new
+  visit) and a halt that hands over inside a visit. A loop back to an earlier
+  phase is an edge back, with the count in its guard.
+- A halted transition between two boxes is a phase edge with the outcome
+  `halted`, merged per source box like the others, with the same rule for
+  its guard. The data keeps one edge per source. The drawings (text,
+  Mermaid, DOT, the viewer) show halted edges that reach the same box for
+  the same reason as **one arrow with several sources**: a failsafe is one
+  line, not one per phase. Only halted edges are merged, and only when their
+  target and their label are the same.
+- A region is placed by its actions. When they all have one phase, the
+  region's vertex and its two branch ends are in that visit
+  (`Phase.regions`). When they do not, no box can say "two phases at once",
+  so the region and its branch ends stay in the view as themselves
+  (`PhaseView.regions`, the info `phase-region-split`), and the starts of its
+  branches are edges with `branch`.
+
 ### What is still approximated, and reported
 
 The walk reports a node, and draws it the old way, when one of these holds:

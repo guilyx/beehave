@@ -50,15 +50,26 @@ from hypothesis import strategies as st
 from beehave.config import config_from_dict
 from beehave.diff import diff_graphs
 from beehave.flatten import FlatTree, flatten
-from beehave.graph import FAILURE, START, SUCCESS, ActionGraph, Outcome, VertexKind
+from beehave.graph import (
+    FAILURE,
+    START,
+    SUCCESS,
+    ActionGraph,
+    Operator,
+    Outcome,
+    Vertex,
+    VertexKind,
+)
 from beehave.hashing import graph_hash
 from beehave.ids import node_refs
 from beehave.model import Node, NodeKind, Semantics
 from beehave.parsers import parse_string
 from beehave.parsers.btcpp_v4 import parse_string as parse_v4
+from beehave.phases import phase_view
 from beehave.render import FORMATS
 from beehave.simplify import simplify_guards
 from beehave.walk import build_graph
+from tests.unit.test_phases import assert_view_is_backed_by
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -831,6 +842,58 @@ def test_graphs_with_cycles_are_well_formed_and_render(spec: Spec, loops: str) -
             if name != "html":  # the page draws phases: see the phase view tests
                 assert render(drawn)
         assert not diff_graphs(drawn, drawn).changed
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    spec=TREES,
+    loops=st.sampled_from(LOOPS),
+    phases=st.integers(min_value=1, max_value=4),
+    unphased=st.integers(min_value=0, max_value=5),
+    simplify=st.booleans(),
+)
+def test_the_phase_view_of_a_graph_with_cycles_says_no_more_than_the_graph(
+    spec: Spec, loops: str, phases: int, unphased: int, simplify: bool
+) -> None:
+    graph = graph_for(flat_tree(spec), loops)
+    graph = simplify_guards(graph) if simplify else graph
+    types = sorted({v.type or "" for v in graph.actions})
+
+    def phase(vertex: Vertex) -> str | None:
+        index = types.index(vertex.type or "")
+        return None if unphased and index % 6 == unphased else f"P{index % phases}"
+
+    phased = replace(
+        graph,
+        vertices=tuple(
+            replace(v, operator=Operator(phase=phase(v))) if v.kind is VertexKind.ACTION else v
+            for v in graph.vertices
+        ),
+    )
+    view = phase_view(phased)
+    if not view:
+        assert all(phase(v) is None for v in graph.actions)
+        return
+
+    # The truth tables of tests/unit/test_phases.py: every vertex in one box,
+    # every transition inside a box or in one phase edge, and no edge that
+    # says more than the transitions it stands for.
+    assert_view_is_backed_by(view, phased)
+    assert view == phase_view(phased)
+    for render in FORMATS.values():
+        assert render(phased, view="phases")
+    # A halted transition never changes the visits.
+    calm = replace(phased, edges=tuple(e for e in phased.edges if e.outcome is not Outcome.HALTED))
+    assert [(p.name, p.members) for p in phase_view(calm).phases] == [
+        (p.name, p.members) for p in view.phases
+    ]
+    # A transition back to its own source never changes the view.
+    loop_free = replace(phased, edges=tuple(e for e in phased.edges if e.source != e.target))
+    plain = phase_view(loop_free)
+    assert (plain.phases, plain.boxes) == (view.phases, view.boxes)
+    assert [(e.source, e.target, e.outcome, e.branch) for e in plain.edges] == [
+        (e.source, e.target, e.outcome, e.branch) for e in view.edges
+    ]
 
 
 def self_kind(graph: ActionGraph, vertex_id: str) -> VertexKind:

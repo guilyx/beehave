@@ -57,6 +57,8 @@ MERMAID_REGION = (
 )
 # A phase visit in the phase view: a heavier box on sunken paper.
 MERMAID_PHASE = f"fill:{PAPER_TEXT},stroke:{INK},stroke-width:2.5px,color:{INK}"
+# Where the halted lines of several phases meet, in the phase view.
+MERMAID_JOIN = f"fill:{PRUSSIAN},stroke:{PRUSSIAN},stroke-width:1px,color:{PRUSSIAN}"
 MERMAID_EDGES: dict[Outcome | None, str] = {
     None: f"stroke:{INK},stroke-width:1.75px",
     Outcome.SUCCESS: f"stroke:{LEAF},stroke-width:1.75px",
@@ -92,6 +94,7 @@ DOT_VERTICES = {
 }
 DOT_REGION = f'style="rounded,dashed"; color="{MUTED}"; fontcolor="{MUTED}"'
 DOT_PHASE = f'shape=box, fillcolor="{PAPER_TEXT}", penwidth=2.5'
+DOT_JOIN = f'shape=point, width=0.1, color="{PRUSSIAN}", fillcolor="{PRUSSIAN}"'
 DOT_EDGES: dict[Outcome | None, str] = {
     None: f'color="{INK}"',
     Outcome.SUCCESS: f'color="{LEAF}"',

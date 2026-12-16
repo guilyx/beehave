@@ -224,7 +224,7 @@ def phase_view(graph: ActionGraph) -> PhaseView:
     of_action = {v.id: v.operator.phase for v in actions if v.operator and v.operator.phase}
     if not of_action:
         return PhaseView(tree=graph.tree)
-    name_of, split = _with_regions(graph, of_action)
+    name_of, split, inside = _with_regions(graph, of_action)
 
     # A visit: vertices of one phase joined by transitions inside that phase.
     # A halted transition does not join: the phase did not carry on, something
@@ -271,6 +271,8 @@ def phase_view(graph: ActionGraph) -> PhaseView:
     box = {vertex_id: phase.id for phase in phases for vertex_id in phase.members}
 
     # A vertex without a phase is drawn after the phase of the one before it.
+    # The ends of a region's branches come after the last box of the region.
+    drawn = {phase.id: index for index, phase in enumerate(phases)}
     unphased = tuple(vertex.id for vertex in actions if vertex.id not in box)
     after: dict[str | None, list[str]] = {}
     previous: str | None = None
@@ -279,8 +281,12 @@ def phase_view(graph: ActionGraph) -> PhaseView:
             continue
         if vertex.id in box:
             previous = box[vertex.id]
-        else:
-            after.setdefault(previous, []).append(vertex.id)
+            continue
+        anchor = previous
+        if vertex.kind in _BRANCH_ENDS and vertex.region is not None:
+            last = max((drawn[box[a]] for a in inside[vertex.region] if a in box), default=None)
+            anchor = phases[last].id if last is not None else previous
+        after.setdefault(anchor, []).append(vertex.id)
     boxes = [v.id for v in graph.vertices if v.kind is VertexKind.START] + after.get(None, [])
     for phase in phases:
         boxes += [phase.id, *after.get(phase.id, [])]
@@ -300,13 +306,14 @@ def phase_view(graph: ActionGraph) -> PhaseView:
 
 def _with_regions(
     graph: ActionGraph, of_action: dict[str, str]
-) -> tuple[dict[str, str], list[str]]:
+) -> tuple[dict[str, str], list[str], dict[str, list[str]]]:
     """Give each parallel region the phase of its actions, when they all have the same one.
 
     Returns:
         The phase of every vertex that has one (actions, such regions and the
-        ends of their branches), and the regions that have none: they run
-        actions of several phases, or actions without a phase.
+        ends of their branches); the regions that have none, because they run
+        actions of several phases, or actions without a phase; and the
+        actions inside each region.
     """
     name_of = dict(of_action)
     outer = {vertex.id: vertex.region for vertex in graph.vertices}
@@ -327,7 +334,7 @@ def _with_regions(
         for vertex in graph.members(region.id):
             if vertex.kind in _BRANCH_ENDS:
                 name_of[vertex.id] = name
-    return name_of, split
+    return name_of, split, inside
 
 
 def require_phase_view(graph: ActionGraph) -> PhaseView:

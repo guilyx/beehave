@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import dataclass, replace
 from enum import Enum
 from typing import TYPE_CHECKING
 
@@ -70,7 +71,13 @@ def phase_edge_labels(
     (``LiftObject: success``), so the reader can tell them apart.
     """
     texts = [
-        _transition_label(edge.outcome, edge.guard, labels, more=not edge.exact)
+        _transition_label(
+            edge.outcome,
+            edge.guard,
+            labels,
+            more=not edge.exact,
+            lead="" if edge.branch is None else f"branch {edge.branch + 1}",
+        )
         for edge in view.edges
     ]
     counts = Counter(zip((edge.source for edge in view.edges), texts, strict=True))
@@ -80,6 +87,49 @@ def phase_edge_labels(
             sources = " or ".join(names[source] for source in view.sources(edge, graph))
             texts[index] = f"{sources}: {texts[index]}" if texts[index] else sources
     return texts
+
+
+@dataclass(frozen=True)
+class PhaseArrow:
+    """One arrow of a drawn phase view: one edge, or several halted edges drawn as one.
+
+    Attributes:
+        sources: The boxes it leaves. More than one only for halted edges
+            that reach the same box for the same reason: a failsafe that can
+            stop every phase is one arrow, not one per phase.
+        target: The box it reaches.
+        outcome: The outcome of the edges it stands for.
+        label: Their label, as :func:`phase_edge_labels` writes it.
+    """
+
+    sources: tuple[str, ...]
+    target: str
+    outcome: Outcome | None
+    label: str
+
+
+def phase_arrows(
+    view: PhaseView, graph: ActionGraph, labels: Labels | str = Labels.NODE
+) -> list[PhaseArrow]:
+    """Return the arrows to draw for a phase view, in the order of ``view.edges``.
+
+    Halted edges that reach the same box with the same label are one arrow
+    with several sources, placed where the first of them is. Every other edge
+    is an arrow of its own. Nothing is left out: each edge of the view is in
+    exactly one arrow.
+    """
+    arrows: list[PhaseArrow] = []
+    halted: dict[tuple[str, str], int] = {}
+    for edge, label in zip(view.edges, phase_edge_labels(view, graph, labels), strict=True):
+        key = (edge.target, label)
+        if edge.outcome is Outcome.HALTED and key in halted:
+            arrow = arrows[halted[key]]
+            arrows[halted[key]] = replace(arrow, sources=(*arrow.sources, edge.source))
+            continue
+        if edge.outcome is Outcome.HALTED:
+            halted[key] = len(arrows)
+        arrows.append(PhaseArrow((edge.source,), edge.target, edge.outcome, label))
+    return arrows
 
 
 HALTED_FOR_OPERATORS = "interrupted"

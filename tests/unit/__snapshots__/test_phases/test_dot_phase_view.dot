@@ -17,14 +17,22 @@ digraph "DroneMission" {
   "p1" -> "p2" [label="success and battery OK for the survey", color="#107550"];
   "p1" -> "p4" [label="success and battery too low for the survey", color="#107550"];
   "p1" -> "failure" [label="failure", color="#b93917", style=dashed];
+  "h1" [shape=point, width=0.1, color="#063e7d", fillcolor="#063e7d"];
+  "p1" -> "h1" [color="#063e7d", style=bold, arrowhead=none];
+  "p2" -> "h1" [color="#063e7d", style=bold, arrowhead=none];
+  "p3" -> "h1" [color="#063e7d", style=bold, arrowhead=none];
+  "p4" -> "h1" [color="#063e7d", style=bold, arrowhead=none];
+  "p6" -> "h1" [color="#063e7d", style=bold, arrowhead=none];
+  "h1" -> "p5" [label="interrupted because battery critical", color="#063e7d", style=bold];
   "p2" -> "p3" [label="success", color="#107550"];
-  "p2" -> "p4" [label="failure", color="#b93917", style=dashed];
+  "p2" -> "p4" [label="failure and 3 attempts failed", color="#b93917", style=dashed];
   "p3" -> "p4" [label="success", color="#107550"];
   "p3" -> "p4" [label="failure", color="#b93917", style=dashed];
   "p4" -> "p6" [label="success", color="#107550"];
   "p4" -> "failure" [label="failure", color="#b93917", style=dashed];
   "p5" -> "success" [label="success", color="#107550"];
   "p5" -> "p1" [label="failure", color="#b93917", style=dashed];
+  "p5" -> "p1" [label="interrupted because battery not critical", color="#063e7d", style=bold];
   "p6" -> "success" [label="success", color="#107550"];
   "p6" -> "failure" [label="failure", color="#b93917", style=dashed];
 }
