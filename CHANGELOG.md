@@ -40,6 +40,13 @@ listed here under **Changed** or **Removed**.
   needs an ontology" when the config has none, or gives no action a phase.
   JSON always carries both views, so it now succeeds like `-f json` does and
   writes `"phase_view": null`.
+- `beehave ids` shows the vertex of a `Parallel` node (`r1`) in the `VERTEX`
+  column and in the `vertex` field of `--json`; it showed `-` and `null`,
+  although the graph has a region for it. `ActionGraph.vertex_for` already
+  returned the region; its documentation now says so.
+- The phase view example in the Python API guide showed three transitions out
+  of the drone's `Takeoff`; there are four since 0.11.0 (the fourth is the
+  halted edge to the failsafe). A test now keeps that example in step.
 - Version 2 documents were written by Beehave 0.5 to 0.10, not "0.5 to 0.9"
   as the 0.11.0 notes, the guides and `beehave.schema` said: 0.10.0 also
   writes `"version": 2`.

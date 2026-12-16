@@ -79,7 +79,10 @@ ID  KIND       VERTEX  RUNTIME PATH                             PATH
 ...
 ```
 
-`VERTEX` is the action's id in the graph. `--scheme preorder` numbers from 0,
+`VERTEX` is the id of the node's vertex in the graph: `a1`, `a2`… for an
+action, `r1`, `r2`… for a `Parallel` that became a
+[parallel region](output-formats.md#loops-halted-actions-and-parallel-regions),
+`-` for every other node. `--scheme preorder` numbers from 0,
 and `--json` prints the same table as a document (schema
 `beehave.runtime-ids`) with each node's parent, type, name and location.
 

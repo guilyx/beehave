@@ -424,7 +424,8 @@ def _ids(args: argparse.Namespace) -> int:
     _warn(result.graph.diagnostics, quiet=args.quiet)
     scheme = IdScheme(args.scheme)
     nodes = runtime_ids(result.tree, scheme)
-    vertices = {v.node.path: v.id for v in result.graph.actions if v.node}
+    # An action or a parallel region; the two ends of a region's branches have no node.
+    vertices = {v.node.path: v.id for v in result.graph.vertices if v.node}
     if args.json:
         data = {
             "schema": "beehave.runtime-ids",
