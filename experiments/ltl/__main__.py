@@ -26,6 +26,11 @@ def _parser() -> argparse.ArgumentParser:
         help="auto: explicit, plus NuSMV when it is installed (default)",
     )
     parser.add_argument("--smv", type=Path, help="also write the SMV model to this file")
+    parser.add_argument(
+        "--raw-guards",
+        action="store_true",
+        help="check the graph as the walk found it: one edge per way through the tree",
+    )
     return parser
 
 
@@ -52,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         config = beehave.load_config(args.config) if args.config else None
-        graph = beehave.analyze(*args.tree, config=config).graph
+        graph = beehave.analyze(*args.tree, config=config, simplify=not args.raw_guards).graph
         rules = load_rules(args.rules)
         model = export_smv(graph, rules)
     except (beehave.BeehaveError, RuleError, OSError) as error:
@@ -66,8 +71,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     system = kripke(graph)
     conditions = len(model.conditions)
+    guards = "simplified" if graph.simplified else "raw"
     print(f"{graph.tree} ({graph.format}): {len(graph.actions)} actions, {len(graph.edges)} edges, "
-          f"{conditions} conditions")  # fmt: skip
+          f"{conditions} conditions ({guards} guards)")  # fmt: skip
     print(f"explicit model: {len(system.successors)} reachable states")
     gaps = ", ".join(f"{v} on {o.value if o else 'start'}" for v, o in system.gaps)
     print(f"guards: {'gap at ' + gaps if gaps else 'an edge can always be taken'}")
