@@ -100,7 +100,7 @@ ADR before the items it blocks start.
 | --- | --- | --- | --- |
 | **D1** | Do test fixtures and mutants break "Beehave reads; it does not write"? | Beehave never edits a user's tree and never proposes an edit. It may write analysis files and throwaway fixtures to an output or temporary folder. | TC3, TC8, TC9, RT10, SV8 to SV16 |
 | **D2** | Keep the name? The Godot addon [bitbrain/beehave](https://github.com/bitbrain/beehave) has over 3,000 stars, and rosdep keys, registries and marketplaces freeze a name for good. | Decide before the first registry entry; [ADR 0006](adr/0006-distribution-name.md) notes that renaming before 1.0 is cheap. If the name stays, Beehave never reads Godot trees. | IN8, IN11, IN13, IN16, F15 |
-| **D3** | Where does live data come from? | **Decided** ([ADR 0017](adr/0017-live-status-without-a-transport.md)). From whatever already connects to the running tree: a status logger in the runtime, a recorder, a tool such as [btview](https://pypi.org/project/btview/) (Groot2 ZMQ, v3 ZMQ, ROS 2). Beehave defines what it reads and what it gives back, and stays transport-free: a versioned trace line in, the mapping from runtime IDs to actions (the tracker), and action status out, as status events and as a compact wire format. Carrying, recording and showing live data are not Beehave's job. Beehave does not ship its own ZMQ client. | RT1, RT7, RT8, Phase 3 |
+| **D3** | Where does live data come from? | **Decided** ([ADR 0019](adr/0019-live-status-without-a-transport.md)). From whatever already connects to the running tree: a status logger in the runtime, a recorder, a tool such as [btview](https://pypi.org/project/btview/) (Groot2 ZMQ, v3 ZMQ, ROS 2). Beehave defines what it reads and what it gives back, and stays transport-free: a versioned trace line in, the mapping from runtime IDs to actions (the tracker), and action status out, as status events and as a compact wire format. Carrying, recording and showing live data are not Beehave's job. Beehave does not ship its own ZMQ client. | RT1, RT7, RT8, Phase 3 |
 | **D4** | Does replaying runs cross "Replacing Groot2: not planned"? | No. Replaying runs as actions and transitions is in scope; a node-level editor, monitoring UI and breakpoints are not. | RT1 to RT9 |
 | **D5** | Which verifiers must work for commercial users? | Write text models only, call verifiers as optional subprocesses, never import GPL code into the core. nuXmv is [non-commercial](https://nuxmv.fbk.eu/license.html), UPPAAL is [free for academia only](https://uppaal.org/downloads), Storm's Python bindings are [GPL-3.0](https://pypi.org/project/stormpy/). | SV8, SV9, SV13, SV15 |
 | **D6** | Read state machines too? | Build FD5 anyway, since Nav2 needs cycles. Add state-machine readers when users ask, YASMIN first. | F10 to F13 |
@@ -164,7 +164,7 @@ Details: [Phase 1 specification](phase-1.md).
   into action status and packs each change into about three bytes, and
   `beehave replay` shows it on recorded runs
   ([Live status](../guide/live-status.md),
-  [ADR 0017](adr/0017-live-status-without-a-transport.md)). Beehave ships no
+  [ADR 0019](adr/0019-live-status-without-a-transport.md)). Beehave ships no
   transport (D3), and this has not run on a robot yet.
 
 ### Phase 4a: graph safety rules
@@ -325,7 +325,7 @@ Beehave defines the trace line it reads and the status it gives back (D3).
 
 Runs track so far ([Live status](../guide/live-status.md),
 [wire format](../guide/wire-format.md),
-[ADR 0017](adr/0017-live-status-without-a-transport.md)):
+[ADR 0019](adr/0019-live-status-without-a-transport.md)):
 
 - **RT1:** the one trace format exists: versioned JSON Lines, one node status
   change per line, in any ID scheme. Left: every reader (`.btlog`, `.db3`,

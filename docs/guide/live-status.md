@@ -7,7 +7,7 @@ can run next. `beehave.live` gets from the first to the second, and packs the
 result into a few bytes per change.
 
 It has three parts. None of them opens a socket: Beehave ships no transport
-([ADR 0017](../design/adr/0017-live-status-without-a-transport.md)).
+([ADR 0019](../design/adr/0019-live-status-without-a-transport.md)).
 
 | Part | In | Out |
 | --- | --- | --- |

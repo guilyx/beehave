@@ -164,7 +164,7 @@ tracker. All three are pure: the package has no clock, thread or socket, and
 no dependency. A step of the run that is not an edge of the graph is flagged
 and classified from the diagnostics, which is why a diagnostic of the walk
 records the stable path of its node
-([ADR 0017](adr/0017-live-status-without-a-transport.md),
+([ADR 0019](adr/0019-live-status-without-a-transport.md),
 [Live status](../guide/live-status.md)).
 
 ## Errors and diagnostics

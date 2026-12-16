@@ -36,7 +36,7 @@ Going from the first to the second needs to know which node became which
 box, which is what Beehave computes. The step in between is checked: when
 the actions do not follow an edge of the graph, that is a **deviation**, and
 it is reported rather than smoothed over. See [Live status](../guide/live-status.md)
-and [ADR 0017](adr/0017-live-status-without-a-transport.md).
+and [ADR 0019](adr/0019-live-status-without-a-transport.md).
 
 ## Words used in these docs
 

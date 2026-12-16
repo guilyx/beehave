@@ -54,7 +54,7 @@ nav:
           - 0015 Graph diff: design/adr/0015-graph-diff-by-path.md
           - 0016 Simplified guards: design/adr/0016-simplified-guards.md
           - 0017 Operator labels: design/adr/0017-operator-labels-from-an-ontology.md
-          - 0017 Live status: design/adr/0017-live-status-without-a-transport.md
+          - 0019 Live status: design/adr/0019-live-status-without-a-transport.md
           - Template: design/adr/template.md
   - Research:
       - research/index.md
