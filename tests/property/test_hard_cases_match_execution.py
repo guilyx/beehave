@@ -50,6 +50,7 @@ from hypothesis import strategies as st
 from beehave.config import config_from_dict
 from beehave.diff import diff_graphs
 from beehave.flatten import FlatTree, flatten
+from beehave.gaps import GapReport, find_gaps
 from beehave.graph import (
     FAILURE,
     START,
@@ -922,3 +923,51 @@ def test_hard_cases_written_as_v4_give_the_same_graph(spec: Spec) -> None:
         return [vertices, edges, graph.regions, [d.code for d in graph.diagnostics]]
 
     assert shape(graph_v4) == shape(graph_v3)
+
+
+@settings(max_examples=300, deadline=None)
+@given(spec=TREES, loops=st.sampled_from(LOOPS), safety=st.booleans())
+def test_the_lint_rules_end_and_agree_on_graphs_with_cycles(
+    spec: Spec, loops: str, safety: bool
+) -> None:
+    """The gap report on trees with loops, reactive nodes and parallels.
+
+    Every rule ends (the graph has cycles), the walk's graph and the
+    simplified one give the same findings, and a finding only ever points at
+    edges of the graph and at actions: a failure it reports is a failure
+    edge, never a halted transition or the start of a branch.
+    """
+    flat = flat_tree(spec)
+    # The walk only needs to know that the tree came from py_trees (graph_for).
+    flat = replace(flat, format="py_trees") if loops == NEXT_TICK else flat
+    graph = build_graph(flat)
+    config = replace(CONFIG, safety=frozenset({"Act"})) if safety else CONFIG
+
+    raw = find_gaps(graph, flat, config=config)
+    merged = find_gaps(simplify_guards(graph), flat, config=config)
+
+    def told(report: GapReport) -> list[tuple[Any, ...]]:
+        return [
+            (f.rule.id, f.severity, f.message, f.path, f.approximated_by) for f in report.findings
+        ]
+
+    assert told(merged) == told(raw)
+    kinds = {vertex.id: vertex.kind for vertex in graph.vertices}
+    actions = {vertex.node.path for vertex in graph.actions if vertex.node}
+    for finding in raw.findings:
+        assert set(finding.edges) <= set(graph.edges)
+        if finding.rule.name in ("fall-through", "safety-fall-through", "unhandled-failure"):
+            failures = [e for e in finding.edges if kinds[e.source] is VertexKind.ACTION]
+            assert any(e.outcome is Outcome.FAILURE for e in failures)
+            assert not any(e.outcome is Outcome.HALTED for e in finding.edges)
+        if finding.rule.name in ("fall-through", "safety-fall-through", "unreachable-action"):
+            assert finding.path in actions
+    # A tree that reaches SUCCESS is never told that it cannot.
+    seen, todo = {START}, [START]
+    while todo:
+        for edge in graph.outgoing(todo.pop()):
+            if edge.target not in seen:
+                seen.add(edge.target)
+                todo.append(edge.target)
+    if SUCCESS in seen:
+        assert not [f for f in raw.findings if f.rule.name == "unreachable-end"]

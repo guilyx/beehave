@@ -1,5 +1,4 @@
 groot/test_data/show_all.xml:12: warning: SequenceStar "DoSequenceStar" never runs (nor the 2 after it): Fallback, before it in Sequence, can never succeed [dead-branch BH102]
     node: Sequence/DoSequenceStar
-warning (under approximation): the tree can never end with SUCCESS: every path from START ends with FAILURE [unreachable-end BH203]
-    approximated: Sequence/DoSequenceStar/RetryUntilSuccessful, Sequence/Fallback/ReactiveFallback, Sequence/Fallback/ReactiveFallback/Repeat, Sequence/ReactiveSequence
+warning: the tree can never end with SUCCESS: every path from START ends with FAILURE [unreachable-end BH203]
 2 findings: 2 warnings

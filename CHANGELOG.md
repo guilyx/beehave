@@ -106,6 +106,16 @@ listed here under **Changed** or **Removed**.
   checks again on every tick.
 - The example traces were recorded again: the graph hash of the drone
   example changed with its graph.
+- `beehave lint` reads graphs with loops, halted transitions and regions. A
+  halted transition is not a failure and not part of the nominal path; a
+  failure that is tried again (an edge back) is not an unhandled failure, so
+  a retried action is no longer listed by `unhandled-failure`; a tree that
+  can go round a loop with no count is "written to run forever" for
+  `unreachable-end`; a failure that ends a branch of a region is unhandled
+  only when one failed branch fails the region and the region's failure ends
+  the tree. Findings on reactive nodes, loops and `Parallel` that are drawn
+  exactly are no longer "under approximation": the drone example's
+  `LandNow` gap is asserted.
 - `beehave diff` reports halted transitions, edges that start a branch
   (`branch 1`) and parallel regions (matched by path, like actions).
 

@@ -7,17 +7,15 @@ graph, and at nothing else.
 
 ```console
 $ beehave lint examples/aerial/drone_mission.xml -q
-examples/aerial/drone_mission.xml:14: warning (under approximation): when LandNow fails, Arm runs next, although it otherwise starts only when not IsBatteryCritical [fall-through BH204]
+examples/aerial/drone_mission.xml:14: warning: when LandNow fails, Arm runs next, although it otherwise starts only when not IsBatteryCritical [fall-through BH204]
     node: mission_with_failsafe/failsafe/LandNow
     edge: LandNow --[failure]--> Arm
     edge: START --[not IsBatteryCritical]--> Arm
-    approximated: mission_with_failsafe, mission_with_failsafe/failsafe
-examples/aerial/drone_mission.xml:19: info (under approximation): ForceSuccess hides the failure of FlyToWaypoint and CaptureImage: the tree goes on as if it worked [masked-failure BH101]
+examples/aerial/drone_mission.xml:19: info: ForceSuccess hides the failure of FlyToWaypoint and CaptureImage: the tree goes on as if it worked [masked-failure BH101]
     node: mission_with_failsafe/mission/ForceSuccess
-    edge: FlyToWaypoint --[failure]--> FlyHome  (mission_with_failsafe/mission/ForceSuccess/survey/RetryUntilSuccessful/FlyToWaypoint, examples/aerial/drone_mission.xml:23)
+    edge: FlyToWaypoint --[failure and 3 attempts failed]--> FlyHome  (mission_with_failsafe/mission/ForceSuccess/survey/RetryUntilSuccessful/FlyToWaypoint, examples/aerial/drone_mission.xml:23)
     edge: CaptureImage --[failure]--> FlyHome  (mission_with_failsafe/mission/ForceSuccess/survey/CaptureImage, examples/aerial/drone_mission.xml:25)
-    approximated: mission_with_failsafe, mission_with_failsafe/mission/ForceSuccess/survey/RetryUntilSuccessful
-info (under approximation): 6 of 10 actions end the tree when they fail, with nothing else tried: Arm, TakeOff, FindLandingSpot, FlyToLandingSpot, Land and Disarm [unhandled-failure BH201]
+info: 6 of 10 actions end the tree when they fail, with nothing else tried: Arm, TakeOff, FindLandingSpot, FlyToLandingSpot, Land and Disarm [unhandled-failure BH201]
     edge: Arm --[failure]--> FAILURE  (mission_with_failsafe/mission/Arm, examples/aerial/drone_mission.xml:17)
     edge: TakeOff --[failure]--> FAILURE  (mission_with_failsafe/mission/TakeOff, examples/aerial/drone_mission.xml:18)
     ...
@@ -45,10 +43,49 @@ fails, the drone arms and starts the mission again.
 Beehave walks some nodes with an approximation and says so
 ([what "approximated" means](../design/concepts.md)). A finding on or under
 such a node holds for the graph as drawn; the tree may behave differently
-there, so the finding says "under approximation" instead of asserting. In the
-drone example the failsafe sits under a `ReactiveFallback`, whose preemption
-edges are not drawn yet. The gap is real all the same: follow the witness
-edge in the tree to check.
+there, so the finding says "under approximation" instead of asserting:
+
+```text
+mission.xml:9: warning (under approximation): when LandNow fails, Arm runs next, although it otherwise starts only when not IsLow [fall-through BH204]
+    node: top/Timeout/failsafe/LandNow
+    edge: LandNow --[failure]--> Arm
+    edge: START --[not IsLow]--> Arm
+    approximated: top/Timeout
+```
+
+A `Timeout` can end its child early, and those edges are not drawn. The gap
+is real all the same: follow the witness edge in the tree to check. Loops,
+reactive nodes and `Parallel` are drawn exactly where a static graph can
+([ADR 0021](../design/adr/0021-loops-halted-edges-and-parallel-regions.md)),
+so the drone's finding above, whose failsafe sits under two reactive nodes,
+is asserted.
+
+### Loops, halted transitions and parallel regions
+
+The graph has edges back, transitions taken while an action runs, and
+regions ([how to read them](output-formats.md#loops-halted-actions-and-parallel-regions)).
+The rules read them this way:
+
+- **A `halted` transition is not a failure.** It is never an unhandled
+  failure or a fall-through, and it is not part of the nominal path. It does
+  count for reachability: an action that only ever starts by halting another
+  one is reachable.
+- **An edge back is a retry.** A failure that leads back to the action, or
+  to an earlier one of its loop, is "tried again": neither a fall-through nor
+  an unhandled failure, also when the last attempt ends the tree. A tree
+  that can go round a loop with no count for ever (`Repeat` with `-1`,
+  `KeepRunningUntilFailure`) is written to run forever, and is not told that
+  it never ends with `SUCCESS`; a loop with a count does not excuse it.
+- **A region is not an action**, and neither are the ends of its branches.
+  A path goes on from the end of a branch with the region's own transitions.
+  A failure that ends a branch is "unhandled" only when one failed branch
+  fails the region and the region's failure ends the tree; the witness edge
+  then reads `Go --[failure]--> Parallel: branch failed`. An `Inverter` over
+  a `Parallel` is not reported: "list it under `conditions`" is advice for an
+  action.
+- The rules do not count a region's thresholds against what its branches can
+  do. A branch that can never start because an earlier one always ends the
+  region first is not found.
 
 ### Guards and witness edges
 
@@ -189,7 +226,7 @@ forever and is not reported; neither is a tree that can never reach
 ### fall-through
 
 The **nominal path** is what lies between `START` and `SUCCESS` when nothing
-fails. This rule reports a failure that jumps sideways on it: the failed
+fails and nothing is halted. This rule reports a failure that jumps sideways on it: the failed
 action leads to an action of the nominal path that is neither after it (the
 failure would only skip ahead) nor before it (it would go back to retry), and
 the guard into that action cannot hold with what the failure arrives knowing:
@@ -267,11 +304,10 @@ The drone's gap is then an error:
 
 ```console
 $ beehave lint examples/aerial/drone_mission.xml -q
-examples/aerial/drone_mission.xml:14: error (under approximation): when safety action LandNow fails, Arm runs next: the tree carries on with the nominal path [safety-fall-through BH205]
+examples/aerial/drone_mission.xml:14: error: when safety action LandNow fails, Arm runs next: the tree carries on with the nominal path [safety-fall-through BH205]
     node: mission_with_failsafe/failsafe/LandNow
     edge: LandNow --[failure]--> Arm
     edge: START --[not IsBatteryCritical]--> Arm
-    approximated: mission_with_failsafe, mission_with_failsafe/failsafe
 ...
 3 findings: 1 error, 2 info
 ```
@@ -331,11 +367,10 @@ to match what `beehave graph --labels operator` prints:
 
 ```console
 $ beehave lint examples/aerial/drone_mission.xml -c examples/beehave.yaml --labels operator -q
-examples/aerial/drone_mission.xml:14: warning (under approximation): when LandNow fails, Arm runs next, although it otherwise starts only when not IsBatteryCritical [fall-through BH204]
+examples/aerial/drone_mission.xml:14: warning: when LandNow fails, Arm runs next, although it otherwise starts only when not IsBatteryCritical [fall-through BH204]
     node: mission_with_failsafe/failsafe/LandNow
     edge: Emergency landing --[failure]--> Arming the motors
     edge: START --[battery not critical]--> Arming the motors
-    approximated: mission_with_failsafe, mission_with_failsafe/failsafe
 ...
 ```
 
@@ -375,13 +410,18 @@ value to `find_gaps`.
 
 ## What is not checked
 
-- **Loops with no exit.** The graph has no loop edges yet; the rule comes
-  with them.
+- **Loops with no exit.** The graph has loop edges now, and the rules use
+  them (a tree that can go round for ever is "written to run forever"), but
+  there is no rule that reports such a loop yet. The first try at one fired
+  only on idioms; it needs tuning on real trees before it is worth reading.
 - **Guards that overlap, leave a hole or can never hold.** Beehave builds the
   guards of one outcome as a decision tree, so they cannot overlap, and
-  merging and simplifying them keeps that: for any values of the checks, one
-  edge leaves an action. A hole is a place where the tree waits, or one a
-  diagnostic already reports. A guard such as `IsDoorOpen and not IsDoorOpen`
+  merging and simplifying them keeps that: for any values of the checks, at
+  most one edge leaves an action for one outcome. Where none does, that is
+  not a gap of the tree: an action is not halted when no halted transition
+  holds, and a tree that goes round a loop without running an action waits.
+  In a graph with no halted transition, no region and no edge back, exactly
+  one edge always leaves. A guard such as `IsDoorOpen and not IsDoorOpen`
   is the door checked before and after a blackboard write
   ([two checks](guards.md#what-counts-as-one-check)), not a guard that can
   never hold.

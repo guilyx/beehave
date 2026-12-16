@@ -146,8 +146,9 @@ Details: [Phase 1 specification](phase-1.md).
 - Gap report: actions with no failure path, unreachable actions, loops with
   no exit. Done as [`beehave lint`](../guide/lint.md)
   ([ADR 0020](adr/0020-gap-report-and-lint-rules.md),
-  [results](gap-report-results.md)), except loops with no exit, which wait
-  for loop edges.
+  [results](gap-report-results.md)), except loops with no exit: the graph
+  has loop edges now and the rules read them, but that rule still needs
+  tuning on real trees.
 - Run on many real trees and record the metrics: the corpus study (QM6) for
   breadth, and conformance on real Nav2 logs (RT6) as the regression test.
   Today, Nav2's default Jazzy tree (28 nodes, 16 actions) has 7 approximated

@@ -144,8 +144,11 @@ its findings were ones a tree author would call wrong:
 
 **Rules left out**, with the reason:
 
-- *Loops with no exit*: the graph has no cycles yet. The rule fired only on
-  py_trees behaviours that never finish, which is an idiom.
+- *Loops with no exit*: when this was decided the graph had no cycles, and
+  the rule fired only on py_trees behaviours that never finish, which is an
+  idiom. The graph has cycles since
+  [ADR 0021](0021-loops-halted-edges-and-parallel-regions.md); the rule is
+  still left out (see the follow-up below).
 - *Guards that can never hold, guards that overlap or leave a hole*: the walk
   builds each set of sibling guards as a decision tree and drops
   contradictory paths, so raw guards never overlap, and a guard with a term
@@ -200,3 +203,46 @@ JSON (schema `beehave.gap-report`, version 1, with the rule registry in it).
 - When loop edges land, "loops with no exit" becomes a small graph rule, and
   findings now "under approximation" become plain ones without any change
   here.
+
+## Follow-up: graphs with loops, halted transitions and regions
+
+[ADR 0021](0021-loops-halted-edges-and-parallel-regions.md) gave the graph
+edges back, a third outcome (`halted`) and parallel regions. The rules were
+written for a graph without them, and were read again one by one:
+
+- Every search of the graph keeps what it has seen, so a cycle ends it. A
+  property test runs the report on generated trees with loops, reactive nodes
+  and parallels.
+- **Halted is not failure.** The nominal path is what `START` reaches when
+  nothing fails *and nothing is halted*; a halted transition is not a nominal
+  way into an action, not an unhandled failure and not a fall-through. It
+  does make its target reachable.
+- **An edge back is a retry.** `unhandled-failure` asks that every failure
+  edge end the tree, and an edge back does not: a retried action is not
+  listed, also when its last attempt ends the tree. That removes actions from
+  the list that were on it while retries were a note. `fall-through` already
+  left out failures that go back.
+- **A tree that goes round for ever.** `unreachable-end` was silent for a
+  tree with an action that never finishes. It is now also silent for a tree
+  that can go round a loop with no count: such a tree is written to run
+  until it fails. A loop with a count does not excuse it.
+- **Regions.** A region vertex and the ends of its branches are not actions
+  and are never the subject of a finding about an action. A search goes on
+  from the end of a branch with the region's transitions for that outcome.
+  A failure that ends a branch is unhandled only when one failed branch
+  fails the region (`Region.failure == 1`) and the region's failure ends the
+  tree. `masked-failure` counts a region and its branch ends as inside the
+  decorator, and does not give the `Inverter` advice for a region.
+- **Not done:** the rules do not hold a region's thresholds against what its
+  branches can do, so an action in a branch that can never start (an earlier
+  branch always ends the region first) is not reported as unreachable.
+- **"Loops with no exit" stays out.** The graph could carry it now, and
+  `unreachable-end` uses the same search. As a rule of its own it needs the
+  tuning the others had: the only loops with no exit in the public trees are
+  meant (`KeepRunningUntilFailure` over a monitor, `Repeat` with `-1`).
+- "No guard overlaps another or leaves a hole" is now "no guard overlaps
+  another": a hole is a halt that does not happen, or a tree that waits.
+
+The 61 pinned reports were run again and every changed finding was read; the
+[results page](../gap-report-results.md#after-loops-halted-transitions-and-regions-were-drawn)
+lists them.

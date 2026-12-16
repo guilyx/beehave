@@ -143,7 +143,7 @@ mission again. `beehave lint` finds it without anyone looking:
 
 ```console
 $ beehave lint examples/aerial/drone_mission.xml -q
-examples/aerial/drone_mission.xml:14: warning (under approximation): when LandNow fails, Arm runs next, although it otherwise starts only when not IsBatteryCritical [fall-through BH204]
+examples/aerial/drone_mission.xml:14: warning: when LandNow fails, Arm runs next, although it otherwise starts only when not IsBatteryCritical [fall-through BH204]
     node: mission_with_failsafe/failsafe/LandNow
     edge: LandNow --[failure]--> Arm
     edge: START --[not IsBatteryCritical]--> Arm
