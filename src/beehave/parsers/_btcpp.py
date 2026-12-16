@@ -388,7 +388,9 @@ class Loader:
                     location,
                 )
                 return
-            target = directory / target
+            # A package path is final: anchor it now, so a relative package directory
+            # (`packages: {pkg: .}`) is not re-read from the including file's folder.
+            target = (directory / target).absolute()
             where = f' (in package "{package}" at {source_name(directory)})'
         if not target.is_absolute():
             target = base_dir / target
