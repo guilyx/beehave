@@ -29,7 +29,7 @@ from beehave.graph import ActionGraph, Condition, Edge, Guard, Literal, Outcome
 from beehave.logic import minimise
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
 
 DEFAULT_MAX_GUARD_ATOMS = 16
 
@@ -81,6 +81,25 @@ def simplify_guards(graph: ActionGraph, *, max_atoms: int = DEFAULT_MAX_GUARD_AT
     )
 
 
+def check_order(guards: Iterable[Guard]) -> list[Condition]:
+    """Return every check of some guards, in the order the tree makes them."""
+    alternatives = [alt for guard in guards for alt in guard.alternatives]
+    atoms = dict.fromkeys(lit.condition for alt in alternatives for lit in alt)
+    return _in_check_order(alternatives, list(atoms))
+
+
+def any_of(guards: Iterable[Guard], order: Sequence[Condition]) -> Guard:
+    """Return the minimised guard that holds when one of ``guards`` does.
+
+    Only for guards over the same checks: the edges that leave one vertex with
+    one outcome. ``order`` numbers the checks (:func:`check_order`); two calls
+    with the same order give the same guard for the same truth table.
+    """
+    alternatives = [alt for guard in guards for alt in guard.alternatives or ((),)]
+    guard = _minimise(alternatives, order)
+    return guard if guard is not None else Guard()
+
+
 def _in_check_order(
     alternatives: Sequence[tuple[Literal, ...]], atoms: Sequence[Condition]
 ) -> list[Condition]:
@@ -114,4 +133,4 @@ def _minimise(
     return Guard(tuple(tuple(Literal(atoms[var], positive) for var, positive in c) for c in cubes))
 
 
-__all__ = ["DEFAULT_MAX_GUARD_ATOMS", "simplify_guards"]
+__all__ = ["DEFAULT_MAX_GUARD_ATOMS", "any_of", "check_order", "simplify_guards"]

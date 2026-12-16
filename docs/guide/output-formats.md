@@ -44,6 +44,36 @@ graph that is committed or compared in CI, and the default view is the one
 that can be matched against the tree. JSON does not take sides: it always
 carries both.
 
+## Phase view
+
+With `--view phases` (`view="phases"` in Python), text, Mermaid and DOT show
+the graph collapsed into the task phases of the ontology: one box per phase
+visit, with the actions it holds.
+
+```console
+$ beehave graph examples/aerial/drone_mission.xml -c examples/beehave.yaml --view phases -q
+START --[IsBatteryCritical]--> Land#1
+START --[not IsBatteryCritical]--> Takeoff
+Takeoff --[success and IsBatteryOK]--> Transit
+...
+
+phases:
+  Takeoff: Arm, TakeOff
+  ...
+```
+
+An arrow's guard is a formula like a transition's
+(`success and (DoorOpen or HasKey)`). It ends with `and ...` when the
+actions the arrow leaves from require different things: the label then has
+only what they all require
+([Guards on the arrows](operator-view.md#guards-on-the-arrows)). With
+`--raw-guards` the phase view is the same picture.
+
+In Mermaid and DOT a phase is a heavier box that lists its actions. The
+default is `actions`, so phases never change a graph that is committed. JSON
+always carries both views. See
+[Phase view, schema and viewer](operator-view.md) for how to read it.
+
 ## Mermaid
 
 A `flowchart TD`. Actions are boxes, `START` is a circle, `SUCCESS` and
@@ -61,7 +91,9 @@ it with `dot -Tsvg` or `dot -Tpng`.
 
 ## JSON
 
-A versioned document meant for other tools, including a future operator view.
+A versioned document meant for other tools, including an operator view. It is
+described by a JSON Schema that `beehave schema` prints
+([The JSON Schema](operator-view.md#the-json-schema)).
 The example is the drone mission read with `-c examples/beehave.yaml`; without
 an ontology, `operator` and `operator_label` are `null`.
 
@@ -113,6 +145,7 @@ an ontology, `operator` and `operator_label` are `null`.
             "key": "IsBatteryOK()",
             "epoch": 0,
             "holds": true,
+            "text": "IsBatteryOK",
             "tree_node": {
               "path": "mission_with_failsafe/mission/ForceSuccess/survey/IsBatteryOK",
               "uid": 10,
@@ -133,7 +166,8 @@ an ontology, `operator` and `operator_label` are `null`.
       "node_type": "ReactiveFallback",
       "location": {"file": "examples/aerial/drone_mission.xml", "line": 11}
     }
-  ]
+  ],
+  "phase_view": {"order": ["Takeoff", "Transit", "…"], "nodes": ["…"], "edges": ["…"], "unphased": []}
 }
 ```
 
@@ -141,7 +175,7 @@ an ontology, `operator` and `operator_label` are `null`.
 | --- | --- |
 | `graph_hash`, `tree_hash` | Content hashes of the graph and of the inlined tree ([Hashes](#hashes)). |
 | `nodes[].id` | `start`, `success`, `failure`, or `a1`, `a2`… for actions in document order. |
-| `nodes[].kind` | `start`, `action`, `success` or `failure`. |
+| `nodes[].kind` | `start`, `action`, `success`, `failure`, or `skipped` for a BT.CPP v4 tree that can skip. |
 | `nodes[].ports` | Port values after subtree remapping. `{key}` is a blackboard entry. |
 | `nodes[].subtrees` | The subtrees the action was inlined from, outermost first. |
 | `edges[].outcome` | `success`, `failure`, or `null` for edges leaving `start`. |
@@ -154,13 +188,26 @@ an ontology, `operator` and `operator_label` are `null`.
 | `nodes[].tree_node`, `edges[].guard[][].tree_node` | The node the action or the check comes from: its stable `path`, its BT.CPP v4 `uid` (from 1), its `index` (from 0) and its BT.CPP v4 `runtime_path` (`null` for py_trees). See [Node ids and paths](node-ids.md). |
 | `nodes[].operator` | What the action means to an operator, from the [ontology](configuration.md#operator-labels): `label`, `phase`, `kind` and `target`, each `null` when not given. `null` when the action has no entry. `label` and `type` are always the tree's own names. |
 | `edges[].guard[][].operator_label` | The term in the operator's words, for the polarity in `holds`; `null` when the condition has no entry. Every term of every alternative has it, with simplified and with raw guards, and the same `key` at two epochs has the same label. `condition` and `key` are always the tree's own. |
+| `edges[].guard[][].text` | The term in the tree's words, for the polarity in `holds`: what the text output shows (`not IsBatteryOK`). |
 | `diagnostics` | What could not be modelled exactly, and where. |
+| `phase_view` | The graph collapsed into phase visits: `order`, `nodes`, `edges`, `unphased`. `null` when no action has a phase. See [In the JSON document](operator-view.md#in-the-json-document). |
 
 The `version` field changes only when a change would break a consumer.
-Adding fields does not bump it. Version 2 made `edges[].guard` a list of
+Adding fields does not bump it, so a reader must ignore the fields it does
+not know ([What a version means](operator-view.md#what-a-version-means)).
+Version 2 made `edges[].guard` a list of
 alternatives (in version 1 it was one flat list of terms, all of which had to
-hold) and added `guards` and `epoch`. `operator` and `operator_label` were
-added without a bump.
+hold) and added `guards` and `epoch`. It also has `operator`,
+`operator_label`, `text` and `phase_view`. The published
+[JSON Schema](operator-view.md#the-json-schema) describes version 2 and
+requires every field shown here.
+
+## HTML
+
+`-f html` writes one self-contained page that embeds the JSON document and
+draws its phase view: no build step, no framework, no network request. A
+host page can drive it live with status events. It needs phases, like
+`--view phases`. See [The viewer](operator-view.md#the-viewer).
 
 ## Hashes
 

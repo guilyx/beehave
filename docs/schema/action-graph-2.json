@@ -1,0 +1,354 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://guilyx.github.io/beehave/schema/action-graph-2.json",
+  "title": "Beehave action graph, version 2",
+  "description": "What `beehave graph -f json` writes: the actions of a behavior tree, the transitions between them and the guards on those transitions. `version` is the major version. Within one major version fields are only added, so a reader must ignore the fields it does not know.",
+  "type": "object",
+  "required": [
+    "schema",
+    "version",
+    "tree",
+    "source_format",
+    "graph_hash",
+    "tree_hash",
+    "guards",
+    "nodes",
+    "edges",
+    "diagnostics",
+    "phase_view"
+  ],
+  "properties": {
+    "schema": {
+      "description": "The document type.",
+      "const": "beehave.action-graph"
+    },
+    "version": {
+      "description": "The major version of the document type.",
+      "const": 2
+    },
+    "tree": {
+      "description": "The ID of the tree the graph was built from.",
+      "type": "string"
+    },
+    "source_format": {
+      "description": "The format the tree was read from, e.g. `btcpp-v3`, `btcpp-v4` or `py_trees`. An open list.",
+      "type": "string"
+    },
+    "graph_hash": {
+      "description": "The content hash of the graph: vertices, edges and guards, as this document has them. A document with simplified guards and one with raw guards of the same tree have different hashes. Labels of the ontology and phases are not part of it.",
+      "$ref": "#/definitions/hash"
+    },
+    "tree_hash": {
+      "description": "The content hash of the tree with its subtrees inlined, if known.",
+      "oneOf": [{ "$ref": "#/definitions/hash" }, { "type": "null" }]
+    },
+    "guards": {
+      "description": "How the guards of `edges` are given. `simplified`: the transitions between two nodes with the same outcome are merged into one, and its guard is minimised. `raw`: one transition per way through the tree, each with the checks made on that way, so every guard has at most one alternative. A closed list.",
+      "enum": ["simplified", "raw"]
+    },
+    "nodes": {
+      "description": "The vertices: `start`, the actions in document order, then the ends.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/node" }
+    },
+    "edges": {
+      "description": "The transitions, grouped by source vertex, success before failure.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/edge" }
+    },
+    "diagnostics": {
+      "description": "What the analysis could not model exactly, or wants the reader to know.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/diagnostic" }
+    },
+    "phase_view": {
+      "description": "The graph collapsed into the task phases of the project's ontology; `null` when no action has a phase.",
+      "oneOf": [{ "$ref": "#/definitions/phase_view" }, { "type": "null" }]
+    }
+  },
+  "definitions": {
+    "hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "node": {
+      "description": "A vertex. An action carries every field below; `start` and the ends carry `id`, `kind` and `label` only.",
+      "type": "object",
+      "required": ["id", "kind", "label"],
+      "properties": {
+        "id": {
+          "description": "`start`, `success`, `failure`, `skipped`, or `a1`, `a2`... for actions in document order. Unique in the document; edges and status events refer to it.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "A closed list.",
+          "enum": ["start", "action", "success", "failure", "skipped"]
+        },
+        "label": {
+          "description": "The name the tree uses.",
+          "type": "string"
+        },
+        "type": {
+          "description": "The node type, e.g. `FlyToWaypoint`.",
+          "type": "string"
+        },
+        "ports": {
+          "description": "The port values after subtree remapping.",
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "notes": {
+          "description": "Short annotations such as `retry ×3`.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "subtrees": {
+          "description": "The subtrees the action was inlined from, outermost first.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "location": { "$ref": "#/definitions/location" },
+        "tree_node": { "$ref": "#/definitions/tree_node" },
+        "operator": {
+          "description": "What the action means to an operator, from the project's ontology; `null` when the ontology has no entry for it.",
+          "oneOf": [{ "$ref": "#/definitions/operator" }, { "type": "null" }]
+        }
+      },
+      "if": {
+        "properties": { "kind": { "const": "action" } }
+      },
+      "then": {
+        "required": ["type", "ports", "notes", "subtrees", "location", "tree_node", "operator"]
+      }
+    },
+    "operator": {
+      "type": "object",
+      "required": ["label", "phase", "kind", "target"],
+      "properties": {
+        "label": {
+          "description": "The text to show an operator, e.g. `Planning a route`.",
+          "type": ["string", "null"]
+        },
+        "phase": {
+          "description": "The task phase the action belongs to, e.g. `Transit`.",
+          "type": ["string", "null"]
+        },
+        "kind": {
+          "description": "A free tag for the sort of action, e.g. `motion`.",
+          "type": ["string", "null"]
+        },
+        "target": {
+          "description": "A free tag for what the action acts on.",
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "edge": {
+      "description": "When `from` ends with `outcome` and `guard` holds, the next action is `to`.",
+      "type": "object",
+      "required": ["from", "to", "outcome", "guard"],
+      "properties": {
+        "from": { "description": "A node id.", "type": "string" },
+        "to": { "description": "A node id.", "type": "string" },
+        "outcome": {
+          "description": "How `from` ended; `null` for transitions out of `start`. A closed list.",
+          "enum": ["success", "failure", null]
+        },
+        "guard": { "$ref": "#/definitions/guard" }
+      }
+    },
+    "guard": {
+      "description": "The guard language: a formula over checks, as a list of alternatives. The guard holds when every term of at least one alternative is met. The empty list is no guard: it always holds.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/guard_alternative" }
+    },
+    "guard_alternative": {
+      "description": "A conjunction: terms that must all be met, in the order the tree makes the checks. Never empty.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/definitions/guard_term" }
+    },
+    "guard_term": {
+      "description": "One check that must hold (`holds: true`) or must not hold. Two terms are about the same check, and always agree, only when they have the same `key` and the same `epoch`.",
+      "type": "object",
+      "required": ["condition", "key", "epoch", "holds", "text", "tree_node", "operator_label"],
+      "properties": {
+        "condition": {
+          "description": "How the tree names the check.",
+          "type": "string"
+        },
+        "key": {
+          "description": "The identity of what is checked: the condition's type and port values, or the script.",
+          "type": "string"
+        },
+        "epoch": {
+          "description": "How many blackboard writes come before the check on the way from the transition's source. The same `key` at two epochs is two checks: the write may have changed the answer.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "holds": { "type": "boolean" },
+        "text": {
+          "description": "The term in the tree's words, already negated when `holds` is false: what the text output shows, e.g. `not IsBatteryOK`.",
+          "type": "string"
+        },
+        "tree_node": { "$ref": "#/definitions/tree_node" },
+        "operator_label": {
+          "description": "The term in the operator's words, already negated when `holds` is false; `null` when the ontology has no entry for the check.",
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "phase_view": {
+      "description": "A smaller graph over the same document: one box per phase visit, the transitions between boxes, and what each box contains. It is hierarchical: a phase lists its actions (ids of `nodes`), an edge lists the transitions it stands for (indexes into `edges`).",
+      "type": "object",
+      "required": ["order", "nodes", "edges", "unphased"],
+      "properties": {
+        "order": {
+          "description": "The phase names this tree uses, in mission order: the ontology's `phases` list, then the phases it does not name, in order of first use.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "nodes": {
+          "description": "The boxes in drawing order: `start`, then phase visits and actions without a phase in mission order, then the ends.",
+          "type": "array",
+          "items": { "$ref": "#/definitions/phase_node" }
+        },
+        "edges": {
+          "description": "The transitions between boxes, grouped by source box, success before failure.",
+          "type": "array",
+          "items": { "$ref": "#/definitions/phase_edge" }
+        },
+        "unphased": {
+          "description": "The ids of the actions that have no phase. Each is a box of its own in `nodes`.",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "phase_node": {
+      "description": "A box of the phase view. A phase visit (`kind: phase`) is a group of actions of one phase linked by transitions inside that phase; a phase the mission reaches at two separate places has two visits. Every other box is a node of the graph with the same id: `start`, an end, or an action without a phase.",
+      "type": "object",
+      "required": ["id", "kind", "label"],
+      "properties": {
+        "id": {
+          "description": "`p1`, `p2`... for phase visits in mission order; otherwise the id of the node in `nodes`.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "A closed list.",
+          "enum": ["start", "phase", "action", "success", "failure", "skipped"]
+        },
+        "label": {
+          "description": "For a phase visit, the phase name; otherwise the node's label.",
+          "type": "string"
+        },
+        "visit": {
+          "description": "Which visit of the phase this is, from 1.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "visits": {
+          "description": "How many visits the phase has. When more than one, show the visit number (`Land#1`).",
+          "type": "integer",
+          "minimum": 1
+        },
+        "actions": {
+          "description": "The ids of the actions in the box, in document order.",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      },
+      "if": {
+        "properties": { "kind": { "const": "phase" } }
+      },
+      "then": {
+        "required": ["visit", "visits", "actions"]
+      }
+    },
+    "phase_edge": {
+      "description": "One or more transitions of the graph that leave the same box with the same outcome and reach the same box.",
+      "type": "object",
+      "required": ["from", "to", "outcome", "guard", "exact", "transitions"],
+      "properties": {
+        "from": { "description": "A box id.", "type": "string" },
+        "to": { "description": "A box id.", "type": "string" },
+        "outcome": {
+          "description": "How the action that was running ended, not a verdict on the phase; `null` out of `start`.",
+          "enum": ["success", "failure", null]
+        },
+        "guard": {
+          "description": "What holds whenever the mission goes this way: a formula in the same guard language as a transition's. Every transition the edge stands for requires at least this. Merged and minimised like a simplified guard, also when `guards` is `raw`.",
+          "$ref": "#/definitions/guard"
+        },
+        "exact": {
+          "description": "Whether `guard` is the whole condition. When true, each action the edge leaves from goes on to the box `to` exactly when `guard` holds. When false, those actions require different things, or more checks than Beehave merges, and `guard` has only the terms they all require: look at `transitions` for the rest.",
+          "type": "boolean"
+        },
+        "transitions": {
+          "description": "The transitions the edge stands for, as indexes into the document's `edges` (merged transitions when `guards` is `simplified`, ways through the tree when it is `raw`).",
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "tree_node": {
+      "description": "Provenance: the node of the tree a vertex or a guard term comes from. `null` when it is not one node.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["path", "uid", "index", "runtime_path"],
+          "properties": {
+            "path": {
+              "description": "Beehave's stable path of the node.",
+              "type": "string"
+            },
+            "uid": {
+              "description": "The node's BehaviorTree.CPP v4 UID: its pre-order position, from 1.",
+              "type": "integer",
+              "minimum": 1
+            },
+            "index": {
+              "description": "The node's pre-order position, from 0.",
+              "type": "integer",
+              "minimum": 0
+            },
+            "runtime_path": {
+              "description": "BehaviorTree.CPP v4's `fullPath()` of the node; `null` for other formats.",
+              "type": ["string", "null"]
+            }
+          }
+        }
+      ]
+    },
+    "location": {
+      "description": "Where something was read from; `null` when unknown.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["file", "line"],
+          "properties": {
+            "file": { "type": ["string", "null"] },
+            "line": { "type": ["integer", "null"], "minimum": 1 }
+          }
+        }
+      ]
+    },
+    "diagnostic": {
+      "description": "An approximation flag or another finding. `code` `approximated` marks a node that was walked with a documented approximation.",
+      "type": "object",
+      "required": ["code", "severity", "message", "node_type", "location"],
+      "properties": {
+        "code": {
+          "description": "A stable identifier, e.g. `approximated`. An open list.",
+          "type": "string"
+        },
+        "severity": { "enum": ["info", "warning", "error"] },
+        "message": { "type": "string" },
+        "node_type": { "type": ["string", "null"] },
+        "location": { "$ref": "#/definitions/location" }
+      }
+    }
+  }
+}

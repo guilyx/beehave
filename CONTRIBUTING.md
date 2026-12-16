@@ -115,7 +115,11 @@ src/beehave/
 ├── ids.py            # node paths and runtime ids (BT.CPP v4 UIDs, pre-order)
 ├── hashing.py        # content hashes of the graph and of the inlined tree
 ├── diff.py           # what changed between two action graphs
-├── render/           # 5. Render: text, Mermaid, DOT, JSON
+├── phases.py         # the phase view: the graph collapsed into phase visits
+├── render/           # 5. Render: text, Mermaid, DOT, JSON, HTML
+├── viewer/           # the HTML viewer's template, style sheet and script (package data)
+├── schema.py         # the JSON Schema of the JSON output
+├── schemas/          # the schema files (package data; a copy is served from docs/schema/)
 ├── stats.py          # Phase 1 metrics: size, reduction, longest guard, breakage
 ├── diagnostics.py    # warnings about approximations, with source locations
 ├── config.py         # beehave.yaml
@@ -129,7 +133,8 @@ tests/
 ├── unit/             # one file per step, small trees written inline
 │   └── __snapshots__/  # syrupy snapshots of the rendered output
 ├── property/         # Hypothesis tests against a reference interpreter
-├── integration/      # Beehave on the public trees, pinned as snapshots
+├── integration/      # Beehave on the public trees, pinned as snapshots; the viewer in a browser
+├── schema_check.py   # a small JSON Schema checker, so the tests need no extra package
 └── fixtures/
     └── public/       # byte-identical third-party trees, under their own licenses
 
@@ -286,6 +291,28 @@ four places, each driven by a failing test:
 
 Custom (user-defined) nodes need no code: they are classified by
 `beehave.yaml`, the XML form or `<TreeNodesModel>`.
+
+### The JSON Schema and the viewer
+
+The JSON output is a contract. `tests/unit/test_schema.py` renders every
+example and public tree and checks it against
+`src/beehave/schemas/action-graph-2.json`, with simplified and with raw
+guards, in a strict form that refuses any
+field the schema does not describe. So a new field needs a schema entry in
+the same change, and a copy of the schema in `docs/schema/`. Only add
+fields: removing or redefining one is a new major version
+([ADR 0018](docs/design/adr/0018-phase-view-schema-and-viewer.md)).
+
+The HTML viewer (`src/beehave/viewer/`) is plain JavaScript with no build
+step. `tests/unit/test_viewer.py` checks what Python embeds and escapes.
+`tests/integration/test_viewer_browser.py` runs the script in a headless
+browser; it is skipped unless Playwright and Chromium are installed, and CI
+does not have them, so **run it yourself when you change `viewer.js`**:
+
+```sh
+uv run --with playwright playwright install chromium
+uv run --with playwright pytest tests/integration/test_viewer_browser.py
+```
 
 ## Documentation and design decisions
 

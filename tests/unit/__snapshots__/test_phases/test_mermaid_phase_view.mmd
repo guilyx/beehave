@@ -1,0 +1,45 @@
+---
+config:
+  theme: base
+  themeVariables:
+    edgeLabelBackground: "#f5f0e9"
+    lineColor: "#1b1813"
+---
+%% Beehave phase view: DroneMission (btcpp-v3)
+flowchart TD
+    start(("START"))
+    p1["<b>Takeoff</b><br/><small>Arming the motors<br/>Taking off</small>"]
+    p2["<b>Transit</b><br/><small>Flying to survey_point</small>"]
+    p3["<b>Search</b><br/><small>Taking a picture</small>"]
+    p4["<b>Return</b><br/><small>Flying home<br/>Looking for a landing spot<br/>Flying to the landing spot</small>"]
+    p5["<b>Land#35;1</b><br/><small>Emergency landing</small>"]
+    p6["<b>Land#35;2</b><br/><small>Landing<br/>Disarming the motors</small>"]
+    success(["SUCCESS"])
+    failure(["FAILURE"])
+    start -->|"battery critical"| p5
+    start -->|"battery not critical"| p1
+    p1 -->|"success and battery OK for the survey"| p2
+    p1 -->|"success and battery too low for the survey"| p4
+    p1 -.->|"failure"| failure
+    p2 -->|"success"| p3
+    p2 -.->|"failure"| p4
+    p3 -->|"success"| p4
+    p3 -.->|"failure"| p4
+    p4 -->|"success"| p6
+    p4 -.->|"failure"| failure
+    p5 -->|"success"| success
+    p5 -.->|"failure"| p1
+    p6 -->|"success"| success
+    p6 -.->|"failure"| failure
+    classDef start fill:#1b1813,stroke:#1b1813,stroke-width:1.5px,color:#f5f0e9
+    classDef action fill:#fdfbf9,stroke:#1b1813,stroke-width:1.5px,color:#1b1813
+    classDef success fill:#107550,stroke:#fdfbf9,stroke-width:2px,color:#fdfbf9
+    classDef failure fill:#b93917,stroke:#fdfbf9,stroke-width:2px,color:#fdfbf9
+    classDef phase fill:#f5f0e9,stroke:#1b1813,stroke-width:2.5px,color:#1b1813
+    class start start
+    class p1,p2,p3,p4,p5,p6 phase
+    class success success
+    class failure failure
+    linkStyle 0,1 stroke:#1b1813,stroke-width:1.75px
+    linkStyle 2,3,5,7,9,11,13 stroke:#107550,stroke-width:1.75px
+    linkStyle 4,6,8,10,12,14 stroke:#b93917,stroke-width:1.75px,stroke-dasharray:7 4

@@ -43,6 +43,8 @@ MERMAID_CLASSES = {
     # Only drawn for BT.CPP v4 trees that can skip; "not run" reads as muted.
     "skipped": (f"fill:{PAPER},stroke:{MUTED},stroke-width:2px,stroke-dasharray:4 3,color:{MUTED}"),
 }
+# A phase visit in the phase view: a heavier box on sunken paper.
+MERMAID_PHASE = f"fill:{PAPER_TEXT},stroke:{INK},stroke-width:2.5px,color:{INK}"
 MERMAID_EDGES: dict[Outcome | None, str] = {
     None: f"stroke:{INK},stroke-width:1.75px",
     Outcome.SUCCESS: f"stroke:{LEAF},stroke-width:1.75px",
@@ -69,6 +71,7 @@ DOT_VERTICES = {
         f'fontcolor="{MUTED}"'
     ),
 }
+DOT_PHASE = f'shape=box, fillcolor="{PAPER_TEXT}", penwidth=2.5'
 DOT_EDGES: dict[Outcome | None, str] = {
     None: f'color="{INK}"',
     Outcome.SUCCESS: f'color="{LEAF}"',

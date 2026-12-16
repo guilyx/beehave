@@ -25,6 +25,7 @@ nav:
       - Command line: guide/cli.md
       - Configuration: guide/configuration.md
       - Output formats: guide/output-formats.md
+      - Phase view, schema and viewer: guide/operator-view.md
       - Python API: guide/python-api.md
   - Design:
       - design/index.md
@@ -33,6 +34,7 @@ nav:
       - Phase 1 results: design/phase-1-results.md
       - Roadmap: design/roadmap.md
       - Key concepts: design/concepts.md
+      - Operator view: design/operator-view.md
       - Decisions (ADRs):
           - design/adr/README.md
           - 0001 Record decisions: design/adr/0001-record-architecture-decisions.md
@@ -52,6 +54,7 @@ nav:
           - 0015 Graph diff: design/adr/0015-graph-diff-by-path.md
           - 0016 Simplified guards: design/adr/0016-simplified-guards.md
           - 0017 Operator labels: design/adr/0017-operator-labels-from-an-ontology.md
+          - 0018 Phase view, schema, viewer: design/adr/0018-phase-view-schema-and-viewer.md
           - Template: design/adr/template.md
   - Research:
       - research/index.md

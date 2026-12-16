@@ -155,12 +155,21 @@ Details: [Phase 1 specification](phase-1.md).
   `PlanGrasp` reads "Choosing how to hold the object". Done:
   `ontology:` in `beehave.yaml`, `--labels operator`, labels and phases in
   the JSON ([ADR 0017](adr/0017-operator-labels-from-an-ontology.md)).
-  Phases are data only until the phase view below.
-- A collapsed phase view (Transit, Search, Return, Land).
-- A JSON export a ground-control (C2) UI can draw once before the mission,
-  with a JSON Schema and an embeddable viewer (IN17).
+- [x] A collapsed phase view (Transit, Search, Return, Land). Done:
+  `beehave graph --view phases` and `beehave.phase_view`. A box is a phase
+  visit, so a phase reached at two places gives two boxes; actions without a
+  phase stay as themselves and are reported
+  ([ADR 0018](adr/0018-phase-view-schema-and-viewer.md)).
+- [x] A JSON export a ground-control (C2) UI can draw once before the
+  mission, with a JSON Schema and an embeddable viewer (IN17). Done:
+  `phase_view` in the JSON, `beehave schema`, and `beehave graph -f html`,
+  a self-contained page that takes status events. See
+  [Operator view: concept and design](operator-view.md).
 - Live status: only the active action and its status go over the link
-  (RT7, RT8). The data travels through btview (D3).
+  (RT7, RT8). The data travels through btview (D3). The viewer already takes
+  the decoded event (`{"action": "a4", "status": "running"}`); what remains
+  is producing it from a running tree
+  ([How live status fits](operator-view.md#how-live-status-fits)).
 
 ### Phase 4a: graph safety rules
 
@@ -295,7 +304,7 @@ done: see [Node ids and paths](../guide/node-ids.md),
 | **FD1** | **Runtime IDs** (done). Every vertex and every guard condition records its BT.CPP v4 UID and path, or its py_trees path; `beehave ids tree.xml` prints them. A second scheme numbers nodes depth first from 0, each `SubTree` node before its contents, for runtimes that publish their own indices that way, so a tool holding such an index can find the vertex it belongs to. Tested on BT.CPP's own [UID example](https://github.com/BehaviorTree/btcpp_website/blob/9cc7aadf176194aa19150d224f62368c9c7f81b0/docs/tutorial-basics/tutorial_10_observer.md). | S | | M1 |
 | **FD2** | **Stable identity** (done). A key that survives edits, kept apart from the display IDs `a1`, `a2`…, so diffs, plans and hovers keep pointing at the same action. | S–M | FD1 | M1 |
 | **FD3** | **Graph hash** (done). A hash of the action graph and of the inlined XML, in the JSON and with `--print-hash`, so a robot, a review and a log can name the tree they mean. | S | | M1 |
-| **FD4** | **JSON Schema.** Published and versioned, with the source format, provenance per vertex, the guard language and approximation flags: an exchange format for analysis tools. | S–M | FD2, FD3 | M2 |
+| **FD4** | **JSON Schema** (done). Published and versioned, with the source format, provenance per vertex, the guard language and approximation flags: an exchange format for analysis tools. `beehave schema` prints the schema of `graph -f json` (draft-07); it ships in the package and the docs serve it. Within one `version` fields are only added. The other documents (`ids --json`, `stats --json`, `diff -f json`) have no schema yet. | S–M | FD2, FD3 | M2 |
 | **FD5** | **Cycles and named outcomes.** Edges with outcomes other than success and failure, loops that every algorithm and metric handles, parallel regions. | M | Phase 2 | M3 |
 | **FD6** | **Rule registry.** A stable ID, a short and a long description and a help link for every diagnostic and lint rule, reused by SARIF, lint and assurance cases. | S | | M1 |
 | **FD7** | **Bookkeeping actions** (done). A config list of actions that do not act on the world (logging, blackboard helpers), collapsed out of the graph with their edges rewired, so "what runs after this action" names a real action. | S | | M2 |
@@ -429,7 +438,7 @@ running systems only.
 | **IN14** | MkDocs and Sphinx plugins that draw a tree in the docs, falling back to SVG for large graphs. | S–M | | M4 |
 | **IN15** | A language server: diagnostics on save, an "on failure → Y (guard)" hover, go to subtree. | M | Phase 2, FD2, D8 | M6 |
 | **IN16** | A VS Code and Open VSX extension using it, with a live Mermaid preview. | S–M | IN15, D2 | M6 |
-| **IN17** | The ground-control JSON, with a schema and an embeddable web viewer that takes status updates (Phase 3). | M | FD3, FD4, Phase 3 | M5 |
+| **IN17** | The ground-control JSON, with a schema and an embeddable web viewer that takes status updates (Phase 3) (done). `beehave graph -f html` writes one self-contained page; a host drives it with `setStatus`, `setTerminal` and `reset`, or JSON lines through `postMessage`. The layout is one column with arcs, for a few dozen boxes; a strip for crowded screens is designed, not built. | M | FD3, FD4, Phase 3 | M5 |
 | **IN18** | A Foxglove panel around that viewer ([extensions](https://github.com/foxglove/create-foxglove-extension)). | M, L live | IN17, RT7 | M6 |
 | **IN19** | A ROS release (`ros-<distro>-beehave`), with its upkeep per distro. | M | IN13 | On demand |
 | **IN20** | Vendor surfaces: QGroundControl, Open-RMF web, rqt. | L each | IN17 | On demand |

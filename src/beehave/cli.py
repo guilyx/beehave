@@ -4,11 +4,14 @@ Examples::
 
     beehave graph mission.xml                 # transitions as text
     beehave graph mission.xml -f mermaid -o mission.mmd
+    beehave graph mission.xml --view phases   # collapsed into the ontology's phases
+    beehave graph mission.xml -f html -o mission.html   # a page that draws the phases
     beehave graph mission.xml --raw-guards    # one edge per way through the tree
     beehave stats mission.xml                 # size, reduction, breakage
     beehave trees mission.xml                 # list the trees in the files
     beehave ids mission.xml                   # runtime ids and paths of every node
     beehave diff old/mission.xml mission.xml  # what changed in the action graph
+    beehave schema                            # the JSON Schema of `graph -f json`
     beehave graph --py-trees robot.trees:create_root   # a py_trees tree (runs that code)
     beehave graph behavior_trees/ -t NavigateToPose     # every tree in a folder
 """
@@ -31,8 +34,10 @@ from beehave.hashing import graph_hash, tree_hash
 from beehave.ids import IdScheme, runtime_ids
 from beehave.parsers import parse_file
 from beehave.parsers.pytrees import from_py_trees, load_py_trees
-from beehave.render import FORMATS, Labels
+from beehave.phases import require_phase_view
+from beehave.render import FORMATS, Labels, View
 from beehave.render.json import node_ref
+from beehave.schema import SCHEMAS, schema_text
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -40,6 +45,7 @@ if TYPE_CHECKING:
     from beehave.api import Analysis
     from beehave.diagnostics import Diagnostic
     from beehave.model import Document
+    from beehave.phases import PhaseView
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -74,15 +80,23 @@ def _parser() -> argparse.ArgumentParser:
         "--format",
         choices=sorted(FORMATS),
         default="text",
-        help="output format (default: text)",
+        help="output format (default: text). html is one self-contained page that draws "
+        "the phase view and takes live status events",
     )
     graph.add_argument("-o", "--output", type=Path, help="write to a file instead of stdout")
     graph.add_argument(
         "--labels",
         choices=[labels.value for labels in Labels],
-        default=Labels.NODE.value,
         help="node: the names the tree uses (default); operator: the labels of the "
-        "ontology in the config, where it has one. JSON always has both",
+        "ontology in the config, where it has one (default for html). JSON always has both",
+    )
+    graph.add_argument(
+        "--view",
+        choices=[view.value for view in View],
+        default=View.ACTIONS.value,
+        help="actions: one box per action (default); phases: one box per phase visit, "
+        "from the phases the ontology gives the actions. JSON always has both, and html "
+        "always draws the phases",
     )
     graph.add_argument(
         "--print-hash",
@@ -140,6 +154,19 @@ def _parser() -> argparse.ArgumentParser:
     trees = commands.add_parser("trees", help="list the trees defined in the files")
     _inputs(trees)
     trees.set_defaults(run=_trees, parser=trees, check=_check_inputs)
+
+    schema = commands.add_parser(
+        "schema", help="print the JSON Schema of the document `graph -f json` writes"
+    )
+    schema.add_argument(
+        "name",
+        nargs="?",
+        choices=sorted(SCHEMAS),
+        default="action-graph",
+        help="the document (default: action-graph)",
+    )
+    schema.add_argument("-o", "--output", type=Path, help="write to a file instead of stdout")
+    schema.set_defaults(run=_schema, parser=schema, check=lambda args: None)
     return parser
 
 
@@ -251,12 +278,25 @@ def _graph(args: argparse.Namespace) -> int:
     if args.print_hash:
         output = f"graph {graph_hash(result.graph)}\ntree  {tree_hash(result.tree)}\n"
     else:
-        output = FORMATS[args.format](result.graph, labels=args.labels)
-    if args.output:
-        args.output.write_text(output, encoding="utf-8")
-    else:
-        sys.stdout.write(output)
+        html = args.format == "html"
+        if html or args.view == View.PHASES.value:
+            _warn(_phases(args, result).diagnostics, quiet=args.quiet)
+        labels = args.labels or (Labels.OPERATOR if html else Labels.NODE).value
+        output = FORMATS[args.format](result.graph, labels=labels, view=args.view)
+    _write(output, args.output)
     return 0
+
+
+def _phases(args: argparse.Namespace, result: Analysis) -> PhaseView:
+    if result.ontology is None:
+        path = args.config or find_config()
+        found = f"{path} has no `ontology:` section" if path else "no beehave.yaml was found"
+        msg = (
+            f"the phase view needs an ontology, and {found}. Add `ontology: actions:` to "
+            "beehave.yaml and give each action a `phase`"
+        )
+        raise BeehaveError(msg)
+    return require_phase_view(result.graph)
 
 
 def _stats(args: argparse.Namespace) -> int:
@@ -327,11 +367,7 @@ def _diff(args: argparse.Namespace) -> int:
     _warn(old.graph.diagnostics + new.graph.diagnostics, quiet=args.quiet)
     result = diff_graphs(old.graph, new.graph)
     renderers = {"text": result.to_text, "markdown": result.to_markdown, "json": result.to_json}
-    output = renderers[args.format]()
-    if args.output:
-        args.output.write_text(output, encoding="utf-8")
-    else:
-        sys.stdout.write(output)
+    _write(renderers[args.format](), args.output)
     return 3 if args.exit_code and result.changed else 0
 
 
@@ -341,6 +377,18 @@ def _trees(args: argparse.Namespace) -> int:
         suffix = " (main)" if tree_id == document.main_tree else ""
         sys.stdout.write(f"{tree_id}{suffix}\n")
     return 0
+
+
+def _schema(args: argparse.Namespace) -> int:
+    _write(schema_text(args.name), args.output)
+    return 0
+
+
+def _write(output: str, path: Path | None) -> None:
+    if path:
+        path.write_text(output, encoding="utf-8")
+    else:
+        sys.stdout.write(output)
 
 
 def _warn(diagnostics: Sequence[Diagnostic], *, quiet: bool) -> None:
