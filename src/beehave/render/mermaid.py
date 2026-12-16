@@ -1,7 +1,8 @@
 """Mermaid flowchart rendering.
 
-Success edges are solid, failure edges dashed, so the graph stays readable in
-greyscale and for colour-blind readers; colour is only a second cue.
+Success edges are solid, failure edges dashed and halted edges thick, so the
+graph stays readable in greyscale and for colour-blind readers; colour is only
+a second cue. A parallel region is a ``subgraph`` around its vertices.
 """
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from beehave.graph import Outcome, VertexKind
 from beehave.render import theme
-from beehave.render._common import edge_label, header
+from beehave.render._common import edge_label, header, nested
 
 if TYPE_CHECKING:
     from beehave.graph import ActionGraph, Vertex
@@ -21,15 +22,24 @@ _SHAPES = {
     VertexKind.SUCCESS: ("([", "])"),
     VertexKind.FAILURE: ("([", "])"),
     VertexKind.SKIPPED: ("([", "])"),
+    VertexKind.PARALLEL: ("{{", "}}"),
+    VertexKind.BRANCH_SUCCESS: ("([", "])"),
+    VertexKind.BRANCH_FAILURE: ("([", "])"),
 }
+_ARROWS = {Outcome.FAILURE: "-.->", Outcome.HALTED: "==>"}
 
 
 def to_mermaid(graph: ActionGraph) -> str:
     """Render the graph as a Mermaid ``flowchart TD``."""
     lines = [*theme.MERMAID_FRONTMATTER, f"%% {header(graph)}", "flowchart TD"]
-    lines += [f"    {_vertex(v)}" for v in graph.vertices]
+    for vertex, inside, opens, closes in nested(graph):
+        if opens:
+            title = f'["{escape(vertex.label)}"]'
+            lines.append(f"{'    ' * inside}subgraph {vertex.id}_region{title}")
+        lines.append(f"{'    ' * (inside + 1)}{_vertex(vertex)}")
+        lines += [f"{'    ' * level}end" for level in range(inside, inside - closes, -1)]
     for edge in graph.edges:
-        arrow = "-.->" if edge.outcome is Outcome.FAILURE else "-->"
+        arrow = _ARROWS.get(edge.outcome, "-->") if edge.outcome else "-->"
         label = edge_label(edge)
         text = f'|"{escape(label)}"|' if label else ""
         lines.append(f"    {edge.source} {arrow}{text} {edge.target}")
@@ -60,9 +70,10 @@ def _styles(graph: ActionGraph) -> list[str]:
     lines = [
         f"    classDef {name} {style}"
         for name, style in theme.MERMAID_CLASSES.items()
-        if name != "skipped" or name in groups
+        if name not in theme.MERMAID_OPTIONAL or name in groups
     ]
     lines += [f"    class {','.join(ids)} {kind}" for kind, ids in groups.items()]
+    lines += [f"    style {region.id}_region {theme.MERMAID_REGION}" for region in graph.regions]
     by_outcome: dict[Outcome | None, list[str]] = {}
     for index, edge in enumerate(graph.edges):
         by_outcome.setdefault(edge.outcome, []).append(str(index))

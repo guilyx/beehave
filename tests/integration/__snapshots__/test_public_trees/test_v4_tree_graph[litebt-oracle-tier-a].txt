@@ -5,29 +5,34 @@ ActA --[failure]--> ActB
 ActB --[success and guard == true]--> ActC
 ActB --[success and !(guard == true)]--> FAILURE
 ActB --[failure]--> FAILURE
-ActC --[success]--> ActD
+ActC --[success]--> Parallel
 ActC --[failure]--> FAILURE
-ActD --[success]--> FAILURE
-ActD --[failure]--> ActE
-ActE --[success and phase == 0 and phase >= 0]--> ActG
-ActE --[success and phase == 0 and !(phase >= 0)]--> FAILURE
-ActE --[success and !(phase == 0)]--> ActF
-ActE --[failure and phase == 0 and phase >= 0]--> ActG
-ActE --[failure and phase == 0 and !(phase >= 0)]--> FAILURE
-ActE --[failure and !(phase == 0)]--> ActF
+ActC --[halted and !(guard == true)]--> FAILURE
+Parallel --[branch 1]--> ActD
+Parallel --[branch 2]--> ActE
+Parallel --[success and phase == 0 and phase >= 0]--> ActG
+Parallel --[success and phase == 0 and !(phase >= 0)]--> FAILURE
+Parallel --[success and !(phase == 0)]--> ActF
+Parallel --[failure]--> FAILURE
+ActD --[success]--> Parallel: branch failed
+ActD --[failure]--> Parallel: branch succeeded
+ActE --[success]--> Parallel: branch succeeded
+ActE --[failure]--> Parallel: branch succeeded
 ActF --[success and phase >= 0]--> ActG
 ActF --[success and !(phase >= 0)]--> FAILURE
 ActF --[failure]--> FAILURE
 ActG --[success]--> SUCCESS
 ActG --[failure]--> FAILURE
 
+notes:
+  Parallel: succeeds when all 2 branches succeed
+  Parallel: fails when 1 branch fails
+
 tree           Main (btcpp-v4)
 nodes          16 (4 control, 3 decorator, 1 condition, 8 action)
 actions        7
 reduction      56% (16 nodes -> 7 actions)
-transitions    22
+transitions    25
 longest guard  2 terms (not simplified)
-approximated   Parallel ×1, ReactiveSequence ×1
+approximated   none
 
-v4/litebt/tools/btcpp-oracle/samples/tier-a.xml:24: warning: ReactiveSequence: walked like a Sequence; its conditions are re-checked every tick, but preemption edges are not shown yet [approximated]
-v4/litebt/tools/btcpp-oracle/samples/tier-a.xml:30: warning: Parallel: children are shown as if they ran one after another [approximated]

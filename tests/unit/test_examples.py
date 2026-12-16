@@ -34,36 +34,43 @@ def test_drone_mission() -> None:
         "START --[not IsBatteryCritical]--> Arm\n"
         "LandNow --[success]--> SUCCESS\n"
         "LandNow --[failure]--> Arm\n"
+        "LandNow --[halted and not IsBatteryCritical]--> Arm\n"
         "Arm --[success]--> TakeOff\n"
         "Arm --[failure]--> FAILURE\n"
+        "Arm --[halted and IsBatteryCritical]--> LandNow\n"
         "TakeOff --[success and IsBatteryOK]--> FlyToWaypoint\n"
         "TakeOff --[success and not IsBatteryOK]--> FlyHome\n"
         "TakeOff --[failure]--> FAILURE\n"
+        "TakeOff --[halted and IsBatteryCritical]--> LandNow\n"
         "FlyToWaypoint --[success]--> CaptureImage\n"
-        "FlyToWaypoint --[failure]--> FlyHome\n"
+        "FlyToWaypoint --[failure and fewer than 3 attempts failed]--> FlyToWaypoint\n"
+        "FlyToWaypoint --[failure and 3 attempts failed]--> FlyHome\n"
+        "FlyToWaypoint --[halted and IsBatteryCritical]--> LandNow\n"
         "CaptureImage --[success]--> FlyHome\n"
         "CaptureImage --[failure]--> FlyHome\n"
+        "CaptureImage --[halted and IsBatteryCritical]--> LandNow\n"
         "FlyHome --[success]--> Land\n"
         "FlyHome --[failure]--> FindLandingSpot\n"
+        "FlyHome --[halted and IsBatteryCritical]--> LandNow\n"
         "FindLandingSpot --[success]--> FlyToLandingSpot\n"
         "FindLandingSpot --[failure]--> FAILURE\n"
+        "FindLandingSpot --[halted and IsBatteryCritical]--> LandNow\n"
         "FlyToLandingSpot --[success]--> Land\n"
         "FlyToLandingSpot --[failure]--> FAILURE\n"
+        "FlyToLandingSpot --[halted and IsBatteryCritical]--> LandNow\n"
         "Land --[success]--> Disarm\n"
         "Land --[failure]--> FAILURE\n"
+        "Land --[halted and IsBatteryCritical]--> LandNow\n"
         "Disarm --[success]--> SUCCESS\n"
         "Disarm --[failure]--> FAILURE\n"
+        "Disarm --[halted and IsBatteryCritical]--> LandNow\n"
         "\n"
         "notes:\n"
         "  FlyToWaypoint: retry ×3\n"
     )
     stats = result.stats
-    assert (stats.nodes, stats.actions, stats.transitions) == (22, 10, 23)
-    assert stats.approximated == {
-        "ReactiveFallback": 1,
-        "ReactiveSequence": 1,
-        "RetryUntilSuccessful": 1,
-    }
+    assert (stats.nodes, stats.actions, stats.transitions) == (22, 10, 34)
+    assert stats.approximated == {}  # the failsafe and the retry are drawn exactly
 
 
 def test_mobile_navigation_is_modelled_exactly() -> None:
@@ -110,7 +117,8 @@ def test_pick_and_place() -> None:
         "DetectObject --[success and not IsObjectReachable]--> SafeRelease\n"
         "DetectObject --[failure]--> SafeRelease\n"
         "PlanGrasp --[success]--> MoveToPregrasp\n"
-        "PlanGrasp --[failure]--> SafeRelease\n"
+        "PlanGrasp --[failure and fewer than 3 attempts failed]--> PlanGrasp\n"
+        "PlanGrasp --[failure and 3 attempts failed]--> SafeRelease\n"
         "MoveToPregrasp --[success]--> OpenGripper\n"
         "MoveToPregrasp --[failure]--> SafeRelease\n"
         "OpenGripper --[success]--> ApproachObject\n"
@@ -139,8 +147,8 @@ def test_pick_and_place() -> None:
         "  PlanGrasp: retry ×3\n"
     )
     stats = result.stats
-    assert (stats.nodes, stats.actions, stats.transitions) == (24, 13, 29)
-    assert stats.approximated == {"RetryUntilSuccessful": 1}
+    assert (stats.nodes, stats.actions, stats.transitions) == (24, 13, 30)
+    assert stats.approximated == {}
 
 
 @pytest.mark.parametrize("example", [AERIAL, MOBILE, MANIPULATION], ids=lambda p: p.stem)
@@ -163,16 +171,36 @@ def test_btcpp_v4_twin_gives_the_same_graph(example: Path) -> None:
     assert beehave.to_text(graph_v4) == beehave.to_text(graph_v3)
 
 
-@pytest.mark.parametrize("example", [AERIAL, MANIPULATION], ids=lambda p: p.stem)
-def test_py_trees_twin_gives_the_same_graph(example: Path) -> None:
-    pytest.importorskip("py_trees")
-    graph_xml = beehave.analyze(example).graph
+def _py_trees_graph(example: Path) -> beehave.ActionGraph:
     root = beehave.load_py_trees(f"{example.with_suffix('.py')}:create_root")
-
     graph = beehave.analyze_py_trees(root, config=EXAMPLES_CONFIG).graph
-
     assert graph.format == "py_trees"
-    assert beehave.to_text(graph) == beehave.to_text(graph_xml)
+    return graph
+
+
+def test_py_trees_twin_gives_the_same_graph() -> None:
+    pytest.importorskip("py_trees")
+
+    graph = _py_trees_graph(MANIPULATION)
+
+    assert beehave.to_text(graph) == beehave.to_text(beehave.analyze(MANIPULATION).graph)
+
+
+def test_py_trees_twin_differs_where_py_trees_does() -> None:
+    # A py_trees Retry returns RUNNING after a failed attempt and starts the
+    # next one a tick later, so the failsafe above it gets a look in between.
+    # BT.CPP starts the next attempt within the same tick.
+    pytest.importorskip("py_trees")
+    xml = beehave.to_text(beehave.analyze(AERIAL).graph).splitlines()
+
+    lines = beehave.to_text(_py_trees_graph(AERIAL)).splitlines()
+
+    again = "FlyToWaypoint --[failure and fewer than 3 attempts failed"
+    assert [line for line in lines if line not in xml] == [
+        f"{again} and IsBatteryCritical]--> LandNow",
+        f"{again} and not IsBatteryCritical]--> FlyToWaypoint",
+    ]
+    assert [line for line in xml if line not in lines] == [f"{again}]--> FlyToWaypoint"]
 
 
 def test_py_trees_has_no_if_then_else() -> None:

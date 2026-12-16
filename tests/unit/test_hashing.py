@@ -26,7 +26,7 @@ DRONE = EXAMPLES / "aerial" / "drone_mission.xml"
 DRONE_V4 = EXAMPLES / "aerial" / "drone_mission_v4.xml"
 
 # Pinned: a change to either canonical form must be deliberate (and versioned).
-DRONE_GRAPH_HASH = "sha256:e3527ef932c22b8e4269b525f0b715993d09c8041ec7599ac4ec96936b9d192e"
+DRONE_GRAPH_HASH = "sha256:c6fc440551632500d58e558d1ffb8e3c0e8a8785f37e11a8dcbe0ad4f2e4b9ff"
 DRONE_TREE_HASH = "sha256:a2a6aac5293fb84efadc5217879b2995bf29c8a1b2b9e33b0694a319d197d6dd"
 
 TREE = """
@@ -194,3 +194,47 @@ def test_cli_prints_the_hashes(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["graph", str(DRONE), "--print-hash", "-q"]) == 0
 
     assert capsys.readouterr().out == f"graph {DRONE_GRAPH_HASH}\ntree  {DRONE_TREE_HASH}\n"
+
+
+# ------------------------------------------- loops, halted edges, regions ---
+
+PLAIN = (
+    '<root><BehaviorTree ID="T"><Fallback><Sequence><IsReady/><MoveTo goal="{g}"/><Grasp/>'
+    "</Sequence><Inverter><Recover/></Inverter></Fallback></BehaviorTree>"
+    '<TreeNodesModel><Condition ID="IsReady"/></TreeNodesModel></root>'
+)
+# Computed with Beehave 0.4.0, before graphs had cycles, halted edges or regions.
+PLAIN_GRAPH_HASH = "sha256:d734921621a0e383623d2fd604dcff9f22b588b917e7eb71deeec4b1e2657ad6"
+
+
+def _body_hash(body: str) -> str:
+    xml = f'<root><BehaviorTree ID="T">{body}</BehaviorTree></root>'
+    return hashes(xml, config=Config(conditions=frozenset({"C"})))[0]
+
+
+def test_a_graph_without_loops_halts_or_regions_keeps_its_hash() -> None:
+    assert hashes(PLAIN)[0] == PLAIN_GRAPH_HASH
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (
+            '<RetryUntilSuccessful num_attempts="2"><A/></RetryUntilSuccessful>',
+            '<RetryUntilSuccessful num_attempts="3"><A/></RetryUntilSuccessful>',
+        ),
+        ("<Sequence><C/><A/></Sequence>", "<ReactiveSequence><C/><A/></ReactiveSequence>"),
+        (
+            '<Parallel success_threshold="1"><A/><B/></Parallel>',
+            '<Parallel success_threshold="2"><A/><B/></Parallel>',
+        ),
+        (
+            '<Parallel success_threshold="1"><A/><B/></Parallel>',
+            '<Parallel success_threshold="1"><B/><A/></Parallel>',
+        ),
+    ],
+    ids=["loop-count", "halted-edge", "region-thresholds", "branch-order"],
+)
+def test_the_graph_hash_sees_loops_halted_edges_and_regions(old: str, new: str) -> None:
+    assert _body_hash(old) != _body_hash(new)
+    assert _body_hash(old) == _body_hash(old)

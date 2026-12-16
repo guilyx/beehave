@@ -14,4 +14,4 @@ transitions    7
 longest guard  0 terms (not simplified)
 approximated   Parallel ×1
 
-warning: Parallel: children are shown as if they ran one after another [approximated]
+warning: Parallel: py_trees parallel policies are not drawn as a region yet; children are shown as if they ran one after another [approximated]

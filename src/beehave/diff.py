@@ -12,6 +12,7 @@ shows as one action removed and one added.
 What it reports:
 
 - actions added, removed, moved, or changed (label, type, ports, notes, subtrees);
+  a parallel region counts as an action here, and its thresholds are its notes;
 - transitions added and removed, and transitions kept whose guards changed;
 - vertices that became reachable or unreachable from ``START``, ends included;
 - a transition score: precision, recall and F1 of the new graph's
@@ -41,8 +42,12 @@ _TERMINALS = {
     VertexKind.FAILURE: "FAILURE",
     VertexKind.SKIPPED: "SKIPPED",
 }
+_BRANCH_ENDS = {
+    VertexKind.BRANCH_SUCCESS: "branch succeeded",
+    VertexKind.BRANCH_FAILURE: "branch failed",
+}
 _FIELDS = ("label", "type", "ports", "notes", "subtrees")
-_OUTCOMES = {None: 0, "success": 1, "failure": 2}
+_OUTCOMES = {None: 0, "success": 1, "failure": 2, "halted": 3}
 
 
 @dataclass(frozen=True, order=True)
@@ -50,14 +55,19 @@ class VertexKey:
     """How a vertex is matched across two graphs.
 
     Attributes:
-        terminal: ``START``, ``SUCCESS``, ``FAILURE`` or ``SKIPPED``; empty for an action.
-        path: For an action, the stable path of its node.
+        terminal: ``START``, ``SUCCESS``, ``FAILURE`` or ``SKIPPED``; empty for
+            an action or a parallel region. For the end of a region's
+            branches, ``branch succeeded`` or ``branch failed``.
+        path: For an action or a parallel region, the stable path of its node;
+            for the end of a region's branches, the region's path.
     """
 
     terminal: str = ""
     path: str = ""
 
     def __str__(self) -> str:
+        if self.terminal and self.path:
+            return f"{self.path}: {self.terminal}"
         return self.terminal or self.path
 
 
@@ -82,7 +92,9 @@ class Transition:
 
     Attributes:
         source: Where it leaves from.
-        outcome: ``"success"``, ``"failure"``, or ``None`` from ``START``.
+        outcome: ``"success"``, ``"failure"`` or ``"halted"``; ``"branch 1"``,
+            ``"branch 2"``… for the start of a branch of a parallel region;
+            ``None`` from ``START``.
         target: Where it goes.
         guard: The terms that must hold, sorted by key.
     """
@@ -384,6 +396,8 @@ class GraphDiff:
         return f"{self._name(transition.source)} {label} {self._name(transition.target)}"
 
     def _vertex(self, key: VertexKey) -> dict[str, Any]:
+        if key.terminal and key.path:
+            return {"terminal": key.terminal, "path": key.path}
         if key.terminal:
             return {"terminal": key.terminal}
         return {"path": key.path, "label": self.labels.get(key, key.path)}
@@ -418,9 +432,11 @@ def diff_graphs(old: ActionGraph, new: ActionGraph) -> GraphDiff:
     labels = {k: v.label for k, v in old_vertices.items()}
     labels.update({k: v.label for k, v in new_vertices.items()})
     # From here on, a moved action goes by its new path in both graphs.
-    old_vertices = {moved.get(k, k): v for k, v in old_vertices.items()}
+    old_vertices = {_renamed(k, moved): v for k, v in old_vertices.items()}
     old_actions = {k for k in old_vertices if not k.terminal}
     new_actions = {k for k in new_vertices if not k.terminal}
+    # The ends of a region's branches come and go with the region.
+    shared = {k for k in old_vertices.keys() & new_vertices.keys() if not (k.terminal and k.path)}
 
     changed_actions = []
     for key in sorted(old_actions & new_actions):
@@ -453,7 +469,6 @@ def diff_graphs(old: ActionGraph, new: ActionGraph) -> GraphDiff:
     new_steps = {t.step for t in new_transitions}
     old_reached = _reachable(old_transitions)
     new_reached = _reachable(new_transitions)
-    shared = old_vertices.keys() & new_vertices.keys()
 
     return GraphDiff(
         old_tree=old.tree,
@@ -498,6 +513,14 @@ def _moves(
     }
 
 
+def _renamed(key: VertexKey, moved: Mapping[VertexKey, VertexKey]) -> VertexKey:
+    """The key a vertex of the old graph goes by, once moved actions have their new path."""
+    if key.terminal and key.path:  # the end of a region's branches moves with the region
+        region = VertexKey(path=key.path)
+        return VertexKey(key.terminal, moved.get(region, region).path)
+    return moved.get(key, key)
+
+
 def _content(vertex: Vertex) -> tuple[Any, ...]:
     return (
         vertex.label,
@@ -510,13 +533,17 @@ def _content(vertex: Vertex) -> tuple[Any, ...]:
 
 def _vertices(graph: ActionGraph) -> dict[VertexKey, Vertex]:
     vertices: dict[VertexKey, Vertex] = {}
+    by_id: dict[str, VertexKey] = {}
     for vertex in graph.vertices:
         if vertex.kind in _TERMINALS:
-            vertices[VertexKey(terminal=_TERMINALS[vertex.kind])] = vertex
+            key = VertexKey(terminal=_TERMINALS[vertex.kind])
+        elif vertex.kind in _BRANCH_ENDS and vertex.region in by_id:
+            key = VertexKey(terminal=_BRANCH_ENDS[vertex.kind], path=by_id[vertex.region].path)
         else:
             # Every action records its node; the display ID is a last resort.
-            path = vertex.node.path if vertex.node else f"#{vertex.id}"
-            vertices[VertexKey(path=path)] = vertex
+            key = VertexKey(path=vertex.node.path if vertex.node else f"#{vertex.id}")
+        vertices[key] = vertex
+        by_id[vertex.id] = key
     return vertices
 
 
@@ -527,12 +554,10 @@ def _transitions(graph: ActionGraph, vertices: Mapping[VertexKey, Vertex]) -> se
 
 def _transition(edge: Edge, by_id: Mapping[str, VertexKey]) -> Transition:
     terms = sorted(Term(lit.condition.key, lit.positive, str(lit)) for lit in edge.guard)
-    return Transition(
-        by_id[edge.source],
-        edge.outcome.value if edge.outcome else None,
-        by_id[edge.target],
-        tuple(terms),
-    )
+    outcome = edge.outcome.value if edge.outcome else None
+    if edge.branch is not None:
+        outcome = f"branch {edge.branch + 1}"
+    return Transition(by_id[edge.source], outcome, by_id[edge.target], tuple(terms))
 
 
 def _guards_by_step(
@@ -569,8 +594,8 @@ def _sorted(transitions: Iterable[Transition]) -> tuple[Transition, ...]:
 
 def _step_order(step: tuple[VertexKey, str | None, VertexKey]) -> tuple[Any, ...]:
     source, outcome, target = step
-    # START first, then actions by path; success before failure.
-    return (source.terminal != START.upper(), source, _OUTCOMES[outcome], target)
+    # START first, then actions by path; branch starts, success, failure, halted.
+    return (source.terminal != START.upper(), source, _OUTCOMES.get(outcome, 0), outcome, target)
 
 
 def _guard(guard: tuple[Term, ...]) -> list[dict[str, Any]]:

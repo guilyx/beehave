@@ -37,14 +37,10 @@ def test_stats_on_the_drone_mission() -> None:
         "subtree": 1,
     }
     assert stats.actions == 10
-    assert stats.transitions == 23
+    assert stats.transitions == 34
     assert stats.reduction == pytest.approx(1 - 10 / 22)
     assert stats.longest_guard == 1  # "success and IsBatteryOK": the outcome is not a term
-    assert stats.approximated == {
-        "ReactiveFallback": 1,
-        "ReactiveSequence": 1,
-        "RetryUntilSuccessful": 1,
-    }
+    assert stats.approximated == {}
 
 
 def test_stats_as_text_and_dict() -> None:
@@ -53,19 +49,22 @@ def test_stats_as_text_and_dict() -> None:
     text = stats.to_text()
     assert "nodes          22" in text
     assert "reduction      55% (22 nodes -> 10 actions)" in text
-    assert (
-        "approximated   ReactiveFallback ×1, ReactiveSequence ×1, RetryUntilSuccessful ×1" in text
-    )
+    assert "approximated   none" in text
     assert stats.to_dict()["reduction"] == pytest.approx(1 - 10 / 22)
 
 
-def test_stats_without_approximations_say_so(tmp_path: Path) -> None:
+def test_stats_count_the_nodes_the_walk_approximates(tmp_path: Path) -> None:
     tree = tmp_path / "t.xml"
     tree.write_text(
-        '<root><BehaviorTree ID="T"><Sequence><A/><B/></Sequence></BehaviorTree></root>'
+        '<root><BehaviorTree ID="T"><Sequence><Timeout msec="5"><A/></Timeout>'
+        '<Timeout msec="5"><B/></Timeout><ReactiveSequence><A/><B/></ReactiveSequence>'
+        "</Sequence></BehaviorTree></root>"
     )
 
-    assert "approximated   none" in beehave.analyze(tree).stats.to_text()
+    stats = beehave.analyze(tree).stats
+
+    assert stats.approximated == {"ReactiveSequence": 1, "Timeout": 2}
+    assert "approximated   ReactiveSequence ×1, Timeout ×2" in stats.to_text()
 
 
 def test_analyze_merges_load_diagnostics_into_the_graph(tmp_path: Path) -> None:

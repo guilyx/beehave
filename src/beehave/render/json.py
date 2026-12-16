@@ -14,11 +14,14 @@ if TYPE_CHECKING:
     from beehave.model import SourceLocation
 
 SCHEMA = "beehave.action-graph"
-VERSION = 1
+VERSION = 2
+"""Version 2 added to version 1: the ``halted`` outcome, the ``parallel``,
+``branch_success`` and ``branch_failure`` node kinds, ``region`` on every node,
+``branch`` on every edge, and the ``regions`` list. Nothing was removed."""
 
 
 def to_json(graph: ActionGraph) -> str:
-    """Render the graph as a JSON document (schema ``beehave.action-graph``, version 1)."""
+    """Render the graph as a JSON document (schema ``beehave.action-graph``, version 2)."""
     return json.dumps(to_dict(graph), indent=2, ensure_ascii=False) + "\n"
 
 
@@ -33,12 +36,29 @@ def to_dict(graph: ActionGraph) -> dict[str, Any]:
         "tree_hash": graph.tree_hash,
         "nodes": [_vertex(v) for v in graph.vertices],
         "edges": [_edge(e) for e in graph.edges],
+        "regions": [
+            {
+                "id": region.id,
+                "kind": "parallel",
+                "branches": region.branches,
+                "success": region.success,
+                "failure": region.failure,
+                "waits_for_all": region.waits_for_all,
+                "nodes": [v.id for v in graph.members(region.id)],
+            }
+            for region in graph.regions
+        ],
         "diagnostics": [_diagnostic(d) for d in graph.diagnostics],
     }
 
 
 def _vertex(vertex: Vertex) -> dict[str, Any]:
-    data: dict[str, Any] = {"id": vertex.id, "kind": vertex.kind.value, "label": vertex.label}
+    data: dict[str, Any] = {
+        "id": vertex.id,
+        "kind": vertex.kind.value,
+        "label": vertex.label,
+        "region": vertex.region,
+    }
     if vertex.type is not None:
         data |= {
             "type": vertex.type,
@@ -56,6 +76,7 @@ def _edge(edge: Edge) -> dict[str, Any]:
         "from": edge.source,
         "to": edge.target,
         "outcome": edge.outcome.value if edge.outcome else None,
+        "branch": edge.branch,
         "guard": [
             {
                 "condition": lit.condition.label,

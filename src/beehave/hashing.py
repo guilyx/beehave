@@ -12,7 +12,9 @@ alone:
   notes, and every edge with its outcome and guard. Two trees with the same
   graph have the same graph hash, even when their XML differs (a BT.CPP v3
   tree and its v4 version, say). Diagnostics, source locations and node ids
-  are left out.
+  are left out. Parallel regions add to the form only where they exist (the
+  region a vertex is in, the branch an edge starts, each region's
+  thresholds), so a graph without one hashes as it did before regions.
 
 The graph depends on Beehave's walk rules and on the project config, so
 compare graph hashes made by the same Beehave version and config. The tree
@@ -25,7 +27,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from xml.sax.saxutils import escape
 
 from beehave.model import NodeKind
@@ -47,12 +49,13 @@ _XML_NAME = re.compile(r"[A-Za-z_][\w.\-]*")
 def graph_hash(graph: ActionGraph) -> str:
     """Return the content hash of an action graph, e.g. ``"sha256:3f…"``.
 
-    It covers the actions (id, label, type, ports, notes, subtrees) and the
-    edges (source, target, outcome, and each guard term's key and polarity),
-    not the tree ID, the source format, the diagnostics, source locations or
-    node ids.
+    It covers the vertices (id, kind, label, type, ports, notes, subtrees,
+    region), the edges (source, target, outcome, each guard term's key and
+    polarity, and the branch a branch-start edge is for) and the parallel
+    regions, not the tree ID, the source format, the diagnostics, source
+    locations or node ids.
     """
-    canonical = {
+    canonical: dict[str, Any] = {
         "beehave-graph": GRAPH_HASH_VERSION,
         "vertices": [
             {
@@ -63,6 +66,7 @@ def graph_hash(graph: ActionGraph) -> str:
                 "ports": dict(v.ports),
                 "notes": list(v.notes),
                 "subtrees": list(v.subtrees),
+                **({"region": v.region} if v.region is not None else {}),
             }
             for v in graph.vertices
         ],
@@ -72,10 +76,15 @@ def graph_hash(graph: ActionGraph) -> str:
                 e.target,
                 e.outcome.value if e.outcome else None,
                 [[lit.condition.key, lit.positive] for lit in e.guard],
+                *([e.branch] if e.branch is not None else []),
             ]
             for e in graph.edges
         ],
     }
+    if graph.regions:
+        canonical["regions"] = [
+            [r.id, r.branches, r.success, r.failure, r.waits_for_all] for r in graph.regions
+        ]
     return _sha256(json.dumps(canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=False))
 
 

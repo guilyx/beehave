@@ -330,8 +330,11 @@ def test_json_writes_no_tree_node_for_terminals() -> None:
 
 
 def test_ids_do_not_change_graph_equality() -> None:
-    a = build_graph(flatten(parse_string(NESTED_V3)))
-    b = build_graph(flatten(parse_string(NESTED_V3.replace('name="main"', 'name="renamed"'))))
+    # A loop's count is a check that belongs to the loop: its key holds the
+    # loop's path, so a tree without a counted loop is compared here.
+    tree = NESTED_V3.replace('num_attempts="2"', 'num_attempts="1"')
+    a = build_graph(flatten(parse_string(tree)))
+    b = build_graph(flatten(parse_string(tree.replace('name="main"', 'name="renamed"'))))
 
     assert (a.vertices, a.edges) == (b.vertices, b.edges)
     assert a.actions[0].node != b.actions[0].node

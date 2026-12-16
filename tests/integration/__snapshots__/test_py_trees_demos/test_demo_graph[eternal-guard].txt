@@ -12,4 +12,4 @@ transitions    5
 longest guard  0 terms (not simplified)
 approximated   Sequence(memory=False) ×1
 
-warning: Sequence(memory=False) "Eternal Guard": walked like a Sequence; its conditions are re-checked every tick, but preemption edges are not shown yet [approximated]
+warning: Sequence(memory=False) "Eternal Guard": its earlier children end it or start an action on every tick, so a later child could never keep running (if such a child only checks something, list it under 'conditions' in beehave.yaml); walked like a Sequence, with no edges for halted actions [approximated]

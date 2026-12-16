@@ -111,7 +111,12 @@ def test_parallel_all_with_every_child_skipped_skips() -> None:
     g = graph('<ParallelAll><A _skipIf="x"/><B _skipIf="y"/></ParallelAll>')
 
     assert edges(g)[0] == "START -> SKIPPED [x and y]"
-    assert "ParallelAll: children are shown as if they ran one after another" in messages(g)
+    assert messages(g) == [
+        (
+            "ParallelAll: every child may be skipped, and then the node is skipped or succeeds; "
+            "children are shown as if they ran one after another"
+        )
+    ]
 
 
 def test_decorators_pass_skipped_through() -> None:

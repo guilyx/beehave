@@ -45,11 +45,18 @@ def test_graph_writes_to_a_file(tmp_path: Path, capsys: pytest.CaptureFixture[st
     assert capsys.readouterr().out == ""
 
 
-def test_diagnostics_go_to_stderr(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["graph", DRONE]) == 0
+def test_diagnostics_go_to_stderr(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    tree = tmp_path / "tree.xml"
+    tree.write_text(
+        '<root><BehaviorTree ID="T"><Timeout name="limit" msec="100"><A/></Timeout>'
+        "</BehaviorTree></root>",
+        encoding="utf-8",
+    )
+
+    assert main(["graph", str(tree)]) == 0
 
     err = capsys.readouterr().err
-    assert 'warning: ReactiveFallback "mission_with_failsafe": walked like a Fallback' in err
+    assert 'warning: Timeout "limit": can also fail when time runs out' in err
     assert "[approximated]" in err
 
 

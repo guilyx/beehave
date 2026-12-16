@@ -13,15 +13,15 @@ Spin#3 --[success]--> DriveOnHeading#4
 Spin#3 --[failure]--> FAILURE
 DriveOnHeading#4 --[success]--> Spin#4
 DriveOnHeading#4 --[failure]--> FAILURE
-Spin#4 --[success]--> SUCCESS
+Spin#4 --[success and fewer than 3 cycles done]--> DriveOnHeading#1
+Spin#4 --[success and 3 cycles done]--> SUCCESS
 Spin#4 --[failure]--> FAILURE
 
 tree           MainTree (btcpp-v3)
 nodes          10 (1 control, 1 decorator, 8 action)
 actions        8
 reduction      20% (10 nodes -> 8 actions)
-transitions    17
-longest guard  0 terms (not simplified)
-approximated   Repeat ×1
+transitions    18
+longest guard  1 term (not simplified)
+approximated   none
 
-nav2/nav2_bt_navigator/behavior_trees/odometry_calibration.xml:7: warning: Repeat: the repeat loop is folded into a note; the loop edge is not shown yet [approximated]

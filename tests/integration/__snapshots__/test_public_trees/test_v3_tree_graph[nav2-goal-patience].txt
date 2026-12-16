@@ -14,30 +14,33 @@ ClearLocalCostmap-Context --[success and not GoalUpdated]--> ClearLocalCostmap-S
 ClearLocalCostmap-Context --[failure]--> FAILURE
 ClearLocalCostmap-Subtree --[success]--> ClearGlobalCostmap-Subtree
 ClearLocalCostmap-Subtree --[failure]--> FAILURE
+ClearLocalCostmap-Subtree --[halted and GoalUpdated]--> SUCCESS
 ClearGlobalCostmap-Subtree --[success]--> Spin
 ClearGlobalCostmap-Subtree --[failure]--> FAILURE
+ClearGlobalCostmap-Subtree --[halted and GoalUpdated]--> SUCCESS
 Spin --[success]--> Wait#2
 Spin --[failure]--> FAILURE
+Spin --[halted and GoalUpdated]--> SUCCESS
 Wait#2 --[success]--> BackUp
 Wait#2 --[failure]--> FAILURE
+Wait#2 --[halted and GoalUpdated]--> SUCCESS
 BackUp --[success]--> SUCCESS
 BackUp --[failure]--> FAILURE
+BackUp --[halted and GoalUpdated]--> SUCCESS
 
 tree           MainTree (btcpp-v3)
 nodes          24 (9 control, 3 decorator, 1 condition, 11 action)
 actions        11
 reduction      54% (24 nodes -> 11 actions)
-transitions    24
+transitions    29
 longest guard  1 term (not simplified)
-approximated   PathLongerOnApproach ×1, PipelineSequence ×1, RateController ×1, ReactiveFallback ×1, ReactiveSequence ×1, RecoveryNode ×3, RetryUntilSuccessful ×1, RoundRobin ×1
+approximated   PathLongerOnApproach ×1, PipelineSequence ×1, RateController ×1, ReactiveSequence ×1, RecoveryNode ×3, RoundRobin ×1
 
 nav2/nav2_bt_navigator/behavior_trees/navigate_to_pose_w_replanning_goal_patience_and_recovery.xml:10: warning: RecoveryNode "NavigateRecovery": custom control node is walked like a Sequence [unknown-control]
 nav2/nav2_bt_navigator/behavior_trees/navigate_to_pose_w_replanning_goal_patience_and_recovery.xml:11: warning: PipelineSequence "NavigateWithReplanning": custom control node is walked like a Sequence [unknown-control]
 nav2/nav2_bt_navigator/behavior_trees/navigate_to_pose_w_replanning_goal_patience_and_recovery.xml:12: warning: RateController: custom decorator is treated as transparent [unknown-decorator]
 nav2/nav2_bt_navigator/behavior_trees/navigate_to_pose_w_replanning_goal_patience_and_recovery.xml:13: warning: RecoveryNode "ComputePathToPose": custom control node is walked like a Sequence [unknown-control]
-nav2/nav2_bt_navigator/behavior_trees/navigate_to_pose_w_replanning_goal_patience_and_recovery.xml:18: warning: ReactiveSequence "MonitorAndFollowPath": walked like a Sequence; its conditions are re-checked every tick, but preemption edges are not shown yet [approximated]
+nav2/nav2_bt_navigator/behavior_trees/navigate_to_pose_w_replanning_goal_patience_and_recovery.xml:18: warning: ReactiveSequence "MonitorAndFollowPath": a child before the one that runs resumes where it failed when it is ticked again; walked like a Sequence, with no edges for halted actions [approximated]
 nav2/nav2_bt_navigator/behavior_trees/navigate_to_pose_w_replanning_goal_patience_and_recovery.xml:19: warning: PathLongerOnApproach: custom decorator is treated as transparent [unknown-decorator]
-nav2/nav2_bt_navigator/behavior_trees/navigate_to_pose_w_replanning_goal_patience_and_recovery.xml:20: warning: RetryUntilSuccessful: the retry loop is folded into a note; the loop edge is not shown yet [approximated]
 nav2/nav2_bt_navigator/behavior_trees/navigate_to_pose_w_replanning_goal_patience_and_recovery.xml:27: warning: RecoveryNode "FollowPath": custom control node is walked like a Sequence [unknown-control]
-nav2/nav2_bt_navigator/behavior_trees/navigate_to_pose_w_replanning_goal_patience_and_recovery.xml:33: warning: ReactiveFallback "RecoveryFallback": walked like a Fallback; its conditions are re-checked every tick, but preemption edges are not shown yet [approximated]
 nav2/nav2_bt_navigator/behavior_trees/navigate_to_pose_w_replanning_goal_patience_and_recovery.xml:35: warning: RoundRobin "RecoveryActions": custom control node is walked like a Sequence [unknown-control]

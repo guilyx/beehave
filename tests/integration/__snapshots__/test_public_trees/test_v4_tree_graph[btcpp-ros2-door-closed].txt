@@ -2,7 +2,8 @@ START --> OpenDoor
 OpenDoor --[success]--> SUCCESS
 OpenDoor --[failure]--> PickLock
 PickLock --[success]--> SUCCESS
-PickLock --[failure]--> SmashDoor
+PickLock --[failure and fewer than 5 attempts failed]--> PickLock
+PickLock --[failure and 5 attempts failed]--> SmashDoor
 SmashDoor --[success]--> SUCCESS
 SmashDoor --[failure]--> FAILURE
 
@@ -13,8 +14,7 @@ tree           DoorClosed (btcpp-v4)
 nodes          5 (1 control, 1 decorator, 3 action)
 actions        3
 reduction      40% (5 nodes -> 3 actions)
-transitions    7
-longest guard  0 terms (not simplified)
-approximated   RetryUntilSuccessful ×1
+transitions    8
+longest guard  1 term (not simplified)
+approximated   none
 
-v4/btcpp-ros2/btcpp_ros2_samples/behavior_trees/door_closed.xml:5: warning: RetryUntilSuccessful: the retry loop is folded into a note; the loop edge is not shown yet [approximated]

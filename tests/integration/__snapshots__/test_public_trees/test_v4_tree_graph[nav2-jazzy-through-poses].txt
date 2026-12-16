@@ -21,28 +21,32 @@ ClearLocalCostmap-Context --[success and not WouldAControllerRecoveryHelp(error_
 ClearLocalCostmap-Context --[failure]--> FAILURE
 ClearLocalCostmap-Subtree --[success]--> ClearGlobalCostmap-Subtree
 ClearLocalCostmap-Subtree --[failure]--> FAILURE
+ClearLocalCostmap-Subtree --[halted and GoalUpdated]--> SUCCESS
 ClearGlobalCostmap-Subtree --[success]--> Spin
 ClearGlobalCostmap-Subtree --[failure]--> FAILURE
+ClearGlobalCostmap-Subtree --[halted and GoalUpdated]--> SUCCESS
 Spin --[success]--> Wait
 Spin --[failure]--> FAILURE
+Spin --[halted and GoalUpdated]--> SUCCESS
 Wait --[success]--> BackUp
 Wait --[failure]--> FAILURE
+Wait --[halted and GoalUpdated]--> SUCCESS
 BackUp --[success]--> SUCCESS
 BackUp --[failure]--> FAILURE
+BackUp --[halted and GoalUpdated]--> SUCCESS
 
 tree           MainTree (btcpp-v4)
 nodes          30 (12 control, 1 decorator, 5 condition, 12 action)
 actions        12
 reduction      60% (30 nodes -> 12 actions)
-transitions    31
+transitions    36
 longest guard  3 terms (not simplified)
-approximated   PipelineSequence ×1, RateController ×1, ReactiveFallback ×1, ReactiveSequence ×1, RecoveryNode ×3, RoundRobin ×1
+approximated   PipelineSequence ×1, RateController ×1, ReactiveSequence ×1, RecoveryNode ×3, RoundRobin ×1
 
 v4/nav2-jazzy/nav2_bt_navigator/behavior_trees/navigate_through_poses_w_replanning_and_recovery.xml:8: warning: RecoveryNode "NavigateRecovery": custom control node is walked like a Sequence [unknown-control]
 v4/nav2-jazzy/nav2_bt_navigator/behavior_trees/navigate_through_poses_w_replanning_and_recovery.xml:9: warning: PipelineSequence "NavigateWithReplanning": custom control node is walked like a Sequence [unknown-control]
 v4/nav2-jazzy/nav2_bt_navigator/behavior_trees/navigate_through_poses_w_replanning_and_recovery.xml:12: warning: RateController: custom decorator is treated as transparent [unknown-decorator]
 v4/nav2-jazzy/nav2_bt_navigator/behavior_trees/navigate_through_poses_w_replanning_and_recovery.xml:13: warning: RecoveryNode "ComputePathThroughPoses": custom control node is walked like a Sequence [unknown-control]
-v4/nav2-jazzy/nav2_bt_navigator/behavior_trees/navigate_through_poses_w_replanning_and_recovery.xml:14: warning: ReactiveSequence: walked like a Sequence; its conditions are re-checked every tick, but preemption edges are not shown yet [approximated]
+v4/nav2-jazzy/nav2_bt_navigator/behavior_trees/navigate_through_poses_w_replanning_and_recovery.xml:14: warning: ReactiveSequence: its earlier children end it or start an action on every tick, so a later child could never keep running (if such a child only checks something, list it under 'conditions' in beehave.yaml); walked like a Sequence, with no edges for halted actions [approximated]
 v4/nav2-jazzy/nav2_bt_navigator/behavior_trees/navigate_through_poses_w_replanning_and_recovery.xml:24: warning: RecoveryNode "FollowPath": custom control node is walked like a Sequence [unknown-control]
-v4/nav2-jazzy/nav2_bt_navigator/behavior_trees/navigate_through_poses_w_replanning_and_recovery.xml:37: warning: ReactiveFallback "RecoveryFallback": walked like a Fallback; its conditions are re-checked every tick, but preemption edges are not shown yet [approximated]
 v4/nav2-jazzy/nav2_bt_navigator/behavior_trees/navigate_through_poses_w_replanning_and_recovery.xml:39: warning: RoundRobin "RecoveryActions": custom control node is walked like a Sequence [unknown-control]

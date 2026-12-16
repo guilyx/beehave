@@ -233,11 +233,9 @@ def test_actions_keep_type_ports_and_location() -> None:
         ('<Repeat num_cycles="2"><A/></Repeat>', "repeat ×2"),
     ],
 )
-def test_retry_and_repeat_fold_into_a_note_on_the_action(decorator: str, note: str) -> None:
-    g = graph(decorator)
-
-    assert g.actions[0].notes == (note,)
-    assert edges(g) == ["START -> A", "A -success-> SUCCESS", "A -failure-> FAILURE"]
+def test_retry_and_repeat_leave_a_note_on_the_action(decorator: str, note: str) -> None:
+    # The loop itself is an edge back to the action: see test_walk_hard_cases.
+    assert graph(decorator).actions[0].notes == (note,)
 
 
 def test_delay_is_transparent_and_exact() -> None:
@@ -256,15 +254,14 @@ def test_switch_without_a_variable_goes_to_the_default() -> None:
 @pytest.mark.parametrize(
     ("body", "node_type"),
     [
-        ("<ReactiveSequence><C/><A/></ReactiveSequence>", "ReactiveSequence"),
-        ("<ReactiveFallback><C/><A/></ReactiveFallback>", "ReactiveFallback"),
-        ("<Parallel success_threshold='1'><A/><B/></Parallel>", "Parallel"),
+        ("<ReactiveSequence><A/><B/></ReactiveSequence>", "ReactiveSequence"),
+        ("<ReactiveFallback><A/><B/></ReactiveFallback>", "ReactiveFallback"),
+        ("<Parallel><A/><B/></Parallel>", "Parallel"),
         (
-            "<RetryUntilSuccessful num_attempts='2'><A/></RetryUntilSuccessful>",
+            "<RetryUntilSuccessful num_attempts='{n}'><A/></RetryUntilSuccessful>",
             "RetryUntilSuccessful",
         ),
-        ("<Repeat num_cycles='2'><A/></Repeat>", "Repeat"),
-        ("<KeepRunningUntilFailure><A/></KeepRunningUntilFailure>", "KeepRunningUntilFailure"),
+        ("<Repeat num_cycles='{n}'><A/></Repeat>", "Repeat"),
         ("<Timeout msec='100'><A/></Timeout>", "Timeout"),
         ("<WhileDoElse><C/><A/><B/></WhileDoElse>", "WhileDoElse"),
         ("<ManualSelector><A/><B/></ManualSelector>", "ManualSelector"),
@@ -272,27 +269,14 @@ def test_switch_without_a_variable_goes_to_the_default() -> None:
         ("<Vote><A/><B/></Vote>", "Vote"),
     ],
 )
-def test_nodes_phase_one_cannot_model_exactly_are_reported(body: str, node_type: str) -> None:
+def test_nodes_the_walk_cannot_model_exactly_are_reported(body: str, node_type: str) -> None:
     g = graph(body)
 
     assert [d.node_type for d in g.diagnostics] == [node_type]
     assert g.diagnostics[0].location is not None
 
 
-def test_reactive_nodes_walk_like_their_plain_versions_for_now() -> None:
-    assert edges(
-        graph("<ReactiveFallback><Sequence><C/><A/></Sequence><B/></ReactiveFallback>")
-    ) == [
-        "START -> A [C]",
-        "START -> B [not C]",
-        "A -success-> SUCCESS",
-        "A -failure-> B",
-        "B -success-> SUCCESS",
-        "B -failure-> FAILURE",
-    ]
-
-
-def test_parallel_is_approximated_as_a_sequence() -> None:
+def test_a_parallel_without_its_threshold_is_approximated_as_a_sequence() -> None:
     assert edges(graph("<Parallel><A/><B/></Parallel>"))[:2] == ["START -> A", "A -success-> B"]
 
 
@@ -321,17 +305,20 @@ def test_only_start_edges_have_no_outcome() -> None:
 
 def test_diagnostics_are_listed_in_document_order() -> None:
     g = graph(
-        "<Sequence><ReactiveSequence><C/><A/></ReactiveSequence>"
-        "<RetryUntilSuccessful num_attempts='2'><B/></RetryUntilSuccessful></Sequence>"
+        "<Sequence><ReactiveSequence><A/><X/></ReactiveSequence>"
+        "<Timeout msec='100'><B/></Timeout></Sequence>"
     )
 
-    assert [d.node_type for d in g.diagnostics] == ["ReactiveSequence", "RetryUntilSuccessful"]
+    assert [d.node_type for d in g.diagnostics] == ["ReactiveSequence", "Timeout"]
 
 
 def test_named_diagnostics_say_which_node() -> None:
-    g = graph('<ReactiveSequence name="guarded"><C/><A/></ReactiveSequence>')
+    g = graph('<ReactiveSequence name="guarded"><A/><B/></ReactiveSequence>')
 
-    assert g.diagnostics[0].message.startswith('ReactiveSequence "guarded": walked like a Sequence')
+    assert g.diagnostics[0].message.startswith('ReactiveSequence "guarded": its earlier children')
+    assert g.diagnostics[0].message.endswith(
+        "walked like a Sequence, with no edges for halted actions"
+    )
 
 
 def test_conditions_of_one_type_with_different_names_are_different_conditions() -> None:
