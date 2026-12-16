@@ -8,6 +8,7 @@ Examples::
     beehave trees mission.xml                 # list the trees in the files
     beehave ids mission.xml                   # runtime ids and paths of every node
     beehave diff old/mission.xml mission.xml  # what changed in the action graph
+    beehave replay mission.xml --trace run.jsonl   # a recorded run, as actions
     beehave graph --py-trees robot.trees:create_root   # a py_trees tree (runs that code)
     beehave graph behavior_trees/ -t NavigateToPose     # every tree in a folder
 """
@@ -28,6 +29,7 @@ from beehave.diff import diff_graphs
 from beehave.errors import BeehaveError
 from beehave.hashing import graph_hash, tree_hash
 from beehave.ids import IdScheme, runtime_ids
+from beehave.live import DEFAULT_SYNC_PERIOD, load_trace, parse_trace, replay
 from beehave.parsers import parse_file
 from beehave.parsers.pytrees import from_py_trees, load_py_trees
 from beehave.render import FORMATS, Labels
@@ -45,7 +47,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run the command line and return the exit code.
 
     Exit codes: 0 on success, 1 when the input cannot be analysed, 2 on a usage error,
-    3 when ``beehave diff --exit-code`` finds a change.
+    3 when ``beehave diff --exit-code`` finds a change or ``beehave replay --exit-code``
+    finds a step the graph does not explain.
     """
     args = _parser().parse_args(argv)
     args.check(args)
@@ -132,6 +135,55 @@ def _parser() -> argparse.ArgumentParser:
     )
     diff.add_argument("-q", "--quiet", action="store_true", help="do not print warnings")
     diff.set_defaults(run=_diff, parser=diff, check=_check_packages)
+
+    run = commands.add_parser(
+        "replay", help="follow a recorded run on the action graph: timeline, events, frames"
+    )
+    _common(run)
+    run.set_defaults(parser=run)
+    run.add_argument(
+        "--trace",
+        type=Path,
+        required=True,
+        metavar="FILE",
+        help="the recorded run, as trace lines (JSON Lines); - reads standard input",
+    )
+    run.add_argument(
+        "-f",
+        "--format",
+        choices=["text", "events", "frames", "binary"],
+        default="text",
+        help="text: the timeline and what can run next (default); events: decoded status "
+        "events, one JSON object per line; frames: the wire frames in hexadecimal with "
+        "the byte total; binary: the same frames as raw bytes",
+    )
+    run.add_argument("-o", "--output", type=Path, help="write to a file instead of stdout")
+    run.add_argument(
+        "--labels",
+        choices=[labels.value for labels in Labels],
+        default=Labels.NODE.value,
+        help="node: the names the tree uses (default); operator: the labels of the ontology",
+    )
+    run.add_argument(
+        "--no-next", action="store_true", help="text: do not list what can run after each action"
+    )
+    run.add_argument(
+        "--sync-period",
+        type=float,
+        default=DEFAULT_SYNC_PERIOD,
+        metavar="SECONDS",
+        help="frames: send HELLO and STATE again this often, in trace time "
+        f"(default: {DEFAULT_SYNC_PERIOD:g}; 0: only at the start)",
+    )
+    run.add_argument(
+        "--timestamps", action="store_true", help="frames: put the time of each change in its frame"
+    )
+    run.add_argument(
+        "--exit-code",
+        action="store_true",
+        help="exit with 3 when a step is neither an edge of the graph nor a known approximation",
+    )
+    run.set_defaults(run=_replay)
 
     trees = commands.add_parser("trees", help="list the trees defined in the files")
     _inputs(trees)
@@ -319,6 +371,47 @@ def _diff(args: argparse.Namespace) -> int:
     else:
         sys.stdout.write(output)
     return 3 if args.exit_code and result.changed else 0
+
+
+def _replay(args: argparse.Namespace) -> int:
+    result = _analysis(args)
+    if str(args.trace) == "-":
+        trace = parse_trace(sys.stdin.read(), name="<stdin>")
+    else:
+        trace = load_trace(args.trace)
+    run = replay(result.graph, result.tree, trace)
+    _warn(result.graph.diagnostics, quiet=args.quiet)
+    if not args.quiet:
+        notes = []
+        if run.different_tree:
+            notes.append("the trace was recorded on another tree: its hash is not this tree's")
+        if run.unknown:
+            ids = ", ".join(str(node) for node in run.unknown)
+            notes.append(f"the trace names nodes this tree does not have: {ids}")
+        if run.ambiguous:
+            names = ", ".join(run.ambiguous)
+            notes.append(f"several nodes share a name, so its transitions were not used: {names}")
+        for note in notes:
+            print(f"beehave: warning: {note}", file=sys.stderr)
+    options = {"sync_period": args.sync_period, "timestamps": args.timestamps}
+    if args.format == "binary":
+        data = b"".join(frame.data for frame in run.frames(**options))
+        if args.output:
+            args.output.write_bytes(data)
+        else:
+            sys.stdout.buffer.write(data)
+        return 3 if args.exit_code and run.unexplained else 0
+    if args.format == "events":
+        output = run.to_jsonl()
+    elif args.format == "frames":
+        output = run.to_frames_text(args.labels, **options)
+    else:
+        output = run.to_text(args.labels, hints=not args.no_next)
+    if args.output:
+        args.output.write_text(output, encoding="utf-8")
+    else:
+        sys.stdout.write(output)
+    return 3 if args.exit_code and run.unexplained else 0
 
 
 def _trees(args: argparse.Namespace) -> int:
