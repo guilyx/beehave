@@ -30,7 +30,7 @@ def edges(g: ActionGraph) -> list[str]:
     for e in g.edges:
         src, dst = g.vertex(e.source).label, g.vertex(e.target).label
         arrow = f"-{e.outcome.value}->" if e.outcome else "->"
-        guard = f" [{' and '.join(map(str, e.guard))}]" if e.guard else ""
+        guard = f" [{e.guard}]" if e.guard else ""
         out.append(f"{src} {arrow} {dst}{guard}")
     return out
 

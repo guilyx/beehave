@@ -12,10 +12,17 @@ if TYPE_CHECKING:
 
 
 def edge_label(edge: Edge) -> str:
-    """Return an edge's label: its outcome and guard, e.g. ``failure and not BatteryOK``."""
-    parts = [edge.outcome.value] if edge.outcome else []
-    parts += [str(literal) for literal in edge.guard]
-    return " and ".join(parts)
+    """Return an edge's label: its outcome and guard, e.g. ``failure and not BatteryOK``.
+
+    A guard with several alternatives goes in parentheses after an outcome:
+    ``failure and (BatteryLow or not GpsOK)``.
+    """
+    guard = str(edge.guard)
+    if not edge.outcome:
+        return guard
+    if len(edge.guard.alternatives) > 1:
+        guard = f"({guard})"
+    return f"{edge.outcome.value} and {guard}" if guard else edge.outcome.value
 
 
 def display_names(graph: ActionGraph) -> dict[str, str]:

@@ -56,7 +56,7 @@ nodes          32 (7 control, 5 decorator, 3 condition, 17 action)
 actions        16
 reduction      50% (32 nodes -> 16 actions)
 transitions    52
-longest guard  2 terms (not simplified)
+longest guard  2 terms (simplified)
 approximated   KeepRunningUntilFailure ×1, Parallel ×1, ReactiveFallback ×1, WhileDoElse ×1
 
 v4/litebt/tools/btcpp-oracle/samples/tier-a-controls.xml:29: warning: Parallel: children are shown as if they ran one after another [approximated]

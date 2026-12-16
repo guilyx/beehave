@@ -32,7 +32,7 @@ nodes          26 (9 control, 3 decorator, 1 condition, 13 action)
 actions        13
 reduction      50% (26 nodes -> 13 actions)
 transitions    28
-longest guard  1 term (not simplified)
+longest guard  1 term (simplified)
 approximated   PathLongerOnApproach ×1, PipelineSequence ×1, RateController ×1, ReactiveFallback ×1, ReactiveSequence ×1, RecoveryNode ×3, RetryUntilSuccessful ×1, RoundRobin ×1
 
 v4/nav2-jazzy/nav2_bt_navigator/behavior_trees/navigate_to_pose_w_replanning_goal_patience_and_recovery.xml:10: warning: RecoveryNode "NavigateRecovery": custom control node is walked like a Sequence [unknown-control]

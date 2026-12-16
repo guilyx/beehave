@@ -1,100 +1,33 @@
-START --[is_emergency == true and event_id == '' && is_emergency == false and contingency_inactive == true]--> SUCCESS
-START --[is_emergency == true and event_id == '' && is_emergency == false and !(contingency_inactive == true) and is_emergency == false]--> FAILURE
-START --[is_emergency == true and event_id == '' && is_emergency == false and !(contingency_inactive == true) and !(is_emergency == false)]--> FAILURE
-START --[is_emergency == true and !(event_id == '' && is_emergency == false) and is_emergency == false and contingency_inactive == true]--> SUCCESS
-START --[is_emergency == true and !(event_id == '' && is_emergency == false) and is_emergency == false and !(contingency_inactive == true)]--> FAILURE
-START --[is_emergency == true and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and contingency_inactive == true]--> SUCCESS
-START --[is_emergency == true and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and !(contingency_inactive == true)]--> FAILURE
+START --[(is_emergency == true and contingency_inactive == true) or (!(is_emergency == true) and !(prev_event_id != event_id) and contingency_inactive == true)]--> SUCCESS
+START --[(is_emergency == true and !(contingency_inactive == true)) or (!(is_emergency == true) and !(prev_event_id != event_id) and !(contingency_inactive == true))]--> FAILURE
 START --[!(is_emergency == true) and prev_event_id != event_id and event_id == '']--> ResetEvent
 START --[!(is_emergency == true) and prev_event_id != event_id and !(event_id == '')]--> EmergencyEvent
-START --[!(is_emergency == true) and !(prev_event_id != event_id) and event_id == '' && is_emergency == false and contingency_inactive == true]--> SUCCESS
-START --[!(is_emergency == true) and !(prev_event_id != event_id) and event_id == '' && is_emergency == false and !(contingency_inactive == true) and is_emergency == false]--> FAILURE
-START --[!(is_emergency == true) and !(prev_event_id != event_id) and event_id == '' && is_emergency == false and !(contingency_inactive == true) and !(is_emergency == false)]--> FAILURE
-START --[!(is_emergency == true) and !(prev_event_id != event_id) and !(event_id == '' && is_emergency == false) and is_emergency == false and contingency_inactive == true]--> SUCCESS
-START --[!(is_emergency == true) and !(prev_event_id != event_id) and !(event_id == '' && is_emergency == false) and is_emergency == false and !(contingency_inactive == true)]--> FAILURE
-START --[!(is_emergency == true) and !(prev_event_id != event_id) and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and contingency_inactive == true]--> SUCCESS
-START --[!(is_emergency == true) and !(prev_event_id != event_id) and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and !(contingency_inactive == true)]--> FAILURE
-BringUpError --[success and is_emergency == true and event_id == '' && is_emergency == false and contingency_inactive == true]--> SUCCESS
-BringUpError --[success and is_emergency == true and event_id == '' && is_emergency == false and !(contingency_inactive == true) and is_emergency == false]--> FAILURE
-BringUpError --[success and is_emergency == true and event_id == '' && is_emergency == false and !(contingency_inactive == true) and !(is_emergency == false)]--> FAILURE
-BringUpError --[success and is_emergency == true and !(event_id == '' && is_emergency == false) and is_emergency == false and contingency_inactive == true]--> SUCCESS
-BringUpError --[success and is_emergency == true and !(event_id == '' && is_emergency == false) and is_emergency == false and !(contingency_inactive == true)]--> FAILURE
-BringUpError --[success and is_emergency == true and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and contingency_inactive == true]--> SUCCESS
-BringUpError --[success and is_emergency == true and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and !(contingency_inactive == true)]--> FAILURE
+BringUpError --[success and ((is_emergency == true and contingency_inactive == true) or (!(is_emergency == true) and !(prev_event_id != event_id) and contingency_inactive == true))]--> SUCCESS
+BringUpError --[success and ((is_emergency == true and !(contingency_inactive == true)) or (!(is_emergency == true) and !(prev_event_id != event_id) and !(contingency_inactive == true)))]--> FAILURE
 BringUpError --[success and !(is_emergency == true) and prev_event_id != event_id and event_id == '']--> ResetEvent
 BringUpError --[success and !(is_emergency == true) and prev_event_id != event_id and !(event_id == '')]--> EmergencyEvent
-BringUpError --[success and !(is_emergency == true) and !(prev_event_id != event_id) and event_id == '' && is_emergency == false and contingency_inactive == true]--> SUCCESS
-BringUpError --[success and !(is_emergency == true) and !(prev_event_id != event_id) and event_id == '' && is_emergency == false and !(contingency_inactive == true) and is_emergency == false]--> FAILURE
-BringUpError --[success and !(is_emergency == true) and !(prev_event_id != event_id) and event_id == '' && is_emergency == false and !(contingency_inactive == true) and !(is_emergency == false)]--> FAILURE
-BringUpError --[success and !(is_emergency == true) and !(prev_event_id != event_id) and !(event_id == '' && is_emergency == false) and is_emergency == false and contingency_inactive == true]--> SUCCESS
-BringUpError --[success and !(is_emergency == true) and !(prev_event_id != event_id) and !(event_id == '' && is_emergency == false) and is_emergency == false and !(contingency_inactive == true)]--> FAILURE
-BringUpError --[success and !(is_emergency == true) and !(prev_event_id != event_id) and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and contingency_inactive == true]--> SUCCESS
-BringUpError --[success and !(is_emergency == true) and !(prev_event_id != event_id) and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and !(contingency_inactive == true)]--> FAILURE
 BringUpError --[failure]--> FAILURE
-ResetEvent --[success and event_id == '' && is_emergency == false and contingency_inactive == true]--> SUCCESS
-ResetEvent --[success and event_id == '' && is_emergency == false and !(contingency_inactive == true) and is_emergency == false]--> FAILURE
-ResetEvent --[success and event_id == '' && is_emergency == false and !(contingency_inactive == true) and !(is_emergency == false)]--> FAILURE
-ResetEvent --[success and !(event_id == '' && is_emergency == false) and is_emergency == false and contingency_inactive == true]--> SUCCESS
-ResetEvent --[success and !(event_id == '' && is_emergency == false) and is_emergency == false and !(contingency_inactive == true)]--> FAILURE
-ResetEvent --[success and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and contingency_inactive == true]--> SUCCESS
-ResetEvent --[success and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and !(contingency_inactive == true)]--> FAILURE
-ResetEvent --[failure and event_id == '' && is_emergency == false and contingency_inactive == true]--> SUCCESS
-ResetEvent --[failure and event_id == '' && is_emergency == false and !(contingency_inactive == true) and is_emergency == false]--> FAILURE
-ResetEvent --[failure and event_id == '' && is_emergency == false and !(contingency_inactive == true) and !(is_emergency == false)]--> FAILURE
-ResetEvent --[failure and !(event_id == '' && is_emergency == false) and is_emergency == false and contingency_inactive == true]--> SUCCESS
-ResetEvent --[failure and !(event_id == '' && is_emergency == false) and is_emergency == false and !(contingency_inactive == true)]--> FAILURE
-ResetEvent --[failure and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and contingency_inactive == true]--> SUCCESS
-ResetEvent --[failure and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and !(contingency_inactive == true)]--> FAILURE
-EmergencyEvent --[success and event_id == '' && is_emergency == false and contingency_inactive == true]--> SUCCESS
-EmergencyEvent --[success and event_id == '' && is_emergency == false and !(contingency_inactive == true) and is_emergency == false]--> FAILURE
-EmergencyEvent --[success and event_id == '' && is_emergency == false and !(contingency_inactive == true) and !(is_emergency == false)]--> FAILURE
-EmergencyEvent --[success and !(event_id == '' && is_emergency == false) and is_emergency == false and contingency_inactive == true]--> SUCCESS
-EmergencyEvent --[success and !(event_id == '' && is_emergency == false) and is_emergency == false and !(contingency_inactive == true)]--> FAILURE
-EmergencyEvent --[success and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and contingency_inactive == true]--> SUCCESS
-EmergencyEvent --[success and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and !(contingency_inactive == true)]--> FAILURE
-EmergencyEvent --[failure and event_id == '' && is_emergency == false and contingency_inactive == true]--> SUCCESS
-EmergencyEvent --[failure and event_id == '' && is_emergency == false and !(contingency_inactive == true) and is_emergency == false]--> FAILURE
-EmergencyEvent --[failure and event_id == '' && is_emergency == false and !(contingency_inactive == true) and !(is_emergency == false)]--> FAILURE
-EmergencyEvent --[failure and !(event_id == '' && is_emergency == false) and is_emergency == false and contingency_inactive == true]--> SUCCESS
-EmergencyEvent --[failure and !(event_id == '' && is_emergency == false) and is_emergency == false and !(contingency_inactive == true)]--> FAILURE
-EmergencyEvent --[failure and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and contingency_inactive == true]--> SUCCESS
-EmergencyEvent --[failure and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and !(contingency_inactive == true)]--> FAILURE
-ContingencyEvent --[success and event_id == '' && is_emergency == false and contingency_inactive == true]--> SUCCESS
-ContingencyEvent --[success and event_id == '' && is_emergency == false and !(contingency_inactive == true) and is_emergency == false]--> FAILURE
-ContingencyEvent --[success and event_id == '' && is_emergency == false and !(contingency_inactive == true) and !(is_emergency == false)]--> FAILURE
-ContingencyEvent --[success and !(event_id == '' && is_emergency == false) and is_emergency == false and contingency_inactive == true]--> SUCCESS
-ContingencyEvent --[success and !(event_id == '' && is_emergency == false) and is_emergency == false and !(contingency_inactive == true)]--> FAILURE
-ContingencyEvent --[success and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and contingency_inactive == true]--> SUCCESS
-ContingencyEvent --[success and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and !(contingency_inactive == true)]--> FAILURE
-ContingencyEvent --[failure and event_id == '' && is_emergency == false and contingency_inactive == true]--> SUCCESS
-ContingencyEvent --[failure and event_id == '' && is_emergency == false and !(contingency_inactive == true) and is_emergency == false]--> FAILURE
-ContingencyEvent --[failure and event_id == '' && is_emergency == false and !(contingency_inactive == true) and !(is_emergency == false)]--> FAILURE
-ContingencyEvent --[failure and !(event_id == '' && is_emergency == false) and is_emergency == false and contingency_inactive == true]--> SUCCESS
-ContingencyEvent --[failure and !(event_id == '' && is_emergency == false) and is_emergency == false and !(contingency_inactive == true)]--> FAILURE
-ContingencyEvent --[failure and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and contingency_inactive == true]--> SUCCESS
-ContingencyEvent --[failure and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and !(contingency_inactive == true)]--> FAILURE
-UnknownEventID --[success and event_id == '' && is_emergency == false and contingency_inactive == true]--> SUCCESS
-UnknownEventID --[success and event_id == '' && is_emergency == false and !(contingency_inactive == true) and is_emergency == false]--> FAILURE
-UnknownEventID --[success and event_id == '' && is_emergency == false and !(contingency_inactive == true) and !(is_emergency == false)]--> FAILURE
-UnknownEventID --[success and !(event_id == '' && is_emergency == false) and is_emergency == false and contingency_inactive == true]--> SUCCESS
-UnknownEventID --[success and !(event_id == '' && is_emergency == false) and is_emergency == false and !(contingency_inactive == true)]--> FAILURE
-UnknownEventID --[success and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and contingency_inactive == true]--> SUCCESS
-UnknownEventID --[success and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and !(contingency_inactive == true)]--> FAILURE
-UnknownEventID --[failure and event_id == '' && is_emergency == false and contingency_inactive == true]--> SUCCESS
-UnknownEventID --[failure and event_id == '' && is_emergency == false and !(contingency_inactive == true) and is_emergency == false]--> FAILURE
-UnknownEventID --[failure and event_id == '' && is_emergency == false and !(contingency_inactive == true) and !(is_emergency == false)]--> FAILURE
-UnknownEventID --[failure and !(event_id == '' && is_emergency == false) and is_emergency == false and contingency_inactive == true]--> SUCCESS
-UnknownEventID --[failure and !(event_id == '' && is_emergency == false) and is_emergency == false and !(contingency_inactive == true)]--> FAILURE
-UnknownEventID --[failure and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and contingency_inactive == true]--> SUCCESS
-UnknownEventID --[failure and !(event_id == '' && is_emergency == false) and !(is_emergency == false) and !(contingency_inactive == true)]--> FAILURE
+ResetEvent --[success and contingency_inactive == true]--> SUCCESS
+ResetEvent --[success and !(contingency_inactive == true)]--> FAILURE
+ResetEvent --[failure and contingency_inactive == true]--> SUCCESS
+ResetEvent --[failure and !(contingency_inactive == true)]--> FAILURE
+EmergencyEvent --[success and contingency_inactive == true]--> SUCCESS
+EmergencyEvent --[success and !(contingency_inactive == true)]--> FAILURE
+EmergencyEvent --[failure and contingency_inactive == true]--> SUCCESS
+EmergencyEvent --[failure and !(contingency_inactive == true)]--> FAILURE
+ContingencyEvent --[success and contingency_inactive == true]--> SUCCESS
+ContingencyEvent --[success and !(contingency_inactive == true)]--> FAILURE
+ContingencyEvent --[failure and contingency_inactive == true]--> SUCCESS
+ContingencyEvent --[failure and !(contingency_inactive == true)]--> FAILURE
+UnknownEventID --[success and contingency_inactive == true]--> SUCCESS
+UnknownEventID --[success and !(contingency_inactive == true)]--> FAILURE
+UnknownEventID --[failure and contingency_inactive == true]--> SUCCESS
+UnknownEventID --[failure and !(contingency_inactive == true)]--> FAILURE
 MissionError --[success]--> SUCCESS
-MissionError --[failure and is_emergency == false and contingency_inactive == true]--> FAILURE
-MissionError --[failure and is_emergency == false and !(contingency_inactive == true)]--> FAILURE
+MissionError --[failure and (is_emergency == false or !(contingency_inactive == true))]--> FAILURE
 MissionError --[failure and !(is_emergency == false) and contingency_inactive == true]--> SUCCESS
-MissionError --[failure and !(is_emergency == false) and !(contingency_inactive == true)]--> FAILURE
 EmergencyHandlingError --[success]--> SUCCESS
-EmergencyHandlingError --[failure and contingency_inactive == true]--> FAILURE
-EmergencyHandlingError --[failure and !(contingency_inactive == true)]--> FAILURE
+EmergencyHandlingError --[failure]--> FAILURE
 ContingencyHandlingError --[success]--> FAILURE
 ContingencyHandlingError --[failure]--> FAILURE
 ShutDownError --[success]--> SUCCESS
@@ -104,8 +37,8 @@ tree           MissionOrchestrator (btcpp-v4)
 nodes          60 (19 control, 10 decorator, 4 condition, 19 action, 8 subtree)
 actions        9
 reduction      85% (60 nodes -> 9 actions)
-transitions    101
-longest guard  5 terms (not simplified)
+transitions    34
+longest guard  5 terms (simplified)
 approximated   KeepRunningUntilFailure ×1, Parallel ×1, ReactiveFallback ×1, RetryUntilSuccessful ×3, Sequence ×1
 
 v4/auto-apms/auto_apms_mission/config/orchestrator_base.xml:13: warning: Parallel: children are shown as if they ran one after another [approximated]

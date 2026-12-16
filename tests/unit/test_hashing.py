@@ -16,6 +16,7 @@ from beehave.config import Config
 from beehave.flatten import flatten
 from beehave.hashing import canonical_xml, graph_hash, tree_hash
 from beehave.parsers import parse_string
+from beehave.simplify import simplify_guards
 from beehave.walk import build_graph
 from tests.conftest import EXAMPLES, ROOT
 
@@ -26,7 +27,7 @@ DRONE = EXAMPLES / "aerial" / "drone_mission.xml"
 DRONE_V4 = EXAMPLES / "aerial" / "drone_mission_v4.xml"
 
 # Pinned: a change to either canonical form must be deliberate (and versioned).
-DRONE_GRAPH_HASH = "sha256:e3527ef932c22b8e4269b525f0b715993d09c8041ec7599ac4ec96936b9d192e"
+DRONE_GRAPH_HASH = "sha256:0686e09d2804a97157a5ea2d8e7de651218733624ede63ca3d6c8baa0acaf4cc"
 DRONE_TREE_HASH = "sha256:a2a6aac5293fb84efadc5217879b2995bf29c8a1b2b9e33b0694a319d197d6dd"
 
 TREE = """
@@ -194,3 +195,53 @@ def test_cli_prints_the_hashes(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["graph", str(DRONE), "--print-hash", "-q"]) == 0
 
     assert capsys.readouterr().out == f"graph {DRONE_GRAPH_HASH}\ntree  {DRONE_TREE_HASH}\n"
+
+
+# ------------------------------------------------------------------ guards ---
+
+_CHECKS = Config(
+    conditions=frozenset({"C", "D"}),
+    bookkeeping={"Note": beehave.Bookkeeping(never_fails=True)},
+)
+
+
+def _graph(body: str) -> beehave.ActionGraph:
+    xml = f'<root><BehaviorTree ID="T">{body}</BehaviorTree></root>'
+    return build_graph(flatten(parse_string(xml, config=_CHECKS)))
+
+
+def test_the_graph_hash_sees_merged_edges() -> None:
+    raw = _graph("<Sequence><Fallback><C/><D/></Fallback><A/></Sequence>")
+
+    assert graph_hash(simplify_guards(raw)) != graph_hash(raw)
+
+
+def test_simplifying_a_graph_with_nothing_to_merge_keeps_its_hash() -> None:
+    raw = _graph("<Sequence><C/><A/><B/></Sequence>")
+
+    assert graph_hash(simplify_guards(raw)) == graph_hash(raw)
+
+
+def test_the_graph_hash_tells_alternatives_from_terms() -> None:
+    either = simplify_guards(_graph("<Sequence><Fallback><C/><D/></Fallback><A/></Sequence>"))
+    both = simplify_guards(_graph("<Sequence><C/><D/><A/></Sequence>"))
+
+    assert [str(e.guard) for e in either.edges[:1] + both.edges[:1]] == ["C or D", "C and D"]
+    assert graph_hash(either) != graph_hash(both)
+
+
+def test_the_graph_hash_sees_the_epoch_of_a_check() -> None:
+    # Both read "START --[C]--> A": C is the check before the write, or the one after.
+    before = simplify_guards(
+        _graph("<Sequence><C/><Note/><ForceSuccess><C/></ForceSuccess><A/></Sequence>")
+    )
+    after = simplify_guards(
+        _graph("<Sequence><ForceSuccess><C/></ForceSuccess><Note/><C/><A/></Sequence>")
+    )
+
+    assert beehave.to_text(before) == beehave.to_text(after)
+    assert graph_hash(before) != graph_hash(after)
+
+
+def test_the_graph_hash_form_is_version_2() -> None:
+    assert beehave.hashing.GRAPH_HASH_VERSION == 2
