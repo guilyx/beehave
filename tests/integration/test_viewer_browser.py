@@ -164,7 +164,16 @@ def test_page_draws_the_phase_view(page: Any) -> None:
     assert page.text_content("#bh-title") == "DroneMission"
     assert page.locator(".row").count() == 9
     assert page.locator(".row.phase").count() == 6
-    assert page.locator(".link").count() == 15
+    # 21 edges of the phase view: 16 arcs, and the five phases the failsafe
+    # can stop share one rail.
+    assert page.locator(".link").count() == 17
+    assert page.locator(".link.rail").count() == 1
+    assert page.locator(".link.rail .stub").count() == 5
+    assert page.locator(".link.rail .guard").all_text_contents() == [
+        "interrupted because battery critical"
+    ]
+    assert page.get_attribute(".link.rail", "data-from") == "p1 p2 p3 p4 p6"
+    assert page.get_attribute(".link.rail", "data-to") == "p5"
     assert "Not started" in page.text_content("#bh-now")
     assert page.evaluate("window.beehaveViewer.graphHash").startswith("sha256:")
 
@@ -176,11 +185,22 @@ def test_a_running_action_is_highlighted_with_what_comes_next(page: Any) -> None
     # Its phase opened, the action is marked, and both ways out are emphasised.
     assert "is-running" in _classes(page, "a4")
     assert page.locator(".frame.has-running").count() == 1
-    assert page.locator('.link.hot[data-from="a4"]').count() == 2
+    # Success, the retry (an arc back to itself), and failure once the attempts ran out.
+    assert page.locator('.link.hot[data-from="a4"]').count() == 3
+    assert page.locator('.link.hot.loop[data-from="a4"] .edge.failure.loop').count() == 1
+    assert page.locator('.link.loop[data-from="a4"] .guard').all_text_contents() == [
+        "↻ fewer than 3 attempts failed"
+    ]
+    # Its halted transition is on the rail of the failsafe, which is emphasised too.
+    assert page.locator(".link.rail.hot").count() == 1
     now = page.text_content("#bh-now")
     assert "Flying to survey_point · Transit" in now
     assert "on success → Taking a picture · Search" in now
-    assert "on failure → Flying home · Return" in now
+    assert "on failure, while fewer than 3 attempts failed → again" in now
+    assert "on failure, if 3 attempts failed → Flying home · Return" in now
+    assert "if interrupted because battery critical → Emergency landing · Land#1" in now
+    page.evaluate("window.beehaveViewer.setLabels('node')")
+    assert "if halted because IsBatteryCritical → LandNow · Land#1" in page.text_content("#bh-now")
 
 
 def test_guards_are_part_of_what_comes_next(page: Any) -> None:
@@ -449,20 +469,247 @@ def test_a_tree_whose_edges_are_merged_is_drawn_from_either_document(
             for v in graph.vertices
         ),
     )
-    assert len(graph.edges) == (34 if simplify else 101)
+    assert len(graph.edges) == (32 if simplify else 37)
     view = beehave.phase_view(graph)
     tab = show(graph)
 
+    # The tree is a Parallel whose branches are in two phases: the region is a
+    # box of its own, with the ends of its branches.
+    assert view.regions == ("r1",)
     assert tab.locator(".link").count() == len(view.edges)
-    # Arcs that read the same say which actions they leave from; the guard follows.
-    guards = sorted(re.sub(r"^after [^:]*: ", "", words) for words in _arcs(tab))
-    assert guards == _phase_edge_words(graph, "operator")
-    assert "!(is_emergency == true) and prev_event_id != event_id" in guards
-    assert "after BringUpError or ResetEvent or EmergencyEvent: …" in _arcs(tab)
+    assert tab.locator(".row.parallel.unphased").count() == 1
+    assert tab.locator(".row.branch_success").count() == 1
+    words = [re.sub(r"^branch \d+ if ", "", text) for text in _arcs(tab)]
+    assert sorted(w for w in words if not w.startswith("branch")) == sorted(
+        _phase_edge_words(graph, "operator")
+    )
+    assert "branch 1 if !(is_emergency == true) and prev_event_id != event_id" in _arcs(tab)
 
     tab.evaluate("window.beehaveViewer.expandAll(true)")
 
-    # One arc per pair of boxes and outcome, however many ways the document lists.
-    assert tab.locator(".link").count() == 34
+    # One arc per pair of boxes, outcome and branch, however many ways the document lists.
+    steps = {(e.source, e.target, e.outcome, e.branch) for e in graph.edges}
+    assert tab.locator(".link").count() == len(steps) == 32
+    # The first branch goes round: two actions that start each other again.
+    assert tab.locator(".link.loop").count() == 6
     tab.evaluate("window.beehaveViewer.setStatus({action: 'a1', status: 'running'})")
     assert "on failure → FAILURE" in tab.text_content("#bh-now")
+
+
+# ------------------------------- loops, halted transitions and regions ---
+
+HARD = beehave.Ontology(
+    actions={
+        "Fly": beehave.OntologyEntry(label="Flying", phase="Transit"),
+        "Scan": beehave.OntologyEntry(label="Scanning", phase="Search"),
+        "Track": beehave.OntologyEntry(label="Tracking", phase="Search"),
+        "Land": beehave.OntologyEntry(label="Landing", phase="Land"),
+        "Parallel": beehave.OntologyEntry(label="Searching"),
+    },
+    conditions={"C": beehave.OntologyEntry(label="door open", negated="door closed")},
+)
+
+
+def _hard(body: str, ontology: beehave.Ontology = HARD) -> beehave.ActionGraph:
+    xml = f'<root main_tree_to_execute="Main"><BehaviorTree ID="Main">{body}</BehaviorTree>'
+    flat = beehave.flatten(beehave.parse_string(f"{xml}{CHECKS}</root>"))
+    return beehave.apply_ontology(
+        beehave.simplify_guards(beehave.build_graph(flat)), flat, ontology
+    )
+
+
+def _status(tab: Any, *steps: str) -> list[bool]:
+    return [
+        tab.evaluate(
+            "(e) => window.beehaveViewer.setStatus(e)",
+            {"action": step.split()[0], "status": step.split()[1]},
+        )
+        for step in steps
+    ]
+
+
+def test_the_api_of_the_page_did_not_change(page: Any) -> None:
+    api = page.evaluate("Object.keys(window.beehaveViewer).sort()")
+
+    assert api == [
+        "expandAll", "graphHash", "receive", "reset", "setLabels", "setStatus", "setTerminal",
+        "version",
+    ]  # fmt: skip
+    assert page.evaluate("window.beehaveViewer.version") == 1
+
+
+def test_a_halt_follows_the_halted_transition(page: Any) -> None:
+    # Flying to the survey point is stopped while it runs (running, then idle),
+    # and the emergency landing starts.
+    assert _status(page, "a2 running", "a2 success", "a3 running", "a3 success", "a4 running") == (
+        [True] * 5
+    )
+    assert _status(page, "a4 idle", "a1 running") == [True, True]
+    page.evaluate("window.beehaveViewer.expandAll(false)")
+
+    assert "has-running" in _classes(page, "p5")
+    assert page.locator(".link.rail.taken").count() == 1
+    # Only the stub of the phase that was halted is marked.
+    assert page.locator(".link.rail .stub.taken").count() == 1
+    assert page.get_attribute(".link.rail .stub.taken", "data-from") == "p2"
+    page.evaluate("window.beehaveViewer.expandAll(true)")
+    assert page.get_attribute(".link.rail .stub.taken", "data-from") == "a4"
+    # An action that goes idle after it finished was reset, not halted.
+    page.evaluate("window.beehaveViewer.reset()")
+    _status(page, "a2 running", "a2 success", "a2 idle", "a3 running")
+    assert page.locator(".link.rail.taken").count() == 0
+    assert page.locator('.link.taken[data-from="a2"] .edge.success').count() == 1
+
+
+def test_a_retry_follows_the_arc_back(page: Any) -> None:
+    _status(page, "a4 running", "a4 failure", "a4 running")
+
+    assert page.locator('.link.loop.taken[data-from="a4"]').count() == 1
+    assert "on failure, while fewer than 3 attempts failed → again (taken)" in (
+        page.text_content("#bh-now")
+    )
+    page.evaluate("window.beehaveViewer.expandAll(false)")
+    # Inside a closed phase the retry is not an arc: the box has none to itself.
+    assert page.locator(".link.loop").count() == 0
+
+
+def test_a_loop_across_phases_is_an_arc_back(show: Callable[[beehave.ActionGraph], Any]) -> None:
+    tab = show(_hard('<Repeat num_cycles="3"><Sequence><Fly/><Scan/></Sequence></Repeat>'))
+
+    assert tab.locator(".link.loop").count() == 1
+    assert tab.locator(".link.loop .edge.success.loop").count() == 1
+    assert tab.locator(".link.loop .guard").all_text_contents() == ["↻ fewer than 3 cycles done"]
+    tab.click('.row[data-id="p2"]')
+    tab.click('.row[data-id="a2"]')
+    now = tab.text_content("#bh-now")
+    assert "on success, while fewer than 3 cycles done → back to Flying · Transit" in now
+    assert "on success, if 3 cycles done → SUCCESS" in now
+
+
+def test_one_halted_transition_is_a_thick_arc_with_its_reason(
+    show: Callable[[beehave.ActionGraph], Any],
+) -> None:
+    tab = show(_hard("<Sequence><Fly/><ReactiveSequence><C/><Scan/></ReactiveSequence></Sequence>"))
+
+    assert tab.locator(".link.rail").count() == 0
+    assert tab.locator(".link .edge.halted").count() == 1
+    assert "interrupted because door closed" in _arcs(tab)
+    tab.evaluate("window.beehaveViewer.setLabels('node')")
+    assert "halted because not C" in _arcs(tab)
+    _status(tab, "a2 running")
+    assert "if halted because not C → FAILURE" in tab.text_content("#bh-now")
+
+
+REGION = (
+    "<Sequence><Fly/>"
+    '<Parallel name="both" success_threshold="2" failure_threshold="1">'
+    "<Scan/><Sequence><C/><Track/></Sequence>"
+    "</Parallel><Land/></Sequence>"
+)
+
+
+def test_a_region_inside_a_phase_is_a_group(show: Callable[[beehave.ActionGraph], Any]) -> None:
+    graph = _hard(REGION)
+    assert beehave.phase_view(graph).phase("p2").regions == ("r1",)
+    tab = show(graph)
+
+    # Closed, the phase is one box; nothing of the region shows.
+    assert tab.locator(".row").count() == 6
+    assert tab.locator("#bh-svg .region").count() == 0
+    tab.click('.row[data-id="p2"]')
+    # Open: the region, its two actions and the two ends of its branches, in a frame.
+    assert tab.locator("#bh-svg .region").count() == 1
+    assert tab.get_attribute("#bh-svg .region", "data-region") == "r1"
+    assert tab.locator(".row.parallel").count() == 1
+    assert tab.locator(".row.branch_success, .row.branch_failure").count() == 2
+    assert tab.text_content('.row[data-id="r1"] .name') == "∥ Searching"
+    frame = tab.locator("#bh-svg .region").bounding_box()
+    for vertex in ("r1", "a2", "a3", "r1_success", "r1_failure"):
+        box = tab.locator(f'.row[data-id="{vertex}"] .shape').bounding_box()
+        assert frame["y"] <= box["y"] and box["y"] + box["height"] <= frame["y"] + frame["height"]
+    assert "branch 1" in _arcs(tab)
+    assert "branch 2 if door open" in _arcs(tab)
+
+    tab.click('.row[data-id="r1"]')
+    now = tab.text_content("#bh-now")
+    assert "succeeds when all 2 branches succeed" in now
+    assert "starts branch 1 → Scanning · Search" in now
+    assert "starts branch 2, if door open → Tracking · Search" in now
+    assert "starts branch 2, if door closed → Searching: branch failed · Search" in now
+    assert "on success → Landing · Land" in now
+    tab.click('.row[data-id="a2"]')
+    assert "on success → Searching: branch succeeded" in tab.text_content("#bh-now")
+
+
+def test_a_run_through_a_region_marks_the_way_in_and_the_way_out(
+    show: Callable[[beehave.ActionGraph], Any],
+) -> None:
+    tab = show(_hard(REGION))
+
+    # A region is not an action: it has no status of its own.
+    assert _status(tab, "r1 running") == [False]
+    assert _status(tab, "a1 running", "a1 success", "a2 running", "a3 running") == [True] * 4
+    tab.evaluate("window.beehaveViewer.expandAll(true)")
+    assert tab.locator(".row.is-running").count() == 2
+    # Fly → the region, and the starts of the two branches that run.
+    assert tab.locator('.link.taken[data-from="a1"]').count() == 1
+    assert tab.locator('.link.taken[data-from="r1"] .edge.branch').count() == 2
+
+    _status(tab, "a2 success", "a3 success", "a4 running")
+    tab.evaluate("window.beehaveViewer.expandAll(true)")
+    # The last branch succeeded, and the region has one transition to Land.
+    assert tab.locator('.link.taken[data-from="a3"] .edge.success').count() == 1
+    assert tab.locator('.link.taken[data-from="r1"] .edge.success').count() == 1
+
+
+def test_a_region_over_two_phases_is_a_box_of_its_own(
+    show: Callable[[beehave.ActionGraph], Any],
+) -> None:
+    ontology = replace(
+        HARD,
+        actions={**HARD.actions, "Track": beehave.OntologyEntry(label="Tracking", phase="Land")},
+    )
+    graph = _hard(REGION, ontology)
+    assert beehave.phase_view(graph).regions == ("r1",)
+    tab = show(graph)
+
+    assert tab.locator(".row.parallel.unphased").count() == 1
+    assert tab.text_content('.row[data-id="r1_success"] .name') == "Searching: branch succeeded"
+    assert "branch 1" in _arcs(tab)
+    tab.evaluate("window.beehaveViewer.expandAll(true)")
+    assert tab.locator("#bh-svg .region").count() == 0
+    assert _status(tab, "a2 running", "a3 running") == [True, True]
+    tab.evaluate("window.beehaveViewer.expandAll(true)")
+    assert tab.locator(".row.is-running").count() == 2
+
+
+def test_pages_of_generated_hard_trees_draw_without_an_error(
+    show: Callable[[beehave.ActionGraph], Any],
+) -> None:
+    from tests.unit.test_schema import HARD_TREES
+
+    for body in HARD_TREES.values():
+        body = body.replace("BatteryCritical", "C").replace("Ready", "E").replace("Seen", "G")
+        ontology = beehave.Ontology(
+            actions={
+                name: beehave.OntologyEntry(phase=phase)
+                for name, phase in (
+                    ("TakeOff", "Takeoff"),
+                    ("Scan", "Search"),
+                    ("Track", "Land"),
+                    ("Land", "Land"),
+                    ("LandNow", "Land"),
+                )  # fmt: skip
+            }
+        )
+        graph = _hard(body, ontology)
+        tab = show(graph)
+        view = beehave.phase_view(graph)
+        assert tab.locator(".row").count() == len(view.boxes)
+        tab.evaluate("window.beehaveViewer.expandAll(true)")
+        shown = sum(
+            v.kind.value not in ("start", "success", "failure") for v in graph.vertices
+        ) + len(view.phases)
+        assert tab.locator(".row").count() == shown + 3
+        for vertex in graph.actions:
+            assert _status(tab, f"{vertex.id} running", f"{vertex.id} idle") == [True, True]

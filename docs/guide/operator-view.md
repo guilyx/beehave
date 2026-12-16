@@ -344,6 +344,22 @@ from the network; it opens from disk. In Python: `beehave.to_html(graph)`.
 - Click an action to read what follows it: "on failure, if battery low →
   Flying home · Return". A guard with alternatives is written in full:
   "on success, if door open or (has key and not locked) → …".
+- **A halted transition is a thick arrow** on the right, with its reason:
+  "interrupted because battery critical" ("halted because
+  IsBatteryCritical" with node names). When several boxes are halted into
+  the same box for the same reason, they share one rail and one label: the
+  failsafe of the drone is one rail with five stubs, not five arrows.
+- **A loop is a dotted arrow marked ↻.** An action that is tried again has a
+  small arrow from itself to itself, shown when its phase is open; inside a
+  closed phase a retry is not drawn. What follows reads "on failure, while
+  fewer than 3 attempts failed → again", and for a loop over several actions
+  "on success, while fewer than 3 cycles done → back to Flying".
+- **A parallel region is a dashed frame** inside its open phase, around the
+  region (`∥ Searching`), its actions and the two ends of its branches.
+  Click the region to read what makes it end and how its branches start
+  ("starts branch 2, if door open → Tracking"). A region that runs several
+  phases at once is a box of its own in the column
+  ([Parallel regions](#parallel-regions)).
 - The guard on an arrow between two closed phases is the one of the
   document's phase view. With one of them open, the page shows the
   transitions as they are and simplifies nothing: where an arrow stands for
@@ -371,7 +387,7 @@ viewer.reset();                  // before a new run
 
 | Call | Meaning |
 | --- | --- |
-| `setStatus({action, status})` | `action` is a node id of the document (`a4`). `status` is `running`, `success`, `failure` or `idle` (forget this action). |
+| `setStatus({action, status})` | `action` is the id of an action of the document (`a4`); a region is not an action and has no status. `status` is `running`, `success`, `failure` or `idle`. `idle` for an action that was running means it was halted; otherwise it forgets the action. |
 | `setTerminal(name)` | The tree ended: `"SUCCESS"`, `"FAILURE"` (or `"SKIPPED"`); `null` clears it. |
 | `reset()` | Clear every status and the path taken. |
 | `receive(events)` | The same, as data: one event object, or text with one JSON event per line. |
@@ -386,7 +402,13 @@ When an action is running, the viewer highlights it, opens and marks its
 phase, draws its ways out heavier and writes them in the panel at the top.
 When the next action starts, the transition from the action that just ended
 is marked as taken, so a failure shows the fallback path that followed it.
-Several actions may run at once.
+An action that goes from `running` to `idle` was halted: the next action
+that starts marks its halted transition. A retry marks the arrow back.
+Several actions may run at once: a step into a parallel region marks the
+transition into the region and the start of the branch, and a step out of it
+marks the end of the branch and, when the region has only one transition to
+what runs next, that one. The API, its version (1) and the events are the
+ones of the first viewer; only the reading of `idle` after `running` is new.
 
 The events as JSON, one per line:
 

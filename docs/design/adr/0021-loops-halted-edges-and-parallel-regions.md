@@ -207,6 +207,15 @@ was reworked for the three additions.
   (`PhaseView.regions`, the info `phase-region-split`), and the starts of its
   branches are edges with `branch`.
 
+**The viewer.** It draws what the document says: a halted transition is a
+thick arc with its reason, and halted arcs into one box that read the same
+share a rail; a loop is a dotted arc marked ↻, and an action tried again has
+an arc to itself when its phase is open; a region inside an open phase is a
+dashed frame, and one that runs several phases is a box of its own. The
+JavaScript API and its version did not change. One event gained a reading:
+`idle` after `running` is a halt, so the next action that starts marks the
+halted transition as taken.
+
 ### What is still approximated, and reported
 
 The walk reports a node, and draws it the old way, when one of these holds:
