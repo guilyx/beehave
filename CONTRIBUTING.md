@@ -81,20 +81,33 @@ Security problems are different: report them privately as described in
 
 ## Scope and the roadmap
 
-Beehave grows in phases. Each phase has a gate we must pass before the next
-one starts (see [the roadmap](docs/design/roadmap.md)):
+Beehave grew in phases, and [the roadmap](docs/design/roadmap.md) still names
+its work after them:
 
 | Phase | What it delivers | Status |
 | --- | --- | --- |
-| 1. Action graph | Parse, flatten, walk and render BT.CPP v3 trees: actions with success and failure edges | **current** |
-| 2. Guards and metrics | Simplified guard formulas, exact rules for reactive nodes, loops and `Parallel`, a gap report, a BT.CPP v4 parser | next |
-| 3. Operator view | Operator-friendly labels, a collapsed phase view, a JSON export for ground-control UIs, live status | later |
-| 4. LTL checks | Safety properties checked with a model checker | optional |
+| 1. Action graph | Parse, flatten, walk and render BT.CPP v3, BT.CPP v4 and py_trees trees: actions with success and failure edges | released (0.1.0) |
+| 2. Guards and metrics | Simplified guard formulas, exact rules for reactive nodes, loops and `Parallel`, a gap report | released (guards in 0.5.0, `beehave lint` in 0.10.0, loops, halted actions and parallel regions in 0.11.0) |
+| 3. Operator view | Operator labels, a collapsed phase view, a JSON export with a schema and a viewer for ground-control UIs, live status | released (0.7.0 to 0.9.0) |
+| 4a. Graph safety rules | Safety rules checked on the action graph, with a witness path | not in the package; a spike lives in `experiments/ltl` |
+| 4b. Model checking | Safety properties checked with a model checker | optional |
 
-**Pull requests should stay within the current phase** unless the change was
-discussed and agreed in an issue first. A great Phase 2 idea is welcome as an
-issue (pick the phase in the feature request form); it will not be merged
-early, because it would make the Phase 1 gate harder to judge.
+The roadmap lists what is still open inside the released phases (the Phase 1
+readability gate and the study on many real trees, for example).
+
+This guide used to say that pull requests must stay within the current
+phase. That rule no longer describes the project: phases 2 and 3 are
+released while the roadmap still lists the Phase 1 gate as open, so there is
+no "current phase" to stay within. The rule now is:
+
+- **A pull request does one thing the project already agreed to**: it fixes
+  a bug, or it implements an item of [the roadmap](docs/design/roadmap.md)
+  whose *Needs* column is met, or it does something agreed in an issue first.
+- An idea that is not on the roadmap is welcome as an issue (the feature
+  request form asks where it fits). Please do not open the pull request
+  before the issue is agreed.
+- An item that an [open decision](docs/design/roadmap.md#open-decisions)
+  blocks waits for that decision's ADR.
 
 Beehave reads trees; it does not edit or generate them, and it is not a
 replacement for Groot2. Changes in that direction are out of scope.
@@ -103,13 +116,18 @@ replacement for Groot2. Changes in that direction are out of scope.
 
 ```text
 src/beehave/
-├── parsers/          # 1. Parse: XML -> Document
-│   ├── btcpp_v3.py   #    BT.CPP v3 parser and the BUILTINS node registry
-│   └── _xml.py       #    safe XML loading with source locations
+├── parsers/          # 1. Parse: a tree in its own format -> Document
+│   ├── detect.py     #    which BT.CPP version a set of files is written in
+│   ├── _btcpp.py     #    the loader the two BT.CPP parsers share: files, includes, TreeNodesModel
+│   ├── btcpp_v3.py   #    BT.CPP v3: its built-in nodes and subtree syntax
+│   ├── btcpp_v4.py   #    BT.CPP v4: its built-in nodes, scripts and subtree syntax
+│   ├── _xml.py       #    safe XML loading with source locations
+│   ├── ros.py        #    find a ROS package's directory for <include ros_pkg>
+│   └── pytrees.py    #    read a live py_trees tree (the optional py-trees extra)
 ├── model.py          # the shared tree model: Document, Tree, Node, NodeKind, Semantics
-├── flatten.py        # 2. Flatten: inline SubTree / SubTreePlus with port remapping
+├── flatten.py        # 2. Flatten: inline subtrees with port remapping
 ├── walk.py           # 3. Walk: FlatTree -> ActionGraph (continuation-passing)
-├── graph.py          # ActionGraph, Vertex, Edge, guards
+├── graph.py          # ActionGraph, Vertex, Edge, guards, regions
 ├── simplify.py       # 4. Simplify: merge edges, minimise their guards
 ├── logic.py          #    boolean minimisation (a small BDD), standard library only
 ├── ids.py            # node paths and runtime ids (BT.CPP v4 UIDs, pre-order)
@@ -125,36 +143,45 @@ src/beehave/
 ├── phases.py         # the phase view: the graph collapsed into phase visits
 ├── render/           # 5. Render: text, Mermaid, DOT, JSON, HTML
 ├── viewer/           # the HTML viewer's template, style sheet and script (package data)
-├── schema.py         # the JSON Schema of the JSON output
+├── schema.py         # the JSON Schemas of the JSON output
 ├── schemas/          # the schema files (package data; a copy is served from docs/schema/)
-├── stats.py          # Phase 1 metrics: size, reduction, longest guard, breakage
+├── stats.py          # metrics of one tree: size, reduction, longest guard, breakage
 ├── diagnostics.py    # warnings about approximations, with source locations
 ├── config.py         # beehave.yaml
 ├── ontology.py       # operator labels, phases and tags from the config
 ├── presets.py        # what a custom control or decorator behaves like
 ├── api.py            # beehave.analyze(): parse + flatten + walk + simplify in one call
 ├── errors.py         # the exception hierarchy
-└── cli.py            # the `beehave` command (graph, stats, ids, diff, replay, lint, trees, schema)
+├── cli.py            # the `beehave` command (graph, stats, ids, diff, replay, lint, trees, schema)
+└── __main__.py       # python -m beehave
 
 tests/
+├── conftest.py       # shared helpers, the Hypothesis profiles, --fail-on-skip
 ├── unit/             # one file per step, small trees written inline
 │   └── __snapshots__/  # syrupy snapshots of the rendered output
-├── property/         # Hypothesis tests against a reference interpreter
-├── tracing.py        # the reference interpreter as a trace recorder; writes the example traces
+├── property/         # Hypothesis tests against two reference interpreters
 ├── integration/      # Beehave on the public trees, pinned as snapshots; the viewer in a browser
-├── schema_check.py   # a small JSON Schema checker, so the tests need no extra package
+├── experiments/      # tests of the spikes under experiments/
+├── tracing.py        # the reference interpreter as a trace recorder; writes the example traces
+├── guards.py         # compare the guards of a simplified graph with the walk's
+├── schema_check.py   # a small JSON Schema checker; `jsonschema` cross-checks it
 └── fixtures/
     └── public/       # byte-identical third-party trees, under their own licenses
 
 examples/             # aerial, mobile and manipulation trees, tested in tests/unit/test_examples.py
-scripts/              # refresh the graphs shown in the docs, sync brand assets
+experiments/          # spikes that are not part of the package (ltl/: temporal safety rules)
+scripts/              # the release script, refresh the graphs shown in the docs, sync brand assets
 
 docs/
 ├── guide/            # user documentation
-├── design/           # architecture, phase specifications, roadmap
+├── design/           # architecture, node support, phase specifications, roadmap
 │   └── adr/          # architecture decision records
-└── research/         # notes on BT.CPP formats
+├── research/         # notes on BT.CPP formats, py_trees, prior art
+└── schema/           # the published copies of the JSON Schemas
 ```
+
+This tree is checked: `tests/unit/test_contributing.py` fails when a module
+of `src/beehave/` is missing from it or when it names one that is gone.
 
 Each step has one input type and one output type, so each can be tested on
 its own. The [architecture page](docs/design/architecture.md)
@@ -196,7 +223,7 @@ These are exactly what CI runs. Run them before you push:
 ```sh
 uv run ruff format --check .   # formatting (drop --check to fix)
 uv run ruff check .            # lint (add --fix for the safe fixes)
-uv run mypy                    # strict type checking of src/ and tests/
+uv run mypy                    # strict type checking of src/, tests/ and experiments/
 uv run pytest --cov            # tests, with the 95% coverage floor
 ```
 
@@ -296,7 +323,7 @@ Say BT.CPP has a built-in node Beehave does not know yet. The change touches
 four places, each driven by a failing test:
 
 1. **Open an issue** with the node's name, a link to its implementation in
-   BT.CPP, and a minimal tree that uses it. Agree on whether Phase 1 can model
+   BT.CPP, and a minimal tree that uses it. Agree on whether the walk can model
    it exactly or must approximate it.
 2. **Parser.** In `tests/unit/test_parser_v3.py`, write a test that the node
    parses with the right `NodeKind` and `Semantics` and that a wrong number of
@@ -309,7 +336,7 @@ four places, each driven by a failing test:
    choice of success and failure continuations; the
    [walk rules table](docs/design/phase-1.md#the-walk)
    shows the existing ones.
-   - If Phase 1 cannot model the node exactly, walk it with the closest
+   - If the walk cannot model the node exactly, walk it with the closest
      approximation **and** add it to `_APPROXIMATIONS` with a one-line
      explanation, so users get a diagnostic. Beehave never approximates
      silently ([ADR 0004](docs/design/adr/0004-approximate-and-report.md)).
@@ -328,8 +355,9 @@ Custom (user-defined) nodes need no code: they are classified by
 
 The JSON output is a contract. `tests/unit/test_schema.py` renders every
 example and public tree and checks it against
-`src/beehave/schemas/action-graph-2.json`, with simplified and with raw
-guards, in a strict form that refuses any
+the schema of the version Beehave writes
+(`src/beehave/schemas/action-graph-3.json` today), with simplified and with
+raw guards, in a strict form that refuses any
 field the schema does not describe. So a new field needs a schema entry in
 the same change, and a copy of the schema in `docs/schema/`. Only add
 fields: removing or redefining one is a new major version
@@ -414,7 +442,8 @@ test: check the action graph against a reference interpreter
   quickly; large ones wait.
 - Link the issue it closes (`Closes #123`).
 - Fill in the pull request template checklist: tests first, all checks green,
-  docs and `CHANGELOG.md` updated, within the current phase.
+  docs and `CHANGELOG.md` updated, and the change is a roadmap item or was
+  agreed in an issue.
 - Add a line to `CHANGELOG.md` under `## [Unreleased]` for anything a user
   would notice. Tests, CI and refactors usually do not need one.
 - `ci-ok` must be green before merge. A maintainer reviews every pull request.
