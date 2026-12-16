@@ -223,7 +223,7 @@ These are exactly what CI runs. Run them before you push:
 ```sh
 uv run ruff format --check .   # formatting (drop --check to fix)
 uv run ruff check .            # lint (add --fix for the safe fixes)
-uv run mypy                    # strict type checking of src/, tests/ and experiments/
+uv run mypy                    # strict type checking of src/, tests/, experiments/ and scripts/
 uv run pytest --cov            # tests, with the 95% coverage floor
 ```
 
