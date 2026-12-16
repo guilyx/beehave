@@ -12,7 +12,7 @@ witness edges may differ.
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -22,11 +22,13 @@ from syrupy.extensions.single_file import SingleFileSnapshotExtension, WriteMode
 import beehave
 from beehave.config import load_config
 from tests.conftest import EXAMPLES
+from tests.guards import assignments
 from tests.integration.test_public_trees import NAV2_MODELS, PUBLIC, V3_TREES, V4_TREES
 from tests.integration.test_py_trees_demos import DEMOS
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from pathlib import Path
 
     from syrupy.assertion import SnapshotAssertion
 
@@ -79,10 +81,13 @@ def _without_edges(finding: beehave.Finding) -> tuple[object, ...]:
     return (finding.rule, finding.severity, finding.message, finding.path, finding.approximated_by)
 
 
-def _v3(relative: str) -> beehave.GapReport:
+def _models(relative: str) -> list[Path]:
     # Nav2 declares its conditions in a separate models file.
-    models = [NAV2_MODELS.relative_to(PUBLIC)] if relative.startswith("nav2/") else []
-    return _gaps(beehave.analyze(relative, *models))
+    return [NAV2_MODELS.relative_to(PUBLIC)] if relative.startswith("nav2/") else []
+
+
+def _v3(relative: str) -> beehave.GapReport:
+    return _gaps(beehave.analyze(relative, *_models(relative)))
 
 
 def _by_rule(report: beehave.GapReport) -> dict[str, int]:
@@ -137,6 +142,35 @@ def test_findings_on_the_public_btcpp_trees_by_rule() -> None:
         "unhandled-failure": 29,
         "unreachable-action": 2,
     }
+
+
+@pytest.mark.usefixtures("in_public_dir")
+@pytest.mark.parametrize("simplify", [True, False], ids=["simplified", "raw"])
+def test_no_guard_overlaps_another_or_leaves_a_hole(simplify: bool) -> None:
+    # Why there is no lint rule for it (ADR 0020): there is nothing to find.
+    graphs = [
+        beehave.analyze(relative, *_models(relative), simplify=simplify).graph
+        for _, relative in V3_TREES
+    ]
+    graphs += [
+        beehave.analyze(*files, tree=tree, simplify=simplify).graph for _, files, tree in V4_TREES
+    ]
+    guarded = 0
+    for graph in graphs:
+        leaving: dict[tuple[str, beehave.Outcome | None], list[beehave.Guard]] = defaultdict(list)
+        for edge in graph.edges:
+            leaving[edge.source, edge.outcome].append(edge.guard)
+        for guards in leaving.values():
+            guarded += any(guards)
+            alternatives = [alt for guard in guards for alt in guard.alternatives]
+            # No alternative asks for a check and its opposite.
+            assert not any(lit.negate() in alt for alt in alternatives for lit in alt)
+            atoms = list(dict.fromkeys(c for guard in guards for c in guard.conditions))
+            for values in assignments(atoms):
+                # Whatever the checks say, exactly one edge is taken.
+                assert sum(guard.holds(values.__getitem__) for guard in guards) == 1
+
+    assert guarded > 50
 
 
 @pytest.mark.usefixtures("clean_blackboard")
