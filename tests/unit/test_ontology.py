@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 import beehave
+from beehave import hashing, simplify_guards
 from beehave.cli import main
 from beehave.config import Config, config_from_dict, load_config
 from beehave.diagnostics import Severity
 from beehave.errors import ConfigError
 from beehave.flatten import flatten
-from beehave.graph import Operator
+from beehave.graph import Condition, Edge, Guard, Literal, Operator, Outcome
 from beehave.ontology import (
     Ontology,
     OntologyEntry,
@@ -23,12 +25,14 @@ from beehave.ontology import (
 )
 from beehave.parsers import parse_string
 from beehave.render import to_dot, to_json, to_mermaid, to_text
+from beehave.render._common import edge_label
 from beehave.walk import build_graph
 from tests.conftest import EXAMPLES, tree_xml
 
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from beehave.flatten import FlatTree
     from beehave.graph import ActionGraph
 
 MODEL = '<TreeNodesModel><Condition ID="IsBatteryOK"/><Condition ID="IsNear"/></TreeNodesModel>'
@@ -849,6 +853,406 @@ def test_cli_reports_a_bad_ontology(tmp_path: Path, capsys: pytest.CaptureFixtur
     assert main(["graph", tree, "-c", config]) == 1
 
     assert "ontology.actions.Land: unknown key(s): labl" in capsys.readouterr().err
+
+
+# ------------------------------------------------------ simplified guards ---
+
+CHECKS = (
+    '<TreeNodesModel><Condition ID="IsBatteryOK"/><Condition ID="IsGpsOK"/>'
+    '<Condition ID="IsNear"/></TreeNodesModel>'
+)
+# A failed Fly tries again when both checks hold, and lands otherwise: two ways to Land.
+FORMULA = "<Fallback><Fly/><Sequence><IsBatteryOK/><IsGpsOK/><Retry/></Sequence><Land/></Fallback>"
+# The script writes to the blackboard, so the second IsBatteryOK is another check.
+REPEATED = (
+    "<Fallback><Sequence>"
+    '<IsBatteryOK/><Script code="x:=1"/><IsBatteryOK/><IsGpsOK/><Fly/>'
+    "</Sequence><Land/></Fallback>"
+)
+GUARDS = {
+    "actions": {"Land": "Landing"},
+    "conditions": {
+        "IsBatteryOK": {"label": "battery OK", "negated": "battery low"},
+        "IsGpsOK": "GPS OK",
+    },
+}
+
+
+def _checked(body: str = FORMULA, ontology: Any = None) -> tuple[FlatTree, ActionGraph, Ontology]:
+    """The flattened tree, its raw graph and the ontology, for a v4 tree."""
+    config = _config(GUARDS if ontology is None else ontology)
+    xml = f'<root BTCPP_format="4"><BehaviorTree ID="Main">{body}</BehaviorTree>{CHECKS}</root>'
+    flat = flatten(parse_string(xml, config=config, source="t.xml"))
+    return flat, build_graph(flat), config.ontology
+
+
+def _simplified(body: str = FORMULA, ontology: Any = None) -> ActionGraph:
+    flat, raw, labels = _checked(body, ontology)
+    return apply_ontology(simplify_guards(raw), flat, labels)
+
+
+def _operator_labels(graph: ActionGraph) -> list[list[list[str | None]]]:
+    """The operator label of every term, by edge and alternative, for guarded edges."""
+    return [
+        [[lit.operator_label for lit in alternative] for alternative in edge.guard.alternatives]
+        for edge in graph.edges
+        if edge.guard
+    ]
+
+
+def test_every_literal_of_every_alternative_is_labelled() -> None:
+    graph = _simplified()
+
+    to_land = next(e for e in graph.outgoing("a1") if len(e.guard.alternatives) > 1)
+    assert [[str(lit) for lit in alt] for alt in to_land.guard.alternatives] == [
+        ["not IsBatteryOK"],
+        ["not IsGpsOK"],
+    ]
+    assert _operator_labels(graph) == [
+        [["battery OK", "GPS OK"]],
+        [["battery low"], ["not GPS OK"]],
+    ]
+    assert all(lit.operator_label for e in graph.edges for lit in e.guard.literals)
+
+
+def test_text_writes_the_simplified_formula_in_operator_words() -> None:
+    graph = _simplified()
+
+    assert to_text(graph, labels="operator") == (
+        "START --> Fly\n"
+        "Fly --[success]--> SUCCESS\n"
+        "Fly --[failure and battery OK and GPS OK]--> Retry\n"
+        "Fly --[failure and (battery low or not GPS OK)]--> Landing\n"
+        "Retry --[success]--> SUCCESS\n"
+        "Retry --[failure]--> Landing\n"
+        "Landing --[success]--> SUCCESS\n"
+        "Landing --[failure]--> FAILURE\n"
+    )
+    assert "Fly --[failure and (not IsBatteryOK or not IsGpsOK)]--> Land\n" in to_text(graph)
+
+
+def test_mermaid_and_dot_write_the_simplified_formula_in_operator_words() -> None:
+    graph = _simplified()
+
+    assert '    a1 -.->|"failure and (battery low or not GPS OK)"| a3\n' in to_mermaid(
+        graph, labels="operator"
+    )
+    assert '"a1" -> "a3" [label="failure and (battery low or not GPS OK)", ' in to_dot(
+        graph, labels="operator"
+    )
+    assert "failure and (not IsBatteryOK or not IsGpsOK)" in to_mermaid(graph)
+    assert "failure and (not IsBatteryOK or not IsGpsOK)" in to_dot(graph)
+
+
+def test_a_formula_mixes_labels_and_node_names_term_by_term() -> None:
+    body = FORMULA.replace("<IsGpsOK/>", "<IsNear/><IsGpsOK/>")
+
+    text = to_text(_simplified(body), labels="operator")
+
+    assert "Fly --[failure and battery OK and IsNear and GPS OK]--> Retry\n" in text
+    assert "Fly --[failure and (battery low or not IsNear or not GPS OK)]--> Landing\n" in text
+
+
+def test_an_alternative_of_several_terms_keeps_its_parentheses() -> None:
+    literals = {
+        name: Literal(Condition(f"{name}()", name, operator_label=label))
+        for name, label in (("A", "armed"), ("B", "battery OK"), ("C", None))
+    }
+    guard = Guard(((literals["A"],), (literals["B"].negate(), literals["C"])))
+    edge = Edge("a1", "failure", Outcome.FAILURE, guard)
+
+    assert edge_label(edge) == "failure and (A or (not B and C))"
+    assert edge_label(edge, "operator") == "failure and (armed or (not battery OK and C))"
+    assert edge_label(replace(edge, outcome=None), "operator") == (
+        "armed or (not battery OK and C)"
+    )
+    assert guard.format(lambda lit: lit.condition.key) == "A() or (B() and C())"
+    assert guard.format() == str(guard)
+    assert Guard().format(lambda lit: "never asked") == ""
+
+
+def test_json_version_2_has_an_operator_label_on_every_term() -> None:
+    data = json.loads(to_json(_simplified()))
+
+    assert (data["version"], data["guards"]) == (2, "simplified")
+    guards = [
+        [[(t["condition"], t["holds"], t["operator_label"]) for t in alt] for alt in e["guard"]]
+        for e in data["edges"]
+        if e["guard"]
+    ]
+    assert guards == [
+        [[("IsBatteryOK", True, "battery OK"), ("IsGpsOK", True, "GPS OK")]],
+        [[("IsBatteryOK", False, "battery low")], [("IsGpsOK", False, "not GPS OK")]],
+    ]
+    assert all("operator_label" in t for e in data["edges"] for alt in e["guard"] for t in alt)
+
+
+@pytest.mark.parametrize("body", [FORMULA, REPEATED])
+def test_labels_survive_simplification(body: str) -> None:
+    flat, raw, ontology = _checked(body)
+
+    before = simplify_guards(apply_ontology(raw, flat, ontology))
+    after = apply_ontology(simplify_guards(raw), flat, ontology)
+
+    assert before.simplified
+    assert _operator_labels(before) == _operator_labels(after)
+    assert all(lit.operator_label for e in before.edges for lit in e.guard.literals)
+    assert to_json(before) == to_json(after)
+    assert to_text(before, labels="operator") == to_text(after, labels="operator")
+
+
+def test_merging_edges_keeps_each_label_with_its_condition() -> None:
+    flat, raw, ontology = _checked()
+
+    merged = simplify_guards(apply_ontology(raw, flat, ontology))
+
+    assert len(merged.edges) < len(raw.edges)
+    expected = {
+        ("IsBatteryOK()", True): "battery OK",
+        ("IsBatteryOK()", False): "battery low",
+        ("IsGpsOK()", True): "GPS OK",
+        ("IsGpsOK()", False): "not GPS OK",
+    }
+    found = {
+        (lit.condition.key, lit.positive): lit.operator_label
+        for edge in merged.edges
+        for lit in edge.guard.literals
+    }
+    assert found == expected
+
+
+def test_a_merged_check_keeps_the_label_of_the_first_node_that_makes_it() -> None:
+    # The same check at two nodes that read differently: outside and inside Home.
+    body = (
+        "<Fallback><Fly/><Sequence><IsGpsOK/><IsNear/><Retry/></Sequence>"
+        '<SubTree ID="Home"/></Fallback>'
+    )
+    home = '<BehaviorTree ID="Home"><Sequence><IsNear/><Land/></Sequence></BehaviorTree>'
+    config = _config(
+        {"conditions": {"IsNear": {"label": "near", "in": {"Home": {"label": "at home"}}}}}
+    )
+    xml = (
+        '<root BTCPP_format="4" main_tree_to_execute="Main">'
+        f'<BehaviorTree ID="Main">{body}</BehaviorTree>{home}{CHECKS}</root>'
+    )
+    flat = flatten(parse_string(xml, config=config))
+    raw = build_graph(flat)
+
+    after = apply_ontology(simplify_guards(raw), flat, config.ontology)
+    before = simplify_guards(apply_ontology(raw, flat, config.ontology))
+
+    text = to_text(after, labels="operator")
+    # Two ways to FAILURE become one: its check is the one the outer node made first.
+    assert "Fly --[failure and not near]--> FAILURE\n" in text
+    assert "Fly --[failure and not IsGpsOK and at home]--> Land\n" in text
+    assert to_text(before, labels="operator") == text
+    assert to_json(before) == to_json(after)
+
+
+@pytest.mark.parametrize("simplify", [False, True])
+def test_one_condition_at_two_epochs_has_one_label(simplify: bool) -> None:
+    flat, raw, ontology = _checked(REPEATED)
+    plain = simplify_guards(raw) if simplify else raw
+
+    labelled = apply_ontology(plain, flat, ontology)
+
+    battery = {
+        (lit.condition.epoch, lit.positive): lit.operator_label
+        for edge in labelled.edges
+        for lit in edge.guard.literals
+        if lit.condition.key == "IsBatteryOK()"
+    }
+    assert battery == {
+        (0, True): "battery OK",
+        (1, True): "battery OK",
+        (0, False): "battery low",
+        (1, False): "battery low",
+    }
+    # The annotation moves no check to another epoch: the guards are the same checks.
+    epochs = [[lit.condition.epoch for lit in e.guard.literals] for e in labelled.edges]
+    assert epochs == [[lit.condition.epoch for lit in e.guard.literals] for e in plain.edges]
+    assert labelled == plain
+    assert beehave.graph_hash(labelled) == beehave.graph_hash(plain)
+
+
+@pytest.mark.parametrize("simplify", [False, True])
+def test_one_node_checked_at_two_epochs_keeps_both_checks(simplify: bool) -> None:
+    # IsBatteryOK is one node, read before the script on one way and after it on the other.
+    body = (
+        '<Sequence><Fallback><IsGpsOK/><Script code="x:=1"/></Fallback>'
+        "<IsBatteryOK/><Land/></Sequence>"
+    )
+    flat, raw, ontology = _checked(body)
+    plain = simplify_guards(raw) if simplify else raw
+
+    labelled = apply_ontology(plain, flat, ontology)
+
+    checks = {
+        (lit.condition.epoch, lit.condition.node.path if lit.condition.node else None)
+        for edge in plain.edges
+        for lit in edge.guard.literals
+        if lit.condition.key == "IsBatteryOK()"
+    }
+    assert checks == {(0, "Sequence/IsBatteryOK"), (1, "Sequence/IsBatteryOK")}
+    assert labelled == plain
+    assert beehave.graph_hash(labelled) == beehave.graph_hash(plain)
+    assert to_text(labelled) == to_text(plain)
+    battery = {
+        (lit.condition.epoch, lit.operator_label)
+        for edge in labelled.edges
+        for lit in edge.guard.literals
+        if lit.condition.key == "IsBatteryOK()"
+    }
+    assert battery == {(0, "battery OK"), (1, "battery OK"), (0, "battery low"), (1, "battery low")}
+    assert to_json(simplify_guards(labelled)) == to_json(
+        apply_ontology(simplify_guards(raw), flat, ontology)
+    )
+
+
+def test_a_condition_read_twice_is_written_once_in_operator_words() -> None:
+    body = '<Sequence><IsBatteryOK/><Script code="x:=1"/><IsBatteryOK/><Land/></Sequence>'
+    flat, raw, ontology = _checked(body)
+
+    graph = apply_ontology(raw, flat, ontology)
+
+    to_land = graph.outgoing("start")[0]
+    assert [lit.condition.epoch for lit in to_land.guard.literals] == [0, 1]
+    assert edge_label(to_land) == "IsBatteryOK"
+    assert edge_label(to_land, "operator") == "battery OK"
+    assert "START --[battery OK and battery low]--> FAILURE\n" in to_text(graph, labels="operator")
+
+
+@pytest.mark.parametrize("body", [FORMULA, REPEATED])
+@pytest.mark.parametrize("simplify", [False, True])
+def test_labels_do_not_change_the_hash_or_equality_of_either_guard_form(
+    body: str, simplify: bool
+) -> None:
+    flat, raw, ontology = _checked(body)
+    plain = simplify_guards(raw) if simplify else raw
+
+    labelled = apply_ontology(plain, flat, ontology)
+
+    assert hashing.GRAPH_HASH_VERSION == 2
+    assert any(lit.operator_label for e in labelled.edges for lit in e.guard.literals)
+    assert labelled == plain
+    assert labelled.edges == plain.edges
+    assert labelled.simplified is simplify
+    assert beehave.graph_hash(labelled) == beehave.graph_hash(plain)
+    assert to_text(labelled) == to_text(plain)
+
+
+def test_diff_ignores_labels_on_simplified_guards() -> None:
+    flat, raw, ontology = _checked()
+    plain = simplify_guards(raw)
+    labelled = apply_ontology(plain, flat, ontology)
+    other = _config({"conditions": {"IsBatteryOK": "enough battery", "IsGpsOK": "a fix"}})
+    relabelled = apply_ontology(plain, flat, other.ontology)
+
+    for old, new in ((plain, labelled), (labelled, relabelled), (relabelled, plain)):
+        diff = beehave.diff_graphs(old, new)
+        assert not diff.changed
+        assert "battery low" not in diff.to_json() + diff.to_text() + diff.to_markdown()
+
+
+def test_coverage_counts_the_conditions_of_every_alternative() -> None:
+    flat, raw, ontology = _checked(FORMULA, {"conditions": {"IsGpsOK": "GPS OK"}})
+    graph = apply_ontology(simplify_guards(raw), flat, ontology)
+
+    coverage = ontology_coverage(flat, graph)
+
+    assert (coverage.conditions, coverage.labelled_conditions) == (2, 1)
+    assert coverage.unlabelled_conditions == ("IsBatteryOK",)
+    assert coverage == ontology_coverage(flat, apply_ontology(raw, flat, ontology))
+
+
+def _write_checked(tmp_path: Path, body: str = FORMULA) -> tuple[str, str]:
+    tree = tmp_path / "checked.xml"
+    tree.write_text(
+        f'<root BTCPP_format="4"><BehaviorTree ID="Main">{body}</BehaviorTree>{CHECKS}</root>',
+        encoding="utf-8",
+    )
+    config = tmp_path / "beehave.yaml"
+    config.write_text(json.dumps({"ontology": GUARDS}))
+    return str(tree), str(config)
+
+
+def test_analyze_labels_the_simplified_and_the_raw_graph(tmp_path: Path) -> None:
+    tree, path = _write_checked(tmp_path)
+    config = load_config(path)
+
+    simplified = beehave.analyze(tree, config=config)
+    raw = beehave.analyze(tree, config=config, simplify=False)
+
+    assert (simplified.graph.simplified, raw.graph.simplified) == (True, False)
+    assert "Fly --[failure and (battery low or not GPS OK)]--> Landing\n" in to_text(
+        simplified.graph, labels="operator"
+    )
+    assert _operator_labels(raw.graph) == [
+        [["battery OK", "GPS OK"]],
+        [["battery OK", "not GPS OK"]],
+        [["battery low"]],
+    ]
+    assert simplified.stats.ontology == raw.stats.ontology
+    assert simplified.stats.ontology is not None
+    assert simplified.stats.ontology.labelled_conditions == 2
+    # Simplifying a graph that analyze already labelled keeps the labels.
+    assert to_json(simplify_guards(raw.graph)) == to_json(
+        replace(simplified.graph, diagnostics=raw.graph.diagnostics)
+    )
+
+
+def test_cli_raw_guards_with_operator_labels(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tree, config = _write_checked(tmp_path)
+
+    assert main(["graph", tree, "-c", config, "--labels", "operator"]) == 0
+    simplified = capsys.readouterr().out
+    assert main(["graph", tree, "-c", config, "--labels", "operator", "--raw-guards"]) == 0
+    raw = capsys.readouterr().out
+
+    assert "Fly --[failure and (battery low or not GPS OK)]--> Landing\n" in simplified
+    assert " or " not in raw
+    assert (
+        "Fly --[failure and battery OK and GPS OK]--> Retry\n"
+        "Fly --[failure and battery OK and not GPS OK]--> Landing\n"
+        "Fly --[failure and battery low]--> Landing\n"
+    ) in raw
+
+
+def test_cli_json_carries_labels_in_both_guard_modes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tree, config = _write_checked(tmp_path)
+    documents = {}
+    for mode, extra in (("simplified", []), ("raw", ["--raw-guards"])):
+        assert main(["graph", tree, "-c", config, "-f", "json", "-q", *extra]) == 0
+        documents[mode] = json.loads(capsys.readouterr().out)
+
+    for mode, data in documents.items():
+        assert (data["version"], data["guards"]) == (2, mode)
+        terms = [t for e in data["edges"] for alt in e["guard"] for t in alt]
+        assert terms
+        assert all(t["operator_label"] for t in terms)
+    to_land = documents["simplified"]["edges"][3]["guard"]
+    assert [[t["operator_label"] for t in alt] for alt in to_land] == [
+        ["battery low"],
+        ["not GPS OK"],
+    ]
+
+
+def test_cli_hash_and_diff_ignore_labels_in_both_guard_modes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tree, config = _write_checked(tmp_path)
+
+    for extra in ([], ["--raw-guards"]):
+        assert main(["graph", tree, "--print-hash", "-q", *extra]) == 0
+        without = capsys.readouterr().out
+        assert main(["graph", tree, "-c", config, "--print-hash", "-q", *extra]) == 0
+        assert capsys.readouterr().out == without
+        assert main(["diff", tree, tree, "-c", config, "-q", *extra]) == 0
+        assert "battery" not in capsys.readouterr().out
 
 
 # --------------------------------------------------------------- examples ---

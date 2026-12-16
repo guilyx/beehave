@@ -25,8 +25,8 @@ The action graph names actions and checks the way the tree does
 :func:`apply_ontology` adds these to a graph as annotations
 (:attr:`~beehave.graph.Vertex.operator`,
 :attr:`~beehave.graph.Condition.operator_label`). It never changes a label, a
-type, an id or a guard key, so hashes and diffs are the same with and without
-an ontology.
+type, an id, a guard key or an epoch, so hashes and diffs are the same with and
+without an ontology.
 """
 
 from __future__ import annotations
@@ -209,9 +209,15 @@ def apply_ontology(graph: ActionGraph, flat: FlatTree, ontology: Ontology) -> Ac
     """Annotate an action graph with what its nodes mean to an operator.
 
     Actions get :attr:`~beehave.graph.Vertex.operator`, and the conditions in
-    guards get :attr:`~beehave.graph.Condition.operator_label`. Labels, types,
-    ids and guard keys are untouched, so :func:`beehave.graph_hash` and
-    :func:`beehave.diff_graphs` give the same result as before.
+    guards get :attr:`~beehave.graph.Condition.operator_label`: every literal of
+    every alternative of a :class:`~beehave.graph.Guard`. Labels, types, ids,
+    guard keys and epochs are untouched, and so is the shape of every guard,
+    so :func:`beehave.graph_hash` and :func:`beehave.diff_graphs` give the same
+    result as before.
+
+    It works on a graph with simplified guards and on one with raw guards
+    alike, and :func:`beehave.simplify_guards` keeps the annotation, so the two
+    steps can run in either order; :func:`beehave.analyze` simplifies first.
 
     The graph's diagnostics gain what the ontology could not do in this tree:
     a label that needs a port the node does not set (``ontology-missing-port``),
@@ -398,7 +404,7 @@ def _check(placed: Mapping[str, _Placed], condition: Condition) -> tuple[str, No
 class _Labeller:
     ontology: Ontology
     placed: Mapping[str, _Placed]
-    conditions: dict[tuple[str, str], Condition] = field(default_factory=dict)
+    labels: dict[tuple[str, str], tuple[str | None, str | None]] = field(default_factory=dict)
     diagnostics: dict[tuple[str, str], Diagnostic] = field(default_factory=dict)
 
     def vertex(self, vertex: Vertex) -> Vertex:
@@ -422,17 +428,20 @@ class _Labeller:
         if check is None or entry is None:
             return literal
         path, node = check
-        known = self.conditions.get((path, condition.key))
+        # The labels belong to the check, whatever its epoch: one condition read
+        # before and after a blackboard write is two checks with one meaning.
+        # Only the labels are shared; each condition keeps its own epoch and node.
+        known = self.labels.get((path, condition.key))
         if known is None:
             entry = entry.resolve(self.placed[path].subtrees)
             label = self._fill(entry.label, node, path, "label")
             negated = self._fill(entry.negated, node, path, "negated label")
-            known = self.conditions[path, condition.key] = replace(
-                condition,
-                operator_label=label,
-                operator_negated_label=negated if label is not None else None,
+            known = self.labels[path, condition.key] = (
+                label,
+                negated if label is not None else None,
             )
-        return Literal(known, literal.positive)
+        labelled = replace(condition, operator_label=known[0], operator_negated_label=known[1])
+        return Literal(labelled, literal.positive)
 
     def unmatched(self, vertices: Iterable[Vertex]) -> list[Diagnostic]:
         """Report the entries that label nothing in this tree."""
