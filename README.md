@@ -179,8 +179,8 @@ The graph diff shows what it changes:
 ```diff
 -TakeOff --[success and not IsBatteryOK]--> FlyHome
 +TakeOff --[success and not IsBatteryOK]--> FAILURE
--FlyToWaypoint --[failure]--> FlyHome
-+FlyToWaypoint --[failure]--> FAILURE
+-FlyToWaypoint --[failure and 3 attempts failed]--> FlyHome
++FlyToWaypoint --[failure and 3 attempts failed]--> FAILURE
 -CaptureImage --[failure]--> FlyHome
 +CaptureImage --[failure]--> FAILURE
 ```

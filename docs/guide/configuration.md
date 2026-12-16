@@ -247,10 +247,14 @@ START --[battery critical]--> Emergency landing
 START --[battery not critical]--> Arming the motors
 Emergency landing --[success]--> SUCCESS
 Emergency landing --[failure]--> Arming the motors
+Emergency landing --[interrupted because battery not critical]--> Arming the motors
 Arming the motors --[success]--> Taking off
 Arming the motors --[failure]--> FAILURE
+Arming the motors --[interrupted because battery critical]--> Emergency landing
 Taking off --[success and battery OK for the survey]--> Flying to survey_point
 Taking off --[success and battery too low for the survey]--> Flying home
+Taking off --[failure]--> FAILURE
+Taking off --[interrupted because battery critical]--> Emergency landing
 ...
 ```
 

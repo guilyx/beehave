@@ -35,6 +35,36 @@ listed here under **Changed** or **Removed**.
   start, end and halt against the graph, for the way loops go round in BT.CPP
   v3, BT.CPP v4 and py_trees.
 
+- Operator labels on the new parts of the graph: with `--labels operator` a
+  halted transition reads `interrupted because battery critical`; a parallel
+  region can have an entry under `ontology: actions:`, by the type of its
+  node (`Parallel`, or a type listed under `nodes:` that behaves like one),
+  and the ends of its branches are named after it. A `phase` on such an
+  entry is reported (`ontology-region-phase`).
+- The phase view of a graph with loops, halted transitions and regions: a
+  loop inside a visit stays inside its box, a loop back to an earlier phase
+  is an edge back, a halted transition between two boxes is an edge with the
+  outcome `halted`. Text, Mermaid and DOT draw the halted edges that reach
+  one box for one reason as one arrow with several sources, so a failsafe is
+  one line. A region whose actions share a phase is inside that visit
+  (`Phase.regions`); one that runs several phases at once is a box of its
+  own (`PhaseView.regions`, the info `phase-region-split`). `PhaseEdge` has
+  `branch`.
+- The viewer draws halted transitions (a thick arc with its reason; one rail
+  when several boxes are halted for the same reason), loops (a dotted arc
+  marked ↻) and parallel regions (a dashed frame inside an open phase), and
+  says "if halted because battery critical → …", "on failure, while fewer
+  than 3 attempts failed → again" and "starts branch 1 → …".
+- Live status follows halts, retries and parallel regions. An action that
+  goes from RUNNING to IDLE follows its `halted` edge, whether the runtime
+  starts the next action before or after the halt; a retry follows the edge
+  back; actions that run side by side are in a region
+  (`Tracker.active_regions`). `next_actions` lists halted edges:
+  `if halted because IsBatteryCritical -> LandNow`. A new example trace,
+  `examples/aerial/traces/failsafe.jsonl`, shows a halt in flight.
+- `beehave schema --document-version 2` and `beehave.json_schema(version=2)`
+  give the schema of the documents Beehave 0.5 to 0.9 wrote.
+
 ### Changed
 
 - **Breaking:** the graph of a tree with a loop, a reactive node or a
@@ -61,6 +91,22 @@ listed here under **Changed** or **Removed**.
 - A py_trees tree and its BT.CPP twin can differ where the libraries do: a
   py_trees `Retry` waits a tick between two attempts, so a reactive composite
   above it is checked in between.
+- **Breaking:** a parallel region's vertex is `r1`, `r2`… (the ends of its
+  branches `r1_success`, `r1_failure`). `p1`, `p2`… are the phase visits of
+  the same document.
+- **Breaking:** phase visits are no longer joined by halted transitions. On
+  the examples the visits are the ones of 0.9.0; a tree where an action of a
+  phase is only reached by a halt from the same phase gets one more visit.
+- Live status: a step around a loop, a reactive node or a `Parallel` that
+  the walk draws is followed, or flagged `unexplained` when it is still not
+  an edge. Such steps were `known-approximation` before; that class is now
+  only given where the walk still reports a node. The decoded status event
+  and the wire format (BAS version 1) are unchanged.
+- Live status: when a run shows a check several times, the last result
+  counts (it was the first): a tree that waits, or watches a running action,
+  checks again on every tick.
+- The example traces were recorded again: the graph hash of the drone
+  example changed with its graph.
 - `beehave diff` reports halted transitions, edges that start a branch
   (`branch 1`) and parallel regions (matched by path, like actions).
 

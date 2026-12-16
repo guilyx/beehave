@@ -268,19 +268,28 @@ The SMV text for the drone example, shortened:
 --   a1 = LandNow  examples/aerial/drone_mission.xml:14  path mission_with_failsafe/failsafe/LandNow
 --   a2 = Arm  examples/aerial/drone_mission.xml:17  path mission_with_failsafe/mission/Arm
 --   c1 = IsBatteryCritical
--- NOT EXACT: examples/aerial/drone_mission.xml:11: warning: ReactiveFallback "mission_with_failsafe": walked like a Fallback; ...
+--   c3 = fewer than 3 attempts failed
 MODULE main
 VAR
   state : {start, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, success, failure, no_edge};
-  outcome : {succeeded, failed};
+  outcome : {succeeded, failed, halted};
   c1 : boolean;
   c2 : boolean;
+  c3 : boolean;
 DEFINE
   resting := (state = success | state = failure | state = no_edge);
   can_move :=
       (state = start & c1)
     | (state = start & !c1)
     | ...
+  -- a halted edge of the current action can be taken
+  can_halt := (state = a1 & outcome = halted & !c1)
+    | (state = a2 & outcome = halted & c1)
+    | ...
+  -- an edge back of a loop with a count is taken
+  counts_down := (state = a4 & outcome = failed & c3);
+INVAR
+  outcome = halted -> can_halt
 INIT
   state = start
 TRANS
@@ -288,6 +297,7 @@ TRANS
     | (state = start & !c1 & next(state) = a2)
     | (state = a1 & outcome = succeeded & next(state) = success)
     | (state = a1 & outcome = failed & next(state) = a2)
+    | (state = a1 & outcome = halted & !c1 & next(state) = a2)
     | ...
     | (resting & next(state) = state)
     | (!resting & !can_move & next(state) = no_edge)
@@ -296,20 +306,19 @@ INVARSPEC NAME guards_total := state != no_edge;
 LTLSPEC NAME r2_no_rearm_after_emergency_landing := G ((state = a1) -> G !(state = a2));
 ```
 
+The first rule the retry matters for reads
+`LTLSPEC NAME r4_waypoint_failure_flies_home := (F G !counts_down) -> (G (((state = a4) & outcome = failed) -> F (state = a6)));`.
+
 No guard of the three examples needs an alternative. A public tree of the
-test corpus, a mission orchestrator with 9 actions, has some, and reads the
-same script conditions again after blackboard writes:
+test corpus has some (`a7-precond-order.xml`), and another reads the same
+script conditions again after a blackboard write (`a6-script.xml`):
 
 ```text
---   c2 = contingency_inactive == true  (after 1 blackboard write(s))
---   c4 = contingency_inactive == true  (after 2 blackboard write(s))
---   c7 = contingency_inactive == true
+--   c4 = n > 10  (after 1 blackboard write(s))
+--   c7 = n > 10
 ...
-      (state = start & ((c1 & c2) | (!c1 & !c3 & c4)) & next(state) = success)
-    | (state = start & ((c1 & !c2) | (!c1 & !c3 & !c4)) & next(state) = failure)
-    | (state = start & !c1 & c3 & c5 & next(state) = a2)
-    | ...
-    | (state = a6 & outcome = failed & (c10 | !c7) & next(state) = failure)
+    | (state = a3 & outcome = succeeded & (c1 | !c2) & next(state) = a8)
+    | (state = a3 & outcome = succeeded & !c1 & c2 & next(state) = a4)
 ```
 
 ## Results

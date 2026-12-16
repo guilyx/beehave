@@ -47,6 +47,12 @@ have more transitions (the `halted` edges and the edges back). What remains
 is Nav2's custom nodes, and one `ReactiveSequence` whose first child holds a
 memory sequence.
 
+Everything built on the graph reads these graphs as they are: operator
+labels, the phase view, the JSON document (version 3), the viewer and live
+status. On the three examples the recorded runs (a nominal flight, a
+diversion, a retry, a failsafe that halts the flight, a recovery) replay with
+no deviation of any class.
+
 ## What we learned
 
 - **Coverage: 11 of 11.** Every public v3 tree loads, flattens and walks with

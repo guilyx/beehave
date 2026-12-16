@@ -32,19 +32,22 @@ START --[IsBatteryCritical]--> LandNow
 START --[not IsBatteryCritical]--> Arm
 LandNow --[success]--> SUCCESS
 LandNow --[failure]--> Arm
+LandNow --[halted and not IsBatteryCritical]--> Arm
 Arm --[success]--> TakeOff
 Arm --[failure]--> FAILURE
+Arm --[halted and IsBatteryCritical]--> LandNow
 TakeOff --[success and IsBatteryOK]--> FlyToWaypoint
 TakeOff --[success and not IsBatteryOK]--> FlyHome
 TakeOff --[failure]--> FAILURE
+TakeOff --[halted and IsBatteryCritical]--> LandNow
 ...
 ```
 
 Each line is one transition: when the action on the left ends with that
 outcome and the guard holds, the action on the right runs next.
 
-An action can also end by being `halted`: the failsafe above it stops it as
-soon as `IsBatteryCritical` holds. A loop is an edge back, here
+An action can also end by being `halted`: the failsafe above `Arm` stops it
+as soon as `IsBatteryCritical` holds, and `LandNow` runs. A loop is an edge back, here
 `FlyToWaypoint --[failure and fewer than 3 attempts failed]--> FlyToWaypoint`.
 
 On stderr, Beehave lists the nodes it could only approximate. This tree has

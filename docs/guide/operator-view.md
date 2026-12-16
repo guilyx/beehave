@@ -160,7 +160,9 @@ Transit --[success]--> both: branch succeeded
 Search --[failure]--> both: branch failed
 ```
 
-Beehave says so in one info line (`phase-region-split`). A region has no
+Beehave says so in one info line (`phase-region-split`). A region that runs
+no action at all (its branches only wait on checks) goes with the region
+around it, and is a box of its own when there is none. A region has no
 phase of its own in the ontology: it is always placed by its actions.
 
 ### Actions without a phase

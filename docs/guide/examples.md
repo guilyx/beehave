@@ -322,10 +322,14 @@ START --[battery critical]--> Emergency landing
 START --[battery not critical]--> Arming the motors
 Emergency landing --[success]--> SUCCESS
 Emergency landing --[failure]--> Arming the motors
+Emergency landing --[interrupted because battery not critical]--> Arming the motors
 Arming the motors --[success]--> Taking off
 Arming the motors --[failure]--> FAILURE
+Arming the motors --[interrupted because battery critical]--> Emergency landing
 Taking off --[success and battery OK for the survey]--> Flying to survey_point
 Taking off --[success and battery too low for the survey]--> Flying home
+Taking off --[failure]--> FAILURE
+Taking off --[interrupted because battery critical]--> Emergency landing
 ...
 ```
 
@@ -353,7 +357,8 @@ START -> Arm ok -> TakeOff ok -> FlyToWaypoint ok -> CaptureImage ok -> FlyHome 
 | --- | --- |
 | `aerial/traces/nominal.jsonl` | A survey flight where everything works. |
 | `aerial/traces/divert.jsonl` | `FlyHome` fails, and the fallback lands somewhere else. |
-| `aerial/traces/retry.jsonl` | `FlyToWaypoint` fails once and is tried again: a step the graph does not show yet, flagged as a known approximation. |
+| `aerial/traces/retry.jsonl` | `FlyToWaypoint` fails once and is tried again: the run follows the edge back of the retry. |
+| `aerial/traces/failsafe.jsonl` | The battery turns critical in flight: `FlyToWaypoint` is halted and the run follows its `halted` edge to `LandNow`. |
 | `mobile/traces/recovery.jsonl` | `FollowPath` fails while stuck: back up, plan again. |
 
 The traces were made by Beehave's reference interpreter with chosen outcomes

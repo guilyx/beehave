@@ -86,7 +86,9 @@ is approximate and why.
 `{"action": "a4", "status": "running"}` or `{"terminal": "SUCCESS"}`.
 
 **Deviation.** A step of a run that is not an edge of the graph. It is a
-known approximation when a diagnostic accounts for it, else unexplained.
+known approximation when a diagnostic accounts for it, else unexplained. A
+halt, a retry and actions that run side by side are edges, an edge back and
+a region: they are followed, not flagged.
 
 **Trace.** A recorded run: one node status change per line.
 

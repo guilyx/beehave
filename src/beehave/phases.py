@@ -244,6 +244,12 @@ def phase_view(graph: ActionGraph) -> PhaseView:
         ):
             first, second = sorted((find(edge.source), find(edge.target)), key=position.__getitem__)
             leader[second] = first
+    # A region in a phase keeps the two ends of its branches with it, also
+    # the one no branch can reach.
+    for vertex in graph.vertices:
+        if vertex.kind in _BRANCH_ENDS and vertex.id in name_of and vertex.region is not None:
+            first, second = sorted((find(vertex.region), find(vertex.id)), key=position.__getitem__)
+            leader[second] = first
     members: dict[str, list[str]] = {}
     for vertex_id in sorted(name_of, key=position.__getitem__):
         members.setdefault(find(vertex_id), []).append(vertex_id)
@@ -324,9 +330,13 @@ def _with_regions(
             inside[around].append(vertex.id)
             around = outer[around]
     split = []
-    for region in graph.regions:
+    for region in graph.regions:  # in document order: a region before those inside it
         names = {of_action.get(action) for action in inside[region.id]}
         name = next(iter(names)) if len(names) == 1 else None
+        if not names:
+            # A region that runs no action (its branches only wait) goes
+            # with the region around it.
+            name = name_of.get(outer[region.id] or "")
         if name is None:
             split.append(region.id)
             continue
@@ -427,10 +437,15 @@ def _diagnostics(
                 if _is_inside(graph, vertex.region, region_id)
             )
         )
-        message = (
-            f'phase view: the parallel region "{region.label}" runs actions of several phases '
-            f"at once ({', '.join(names)}); it stays a box of its own"
+        what = (
+            f"runs actions of several phases at once ({', '.join(names)})"
+            if names
+            else "runs no action, so it has no phase"
         )
+        message = (
+            f'phase view: the parallel region "{region.label}" {what}; it stays a box of its own'
+        )
+
         diagnostics.append(
             Diagnostic(
                 "phase-region-split",

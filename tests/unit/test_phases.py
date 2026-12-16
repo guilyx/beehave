@@ -476,6 +476,7 @@ def assert_view_is_backed_by(view: beehave.PhaseView, graph: beehave.ActionGraph
     inside = [r for p in view.phases for r in p.regions]
     assert sorted(inside + list(view.regions)) == sorted(r.id for r in graph.regions)
     for phase in view.phases:
+        assert phase.actions, "a visit with no action"
         assert set(phase.actions) | set(phase.regions) <= set(phase.members)
         for region in phase.regions:
             assert {v.id for v in graph.members(region)} <= set(phase.members)
@@ -1386,3 +1387,56 @@ def test_print_hash_ignores_the_view(
     )
 
     assert capsys.readouterr().out == plain
+
+
+def test_a_branch_end_that_no_branch_reaches_stays_with_its_region() -> None:
+    # Neither branch can fail, so nothing leads to "branch failed".
+    graph = _graph(
+        '<Parallel success_threshold="2" failure_threshold="1">'
+        "<ForceSuccess><Scan/></ForceSuccess><ForceSuccess><Fly/></ForceSuccess></Parallel>",
+        {"Scan": "Search", "Fly": "Search"},
+    )
+    assert not [edge for edge in graph.edges if edge.target == "r1_failure"]
+
+    view = beehave.phase_view(graph)
+
+    (search,) = view.phases
+    assert search.members == ("r1", "a1", "a2", "r1_success", "r1_failure")
+    assert view.boxes == ("start", "p1", "success", "failure")
+    assert_view_is_backed_by(view, graph)
+
+
+WAITING = (
+    '<Parallel name="wait" success_threshold="2" failure_threshold="1">'
+    "<C/><KeepRunningUntilFailure><E/></KeepRunningUntilFailure></Parallel>"
+)
+
+
+def test_a_region_that_runs_no_action_goes_with_the_region_around_it() -> None:
+    graph = _graph(
+        '<Parallel name="both" success_threshold="2" failure_threshold="1">'
+        f"<Scan/>{WAITING}</Parallel>",
+        {"Scan": "Search"},
+    )
+    assert [region.id for region in graph.regions] == ["r1", "r2"]
+
+    view = beehave.phase_view(graph)
+
+    (search,) = view.phases
+    assert search.regions == ("r1", "r2")
+    assert (view.regions, view.diagnostics) == ((), ())
+    assert_view_is_backed_by(view, graph)
+
+
+def test_a_region_that_runs_no_action_and_is_in_no_region_is_a_box_of_its_own() -> None:
+    graph = _graph(f"<Sequence><Scan/>{WAITING}</Sequence>", {"Scan": "Search"})
+    view = beehave.phase_view(graph)
+
+    assert view.regions == ("r1",)
+    assert [d.message for d in view.diagnostics] == [
+        (
+            'phase view: the parallel region "wait" runs no action, so it has no phase; '
+            "it stays a box of its own"
+        )
+    ]
+    assert_view_is_backed_by(view, graph)
