@@ -35,7 +35,9 @@ listed here under **Changed** or **Removed**.
 - Safety actions: `safety: actions:` in `beehave.yaml` tags the actions the
   robot relies on to stay safe. For them, a failure followed by the nominal
   path or by `SUCCESS` is an error (`safety-fall-through`), and one with
-  nothing else tried is a warning (`unhandled-safety-failure`).
+  nothing else tried is a warning (`unhandled-safety-failure`). A safety
+  action that `conditions`, `bookkeeping`, `nodes` or `ontology.conditions`
+  says is not an action is a config error that names both sections.
 - A rule registry (`beehave.RULES`): every lint rule has a stable ID
   (`BH101`…), a name, a default severity, a short and a long description and
   a help link. `lint:` in `beehave.yaml` turns a rule off or changes its

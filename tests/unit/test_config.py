@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from beehave.config import Config, config_from_dict, find_config, load_config
+from beehave.config import Bookkeeping, Config, config_from_dict, find_config, load_config
 from beehave.diagnostics import Severity
 from beehave.errors import ConfigError
 
@@ -132,3 +132,67 @@ def test_invalid_safety_and_lint_sections(data: object, message: str) -> None:
 def test_a_config_built_in_code_checks_its_lint_rules() -> None:
     with pytest.raises(ConfigError, match=r"unknown lint rule\(s\): BH999"):
         Config(lint={"BH999": None})
+
+
+@pytest.mark.parametrize(
+    ("sections", "problem"),
+    [
+        (
+            {"conditions": ["IsLanded"]},
+            "listed under conditions, so it is a check and not an action",
+        ),
+        ({"bookkeeping": ["IsLanded"]}, "listed under bookkeeping, so it is left out of the graph"),
+        (
+            {"nodes": {"IsLanded": "sequence"}},
+            "listed under nodes, so it is a control or a decorator",
+        ),
+        (
+            {"ontology": {"conditions": {"IsLanded": "landed"}}},
+            "described under ontology.conditions; a safety action is an action",
+        ),
+    ],
+)
+def test_a_safety_action_the_other_sections_contradict(
+    sections: dict[str, object], problem: str
+) -> None:
+    with pytest.raises(ConfigError) as error:
+        config_from_dict({"safety": {"actions": ["LandNow", "IsLanded"]}, **sections})
+
+    assert str(error.value) == f"safety.actions.IsLanded: IsLanded is {problem}"
+
+
+def test_a_safety_action_can_be_an_action_with_an_ontology_entry() -> None:
+    config = config_from_dict(
+        {
+            "actions": ["LandNow"],
+            "safety": {"actions": ["LandNow"]},
+            "ontology": {"actions": {"LandNow": {"label": "Emergency landing", "kind": "safety"}}},
+        }
+    )
+
+    assert config.safety == frozenset({"LandNow"})
+    assert config.ontology.actions["LandNow"].label == "Emergency landing"
+
+
+def test_a_config_built_in_code_checks_its_safety_actions() -> None:
+    with pytest.raises(ConfigError, match=r"safety\.actions\.Log: Log is listed under bookkeeping"):
+        Config(safety=frozenset({"Log"}), bookkeeping={"Log": Bookkeeping()})
+
+
+def test_an_ontology_and_the_lint_sections_load_from_one_file(tmp_path: Path) -> None:
+    path = tmp_path / "beehave.yaml"
+    path.write_text(
+        "ontology:\n"
+        "  actions:\n"
+        "    LandNow: Emergency landing\n"
+        "safety:\n"
+        "  actions: [LandNow]\n"
+        "lint:\n"
+        "  fall-through: error\n"
+    )
+
+    config = load_config(path)
+
+    assert config.ontology.actions["LandNow"].label == "Emergency landing"
+    assert config.safety == frozenset({"LandNow"})
+    assert config.lint == {"BH204": Severity.ERROR}

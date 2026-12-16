@@ -389,5 +389,19 @@ error ([`safety-fall-through`](lint.md#safety-fall-through)), and a failure
 with nothing else tried is a warning
 ([`unhandled-safety-failure`](lint.md#unhandled-safety-failure)).
 
+A safety action is an action of the graph, so a name that another section
+says is something else is an error, like the ones the
+[ontology](#what-is-checked) gives:
+
+```text
+safety.actions.IsLanded: IsLanded is listed under conditions, so it is a check and not an action
+safety.actions.LogMessage: LogMessage is listed under bookkeeping, so it is left out of the graph
+safety.actions.IsLanded: IsLanded is described under ontology.conditions; a safety action is an action
+```
+
+A safety action can have an entry under `ontology.actions`: the two sections
+are independent. The ontology's `kind` is a free tag for operators, so
+`kind: safety` there does not tag a safety action.
+
 `lint` turns a rule off or changes its severity. `on` restores the rule's
 default. A rule name Beehave does not know is an error.

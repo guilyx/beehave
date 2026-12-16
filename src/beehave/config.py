@@ -123,6 +123,24 @@ class Config:
             msg = f"unknown lint rule(s): {', '.join(unknown)}"
             raise ConfigError(msg)
         self._check_ontology()
+        self._check_safety()
+
+    def _check_safety(self) -> None:
+        # A safety action is an action of the graph: the lint rules look for it there.
+        clashes = (
+            (self.conditions, "listed under conditions, so it is a check and not an action"),
+            (self.bookkeeping.keys(), "listed under bookkeeping, so it is left out of the graph"),
+            (self.nodes.keys(), "listed under nodes, so it is a control or a decorator"),
+            (
+                self.ontology.conditions.keys(),
+                "described under ontology.conditions; a safety action is an action",
+            ),
+        )
+        for others, problem in clashes:
+            clash = sorted(self.safety & others)
+            if clash:
+                msg = f"safety.actions.{clash[0]}: {clash[0]} is {problem}"
+                raise ConfigError(msg)
 
     def _check_ontology(self) -> None:
         actions, conditions = self.ontology.actions.keys(), self.ontology.conditions.keys()
