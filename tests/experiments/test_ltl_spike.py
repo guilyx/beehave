@@ -1,0 +1,548 @@
+"""The LTL spike keeps running: rules, the explicit checker, the SMV export.
+
+The tests that call NuSMV are skipped when it is not installed (put it on
+``PATH`` or set ``BEEHAVE_NUSMV``); everything else needs no external tool.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import pytest
+from experiments.ltl import nusmv
+from experiments.ltl.__main__ import main
+from experiments.ltl.explicit import MAX_GAP_ATOMS, check_rule, kripke
+from experiments.ltl.model import (
+    HOLDS,
+    NO_EDGE,
+    NOT_APPLICABLE,
+    UNSUPPORTED,
+    VIOLATED,
+    Step,
+    Witness,
+    assumptions,
+    render_witness,
+)
+from experiments.ltl.rules import Event, Rule, RuleError, load_rules, parse_rules
+from experiments.ltl.smv import TOTAL, export_smv
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
+
+import beehave
+from beehave.graph import (
+    FAILURE,
+    START,
+    SUCCESS,
+    ActionGraph,
+    Condition,
+    Edge,
+    Literal,
+    Outcome,
+    Vertex,
+    VertexKind,
+)
+from tests.conftest import EXAMPLES, ROOT
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+RULES = ROOT / "experiments" / "ltl" / "rules"
+OK, FAIL = Outcome.SUCCESS, Outcome.FAILURE
+needs_nusmv = pytest.mark.skipif(nusmv.find_nusmv() is None, reason="NuSMV is not installed")
+
+# For each example: its tree, its rule file and the verdict of every rule.
+CASES = {
+    "aerial": (
+        "aerial/drone_mission",
+        {
+            "arm-before-takeoff": HOLDS,
+            "no-rearm-after-emergency-landing": VIOLATED,
+            # Wrong on the real tree: the graph has no preemption edges yet.
+            "no-emergency-landing-once-armed": HOLDS,
+            "waypoint-failure-flies-home": HOLDS,
+            "flight-failure-lands": VIOLATED,
+            "survey-needs-battery": HOLDS,
+        },
+    ),
+    "mobile": (
+        "mobile/navigate_to_goal",
+        {
+            "plan-before-follow": HOLDS,
+            "no-driving-after-docking": HOLDS,
+            "path-failure-replans": VIOLATED,
+        },
+    ),
+    "manipulation": (
+        "manipulation/pick_and_place",
+        {
+            "grasp-before-lift": HOLDS,
+            "no-grasp-after-safe-release": HOLDS,
+            "carry-failure-releases-safely": VIOLATED,
+            "lift-needs-grasp-check": HOLDS,
+        },
+    ),
+}
+FORMATS = (".xml", "_v4.xml")
+RawEdge = tuple[str, str, Outcome | None, tuple[tuple[str, bool], ...]]
+"""An edge written by hand: source, target, outcome, guard as (condition, value) pairs."""
+
+
+def example(name: str, suffix: str = ".xml") -> tuple[ActionGraph, tuple[Rule, ...]]:
+    tree, _ = CASES[name]
+    graph = beehave.analyze(EXAMPLES / f"{tree}{suffix}").graph
+    return graph, load_rules(RULES / f"{name}.yaml")
+
+
+def make_graph(actions: int, edges: list[RawEdge]) -> ActionGraph:
+    """Build an action graph by hand: actions ``a1``… labelled ``A1``…"""
+    vertices = [Vertex(START, VertexKind.START, "START")]
+    vertices += [
+        Vertex(f"a{n}", VertexKind.ACTION, f"A{n}", type="Act") for n in range(1, actions + 1)
+    ]
+    vertices += [
+        Vertex(SUCCESS, VertexKind.SUCCESS, "SUCCESS"),
+        Vertex(FAILURE, VertexKind.FAILURE, "FAILURE"),
+    ]
+    return ActionGraph(
+        "Hand",
+        "test",
+        tuple(vertices),
+        tuple(
+            Edge(source, target, outcome, tuple(Literal(Condition(k, k), v) for k, v in guard))
+            for source, target, outcome, guard in edges
+        ),
+    )
+
+
+def rule(pattern: str, first: str, second: str, outcome: Outcome | None = None) -> Rule:
+    return Rule("r", pattern, Event((first,), outcome), Event((second,)))
+
+
+# A1 loops on failure and never reaches A2 that way.
+LOOP = make_graph(
+    2,
+    [
+        (START, "a1", None, ()),
+        ("a1", "a2", OK, ()),
+        ("a1", "a1", FAIL, ()),
+        ("a2", SUCCESS, OK, ()),
+        ("a2", "a1", FAIL, ()),
+    ],
+)
+# START has an edge only when C holds: the guards leave a gap.
+GAP = make_graph(
+    1,
+    [(START, "a1", None, (("C", True),)), ("a1", SUCCESS, OK, ()), ("a1", FAILURE, FAIL, ())],
+)
+
+# ---------------------------------------------------------------- rules ---
+
+
+def test_rule_files_parse_and_read_like_sentences() -> None:
+    _, rules = example("aerial")
+    assert [str(r) for r in rules] == [
+        "TakeOff never happens before Arm ends in success",
+        "after LandNow, never Arm",
+        "after Arm, never LandNow",
+        "every FlyToWaypoint ends in failure is followed by FlyHome",
+        "every FlyToWaypoint or CaptureImage or FlyHome ends in failure is followed by Land",
+        "G ((at(TakeOff) & X at(FlyToWaypoint)) -> cond(IsBatteryOK))",
+    ]
+
+
+def test_events_name_actions_by_label_path_id_or_type() -> None:
+    graph, _ = example("mobile")
+
+    def labels(*names: str) -> set[str]:
+        return {graph.vertex(v).label for v in Event(names).vertices(graph)}
+
+    assert labels("FollowPath") == {"FollowPath"}
+    assert labels("type:FollowPath") == {"FollowPath", "FollowNewPath", "FollowDockPath"}
+    assert labels("a1", "charge_or_navigate/navigate/follow_or_recover/FollowPath") == {
+        "PlanToDock",
+        "FollowPath",
+    }
+    assert Event(("SUCCESS", "FAILURE")).vertices(graph) == {SUCCESS, FAILURE}
+    assert not Event(("Fly",)).vertices(graph)
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("rules: [", "not valid YAML"),
+        ("- a", "'rules' list"),
+        ("rules: [x]", "an 'id'"),
+        ("rules: [{id: r, pattern: always}]", "unknown pattern"),
+        ("rules: [{id: r, pattern: ltl}]", "needs a 'formula'"),
+        ("rules: [{id: r, pattern: response, trigger: A}]", "'response' must name"),
+        ("rules: [{id: r, pattern: response, trigger: [], response: A}]", "'trigger' must name"),
+        (
+            "rules: [{id: r, pattern: response, trigger: {action: A, outcome: no}, response: A}]",
+            "must be success or failure",
+        ),
+    ],
+)
+def test_bad_rule_files_are_refused(text: str, message: str) -> None:
+    with pytest.raises(RuleError, match=message):
+        parse_rules(text)
+
+
+def test_a_free_form_rule_has_no_events() -> None:
+    with pytest.raises(RuleError, match="no events"):
+        Rule("r", "ltl", formula="G TRUE").events()
+
+
+# ------------------------------------------------------- explicit check ---
+
+
+@pytest.mark.parametrize("suffix", FORMATS)
+@pytest.mark.parametrize("name", CASES)
+def test_explicit_verdicts_on_the_examples(name: str, suffix: str) -> None:
+    graph, rules = example(name, suffix)
+    expected = {
+        rule_id: UNSUPPORTED if "(" in str(r) else status
+        for (rule_id, status), r in zip(CASES[name][1].items(), rules, strict=True)
+    }
+    assert {r.id: check_rule(graph, r).status for r in rules} == expected
+
+
+def test_the_drone_gap_comes_with_a_shortest_witness_to_file_and_line() -> None:
+    graph, rules = example("aerial")
+    verdict = check_rule(graph, rules[1])
+    assert verdict.witness is not None
+    assert [graph.vertex(s.vertex).label for s in verdict.witness.steps] == [
+        "START",
+        "LandNow",
+        "Arm",
+    ]
+    lines = render_witness(graph, verdict.witness)
+    assert [line.split("  (")[0] for line in lines] == [
+        "START",
+        "  --[IsBatteryCritical]--> LandNow",
+        "  --[failure]--> Arm",
+    ]
+    assert lines[1].endswith("drone_mission.xml:14, path mission_with_failsafe/failsafe/LandNow)")
+    assert lines[2].endswith("drone_mission.xml:17, path mission_with_failsafe/mission/Arm)")
+
+
+def test_a_response_witness_ends_where_the_tree_ends() -> None:
+    graph, rules = example("manipulation")
+    verdict = check_rule(graph, rules[2])
+    assert verdict.witness is not None
+    lines = render_witness(graph, verdict.witness)
+    assert "--[failure]--> FAILURE" in lines[-2]
+    assert lines[-1] == "  (and stays there)"
+    assert verdict.witness.loop == len(verdict.witness.steps) - 1
+
+
+def test_approximations_travel_with_the_verdicts() -> None:
+    notes = assumptions(example("aerial")[0])
+    assert len(notes) == 3
+    assert "ReactiveFallback" in notes[0]
+    assert assumptions(example("mobile")[0]) == ()
+
+
+def test_a_rule_about_absent_actions_is_not_applicable() -> None:
+    graph, _ = example("mobile")
+    assert (
+        check_rule(graph, rule("absence_after", "EmergencyStop", "Spin")).status == NOT_APPLICABLE
+    )
+    assert check_rule(graph, rule("precedence", "Spin", "Fly")).status == NOT_APPLICABLE
+    assert check_rule(graph, rule("response", "Fly", "Spin")).status == NOT_APPLICABLE
+
+
+def test_a_missing_requirement_or_response_breaks_the_rule() -> None:
+    graph, _ = example("mobile")
+    assert check_rule(graph, rule("precedence", "Arm", "Spin")).status == VIOLATED
+    assert check_rule(graph, rule("response", "Spin", "Land")).status == VIOLATED
+
+
+def test_a_loop_that_avoids_the_response_is_a_violation() -> None:
+    verdict = check_rule(LOOP, rule("response", "A1", "SUCCESS", FAIL))
+    assert verdict.status == VIOLATED
+    assert verdict.witness == Witness((Step(START, OK), Step("a1", FAIL)), loop=1)
+    assert render_witness(LOOP, verdict.witness)[-1] == "  (and back to A1, forever)"
+    # Reaching A2 is not guaranteed either, but A1 itself always comes back.
+    assert check_rule(LOOP, rule("response", "A2", "A1", FAIL)).status == HOLDS
+
+
+def test_a_gap_in_the_guards_is_reported_and_counts_as_a_path() -> None:
+    system = kripke(GAP)
+    assert system.gaps == ((START, None),)
+    verdict = check_rule(GAP, rule("response", "START", "A1"), system)
+    assert verdict.status == NOT_APPLICABLE  # START is not an action
+    ends = Rule("r", "response", Event(("a1",)), Event(("SUCCESS", "FAILURE")))
+    assert check_rule(GAP, ends, system).status == HOLDS
+    stuck = Witness((Step(START, OK), Step(NO_EDGE, OK)), loop=1)
+    assert render_witness(GAP, stuck) == [
+        "START",
+        "  --> (no edge of the graph can be taken: the guards leave a gap)",
+        "  (and stays there)",
+    ]
+
+
+def test_contradictory_guards_cannot_be_taken() -> None:
+    graph = make_graph(
+        1, [(START, "a1", None, (("C", True), ("C", False))), ("a1", SUCCESS, OK, ())]
+    )
+    assert check_rule(graph, rule("precedence", "FAILURE", "A1")).status == HOLDS
+
+
+def test_guard_coverage_is_not_enumerated_past_the_cap() -> None:
+    guard = tuple((f"C{n}", True) for n in range(MAX_GAP_ATOMS + 1))
+    assert kripke(make_graph(1, [(START, "a1", None, guard)])).gaps == (
+        ("a1", FAIL),
+        ("a1", OK),
+    )
+
+
+# ----------------------------------------------------------- SMV export ---
+
+
+def test_the_smv_model_names_states_outcomes_and_conditions() -> None:
+    graph, rules = example("aerial")
+    model = export_smv(graph, rules)
+    body = model.body
+    assert "--   a1 = LandNow" in body
+    assert "drone_mission.xml:14  path mission_with_failsafe/failsafe/LandNow" in body
+    assert "-- NOT EXACT: " in body
+    assert (
+        "  state : {start, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, success, failure, no_edge};"
+        in body
+    )
+    assert "  outcome : {succeeded, failed};" in body
+    assert "(state = a3 & outcome = succeeded & !c2 & next(state) = a6)" in body
+    assert "| (!resting & !can_move & next(state) = no_edge)" in body
+    assert model.conditions == {"c1": "IsBatteryCritical()", "c2": "IsBatteryOK()"}
+    assert model.specs[TOTAL] == "INVARSPEC NAME guards_total := state != no_edge;"
+    assert model.specs["arm-before-takeoff"].endswith(
+        "LTLSPEC NAME r1_arm_before_takeoff := "
+        "(G !(state = a3)) | (!(state = a3) U ((state = a2) & outcome = succeeded));"
+    )
+    assert model.specs["no-rearm-after-emergency-landing"].endswith(
+        ":= G ((state = a1) -> G !(state = a2));"
+    )
+    assert model.specs["survey-needs-battery"].endswith(
+        ":= G (((state = a3) & X (state = a4)) -> c2);"
+    )
+    assert model.text(TOTAL) == body + model.specs[TOTAL] + "\n"
+    assert model.text().count("LTLSPEC") == 6
+
+
+def test_free_form_atoms() -> None:
+    graph, _ = example("mobile")
+    free = Rule("r", "ltl", formula="G (failed(FollowPath | Spin) -> (cond(IsStuck()) | ok(Fly)))")
+    assert (
+        export_smv(graph, [free])
+        .specs["r"]
+        .endswith(
+            ":= G (((state = a5 | state = a8) & outcome = failed) -> "
+            "(c2 | (FALSE & outcome = succeeded)));"
+        )
+    )
+    with pytest.raises(RuleError, match="no condition named 'IsRaining'"):
+        export_smv(graph, [Rule("r", "ltl", formula="G cond(IsRaining)")])
+
+
+def test_an_empty_graph_still_exports() -> None:
+    assert "      FALSE\n" in export_smv(make_graph(0, [])).body
+
+
+# ---------------------------------------------------------------- NuSMV ---
+
+TRACE = """\
+*** This is NuSMV 2.6.0
+-- specification  G (state = a1 ->  G !(state = a2))  is false
+-- as demonstrated by the following execution sequence
+Trace Description: LTL Counterexample
+Trace Type: Counterexample
+  -> State: 1.1 <-
+    state = start
+    outcome = succeeded
+    c1 = TRUE
+    c2 = FALSE
+    can_move = TRUE
+  -> State: 1.2 <-
+    state = a1
+    outcome = failed
+    c1 = FALSE
+  -> State: 1.3 <-
+    state = a2
+  -- Loop starts here
+  -> State: 1.4 <-
+    state = failure
+  -> State: 1.5 <-
+"""
+
+
+def test_a_nusmv_trace_reads_back_as_a_witness() -> None:
+    conditions = {"c1": "IsBatteryCritical()", "c2": "IsBatteryOK()"}
+    holds, witness = nusmv.parse_output(TRACE, conditions)
+    assert not holds
+    assert witness is not None
+    assert [(s.vertex, s.outcome) for s in witness.steps] == [
+        (START, OK),
+        ("a1", FAIL),
+        ("a2", FAIL),
+        (FAILURE, FAIL),
+        (FAILURE, FAIL),
+    ]
+    assert witness.loop == 3
+    assert witness.steps[0].conditions == {"IsBatteryCritical()": True, "IsBatteryOK()": False}
+    assert witness.steps[1].conditions == {"IsBatteryCritical()": False, "IsBatteryOK()": False}
+    graph, _ = example("aerial")
+    assert [line.split("  (")[0] for line in render_witness(graph, witness)] == [
+        "START",
+        "  --[IsBatteryCritical]--> LandNow",
+        "  --[failure]--> Arm",
+        "  --[failure]--> FAILURE",
+        "",
+    ]
+    assert render_witness(graph, witness)[-1] == "  (and stays there)"
+
+
+def test_nusmv_output_without_a_verdict_is_an_error() -> None:
+    assert nusmv.parse_output("-- invariant state != no_edge  is true\n", {}) == (True, None)
+    with pytest.raises(nusmv.NuSmvError, match="no verdict"):
+        nusmv.parse_output("syntax error", {})
+
+
+def test_nusmv_is_optional_and_found_through_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(nusmv.ENV, "/opt/NuSMV")
+    assert nusmv.find_nusmv() == "/opt/NuSMV"
+    monkeypatch.delenv(nusmv.ENV)
+    monkeypatch.setattr("shutil.which", lambda _: None)
+    assert nusmv.find_nusmv() is None
+    graph, rules = example("aerial")
+    model = export_smv(graph, rules)
+    with pytest.raises(nusmv.NuSmvError, match="NuSMV not found"):
+        nusmv.run_nusmv(graph, model, rules[0])
+    with pytest.raises(nusmv.NuSmvError, match="could not run"):
+        nusmv.run_nusmv(graph, model, rules[0], "/nonexistent/NuSMV")
+    with pytest.raises(nusmv.NuSmvError, match="failed"):
+        nusmv.reachable_states(model, "false")
+    with pytest.raises(nusmv.NuSmvError, match="no state count"):
+        nusmv.reachable_states(model, "true")
+
+
+@needs_nusmv
+@pytest.mark.parametrize("suffix", FORMATS)
+@pytest.mark.parametrize("name", CASES)
+def test_nusmv_verdicts_on_the_examples(name: str, suffix: str) -> None:
+    graph, rules = example(name, suffix)
+    model = export_smv(graph, rules)
+    verdicts = {r.id: nusmv.run_nusmv(graph, model, r) for r in rules}
+    assert {rule_id: v.status for rule_id, v in verdicts.items()} == CASES[name][1]
+    for verdict in verdicts.values():
+        assert (verdict.witness is not None) == (verdict.status == VIOLATED)
+    program = nusmv.find_nusmv()
+    assert program is not None
+    assert nusmv.guards_total(model, program) == (True, None)
+    reached, total = nusmv.reachable_states(model, program)
+    explicit = len(kripke(graph).successors)
+    assert reached == explicit * 2 ** len(model.conditions)
+    assert total == (len(graph.vertices) + 1) * 2 * 2 ** len(model.conditions)
+
+
+@needs_nusmv
+def test_nusmv_finds_the_gap_and_the_loop() -> None:
+    program = nusmv.find_nusmv()
+    assert program is not None
+    holds, witness = nusmv.guards_total(export_smv(GAP), program)
+    assert not holds
+    assert witness is not None
+    assert [s.vertex for s in witness.steps] == [START, NO_EDGE]
+    loop_rule = rule("response", "A1", "SUCCESS", FAIL)
+    verdict = nusmv.run_nusmv(LOOP, export_smv(LOOP, [loop_rule]), loop_rule)
+    assert verdict.status == VIOLATED
+    absent = rule("absence_after", "EmergencyStop", "A1")
+    assert nusmv.run_nusmv(LOOP, export_smv(LOOP, [absent]), absent).status == NOT_APPLICABLE
+
+
+@st.composite
+def graphs_and_rules(draw: st.DrawFn) -> tuple[ActionGraph, Rule]:
+    """A random graph (cycles, guards, gaps and dead guards allowed) and a random rule."""
+    count = draw(st.integers(1, 4))
+    actions = [f"a{n}" for n in range(1, count + 1)]
+    targets = st.sampled_from([*actions, SUCCESS, FAILURE])
+    guards = st.lists(
+        st.tuples(st.sampled_from(["C1", "C2"]), st.booleans()), max_size=2, unique=True
+    ).map(tuple)
+    edges: list[RawEdge] = [
+        (START, draw(targets), None, draw(guards)) for _ in range(draw(st.integers(1, 2)))
+    ]
+    for action in actions:
+        for outcome in (OK, FAIL):
+            edges += [
+                (action, draw(targets), outcome, draw(guards))
+                for _ in range(draw(st.integers(0, 2)))
+            ]
+    names = st.sampled_from([f"A{n}" for n in range(1, count + 1)] + ["SUCCESS", "FAILURE"])
+    events = st.builds(
+        Event,
+        st.lists(names, min_size=1, max_size=2, unique=True).map(tuple),
+        st.sampled_from([None, OK, FAIL]),
+    )
+    pattern = draw(st.sampled_from(["precedence", "absence_after", "response"]))
+    return make_graph(count, edges), Rule("r", pattern, draw(events), draw(events))
+
+
+@needs_nusmv
+@settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(graphs_and_rules())
+def test_both_back_ends_agree_on_random_graphs(case: tuple[ActionGraph, Rule]) -> None:
+    graph, random_rule = case
+    model = export_smv(graph, [random_rule])
+    program = nusmv.find_nusmv()
+    assert program is not None
+    assert (
+        check_rule(graph, random_rule).status == nusmv.run_nusmv(graph, model, random_rule).status
+    )
+    assert nusmv.guards_total(model, program)[0] == (not kripke(graph).gaps)
+
+
+# ------------------------------------------------------------------ CLI ---
+
+
+def test_the_command_prints_verdicts_and_witnesses(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    smv = tmp_path / "drone.smv"
+    tree = str(EXAMPLES / "aerial" / "drone_mission.xml")
+    rules = str(RULES / "aerial.yaml")
+    assert main([tree, "--rules", rules, "--backend", "explicit", "--smv", str(smv)]) == 1
+    out = capsys.readouterr().out
+    assert "DroneMission (btcpp-v3): 10 actions, 23 edges, 2 conditions" in out
+    assert "explicit model: 26 reachable states" in out
+    assert "guards: an edge can always be taken" in out
+    assert "approximations: 3; each verdict is about the graph as drawn, not the tree" in out
+    assert "VIOLATED       no-rearm-after-emergency-landing: after LandNow, never Arm" in out
+    assert "--[failure]--> Arm  (" in out
+    assert "UNSUPPORTED    survey-needs-battery" in out
+    assert smv.read_text(encoding="utf-8").startswith("-- Beehave action graph of DroneMission")
+
+
+def test_the_command_reports_errors(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tree = str(EXAMPLES / "mobile" / "navigate_to_goal.xml")
+    assert main([tree, "--rules", str(tmp_path / "none.yaml")]) == 2
+    monkeypatch.setattr("experiments.ltl.__main__.find_nusmv", lambda: None)
+    assert main([tree, "--rules", str(RULES / "mobile.yaml"), "--backend", "both"]) == 2
+    assert "NuSMV not found" in capsys.readouterr().err
+    monkeypatch.setattr("experiments.ltl.__main__.find_nusmv", lambda: "false")
+    assert main([tree, "--rules", str(RULES / "mobile.yaml")]) == 2
+    assert "false failed" in capsys.readouterr().err
+
+
+@needs_nusmv
+def test_the_command_runs_both_back_ends(capsys: pytest.CaptureFixture[str]) -> None:
+    tree = str(EXAMPLES / "manipulation" / "pick_and_place.xml")
+    assert main([tree, "--rules", str(RULES / "manipulation.yaml"), "--backend", "both"]) == 1
+    out = capsys.readouterr().out
+    assert "NuSMV model: 128 reachable states out of 136; guards_total is true" in out
+    assert "DISAGREE" not in out
+    assert "HOLDS          lift-needs-grasp-check" in out
+    assert out.count("[nusmv] violated") == 1

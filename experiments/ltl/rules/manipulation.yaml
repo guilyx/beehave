@@ -1,0 +1,20 @@
+# Safety rules for examples/manipulation/pick_and_place.* (spike, experimental format).
+rules:
+  - id: grasp-before-lift
+    pattern: precedence
+    require: { action: CloseGripper, outcome: success }
+    before: LiftObject
+  - id: no-grasp-after-safe-release
+    pattern: absence_after
+    after: SafeRelease
+    never: [CloseGripper, LiftObject]
+  # Fails: the missing failure path the examples README describes. A failed
+  # MoveToPlace ends the tree with the object still in the gripper.
+  - id: carry-failure-releases-safely
+    pattern: response
+    trigger: { action: [LiftObject, MoveToPlace], outcome: failure }
+    response: SafeRelease
+  # A rule on a guard, which the three patterns cannot say.
+  - id: lift-needs-grasp-check
+    pattern: ltl
+    formula: G ((at(CloseGripper) & X at(LiftObject)) -> cond(IsObjectGrasped))
