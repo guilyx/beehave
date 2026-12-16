@@ -30,6 +30,7 @@ Usage::
     python3 scripts/release.py next                # print the next version, or nothing
     python3 scripts/release.py check               # can the changelog be released as it is?
     python3 scripts/release.py changelog 0.2.0     # date the Unreleased section as 0.2.0
+    python3 scripts/release.py citation 0.2.0      # set the version and the day in CITATION.cff
 """
 
 from __future__ import annotations
@@ -341,6 +342,28 @@ def release_changelog(
     return text.rstrip("\n") + "\n"
 
 
+# ---------------------------------------------------------------- citation ---
+
+_CITATION_FIELDS = ("version", "date-released")
+
+
+def release_citation(text: str, version: str, date: dt.date) -> str:
+    """Set ``version`` and ``date-released`` in the text of a ``CITATION.cff``.
+
+    Raises:
+        ValueError: one of the two fields is not there, on a line of its own.
+    """
+    values = {"version": version, "date-released": f'"{date.isoformat()}"'}
+    for field in _CITATION_FIELDS:
+        text, count = re.subn(
+            rf"^{field}: .*$", f"{field}: {values[field]}", text, count=1, flags=re.MULTILINE
+        )
+        if count == 0:
+            msg = f"CITATION.cff has no top-level '{field}:' line"
+            raise ValueError(msg)
+    return text
+
+
 # --------------------------------------------------------------------- CLI ---
 
 
@@ -353,7 +376,20 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("check", help="check that the changelog can be released as it is")
     changelog = commands.add_parser("changelog", help="date the Unreleased section")
     changelog.add_argument("version")
+    citation = commands.add_parser("citation", help="set the version and day in CITATION.cff")
+    citation.add_argument("version")
     args = parser.parse_args(argv)
+    today = dt.datetime.now(dt.timezone.utc).date()
+
+    if args.command == "citation":
+        path = args.root / "CITATION.cff"
+        try:
+            text = path.read_text(encoding="utf-8")
+            path.write_text(release_citation(text, args.version, today), encoding="utf-8")
+        except (OSError, ValueError) as error:
+            print(f"error: CITATION.cff: {error}", file=sys.stderr)
+            return 1
+        return 0
 
     version, previous_tag, commits = plan(args.root)
     if args.command == "next":
@@ -372,7 +408,6 @@ def main(argv: list[str] | None = None) -> int:
 
     path = args.root / "CHANGELOG.md"
     text = path.read_text(encoding="utf-8")
-    today = dt.datetime.now(dt.timezone.utc).date()
     try:
         released = release_changelog(text, target, previous_tag, commits, today)
     except ValueError as error:

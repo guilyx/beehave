@@ -536,3 +536,66 @@ def test_the_real_changelog_can_be_released() -> None:
     assert "## [Unreleased]\n\n## [0.1.0] - 2026-11-12\n\n" in out
     assert out.count("## [Unreleased]") == 1
     assert "[Unreleased]: https://github.com/guilyx/beehave/compare/v0.1.0...HEAD\n" in out
+
+
+# ------------------------------------------------------------ CITATION.cff ---
+
+CITATION = """\
+cff-version: 1.2.0
+title: "Beehave"
+abstract: >-
+  The version: 0.0.1 of nothing, date-released: never.
+license: Apache-2.0
+version: 0.1.0.dev0
+date-released: "2026-10-14"
+keywords:
+  - robotics
+"""
+
+
+def test_the_citation_file_gets_the_version_and_the_day() -> None:
+    out = REL.release_citation(CITATION, "0.12.0", DAY)
+
+    assert out == CITATION.replace("version: 0.1.0.dev0", "version: 0.12.0").replace(
+        'date-released: "2026-10-14"', 'date-released: "2026-11-12"'
+    )
+
+
+@pytest.mark.parametrize("field", ["version", "date-released"])
+def test_a_citation_file_without_the_field_is_refused(field: str) -> None:
+    text = "\n".join(line for line in CITATION.splitlines() if not line.startswith(f"{field}:"))
+
+    with pytest.raises(ValueError, match=field):
+        REL.release_citation(text, "0.12.0", DAY)
+
+
+def test_the_cli_rewrites_citation_cff(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert REL.main(["--root", str(repo), "citation", "0.12.0"]) == 1  # no file yet
+    assert "CITATION.cff" in capsys.readouterr().err
+
+    (repo / "CITATION.cff").write_text(CITATION)
+    assert REL.main(["--root", str(repo), "citation", "0.12.0"]) == 0
+
+    text = (repo / "CITATION.cff").read_text()
+    assert "\nversion: 0.12.0\n" in text
+    assert "0.1.0.dev0" not in text
+
+
+def test_the_real_citation_file_names_the_current_release() -> None:
+    """``CITATION.cff`` and ``pyproject.toml`` agree, and the release keeps it so."""
+    text = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
+    version = REL.format_version(REL.pyproject_version(ROOT))
+
+    assert f"\nversion: {version}\n" in text
+    assert REL.release_citation(text, version, DAY).count(f"version: {version}\n") == 1
+    # The day of that release, as the changelog has it.
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    released = changelog.split(f"## [{version}] - ", 1)[1][:10]
+    assert f'\ndate-released: "{released}"\n' in text
+
+
+def test_the_release_workflow_updates_the_citation_file() -> None:
+    workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+
+    assert 'scripts/release.py changelog "$VERSION"' in workflow
+    assert 'scripts/release.py citation "$VERSION"' in workflow

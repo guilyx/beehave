@@ -131,6 +131,7 @@ jobs:
           fi
           uv version "$VERSION" --no-sync
           uv run --no-project python scripts/release.py changelog "$VERSION"
+          uv run --no-project python scripts/release.py citation "$VERSION"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit --quiet --all --message "chore(release): $VERSION"

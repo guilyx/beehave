@@ -480,7 +480,8 @@ suffix. When a release is due, the workflow:
 3. renames `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD`,
    adds a fresh `## [Unreleased]` above it and updates the links at the
    bottom. If nobody wrote anything under Unreleased, the notes are written
-   from the `feat`, `fix`, `perf` and breaking commits that ship;
+   from the `feat`, `fix`, `perf` and breaking commits that ship. It also
+   sets `version` and `date-released` in `CITATION.cff`;
 4. commits this as `chore(release): X.Y.Z`, tags it `vX.Y.Z` and pushes both;
 5. builds the sdist and wheel from the tag, and installs and runs the wheel
    in a separate job;
