@@ -139,7 +139,7 @@ and review the diff in a pull request.
 - **Text**: `A --[failure and not BatteryOK]--> B`, one transition per line.
 - **Mermaid**: renders on GitHub, GitLab and in these docs.
 - **DOT**: for Graphviz, large graphs and image export.
-- **JSON**: a versioned document (`beehave.action-graph`, version 1) for
+- **JSON**: a versioned document (`beehave.action-graph`, version 2) for
   other tools, including the future operator view.
 
 Failure edges are always dashed, so the graph still reads in greyscale and for
@@ -147,7 +147,9 @@ colour-blind readers.
 
 Text, Mermaid and DOT show the tree's names, or the operator labels of the
 project's ontology with `labels="operator"`. The labels are an annotation on
-the graph, outside its hash; JSON always carries both
+the graph, outside its hash; JSON always carries both. `analyze()` labels the
+graph after simplifying it, and a guard is written as the same formula either
+way, each term in its own words
 ([ADR 0017](adr/0017-operator-labels-from-an-ontology.md)).
 
 ## Errors and diagnostics

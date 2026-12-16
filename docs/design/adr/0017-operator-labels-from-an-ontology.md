@@ -38,6 +38,16 @@ tree, and a port that one tree sets may be left to its default in another.
   `Condition.operator_label` / `operator_negated_label`. `label`, `type`, ids
   and guard keys are untouched. A guard term is labelled only when it is the
   check of a condition node, never a script attached to one.
+- Guards are formulas with several alternatives
+  ([ADR 0016](0016-simplified-guards.md)). Every literal of every alternative
+  is labelled, and the shape of a guard, its keys and its epochs are left
+  alone. A label belongs to the check a node makes, not to an epoch: one
+  condition read before and after a blackboard write stays two checks and
+  gets one label. `beehave.analyze` simplifies first and labels after;
+  `simplify_guards` carries the annotation along, so the other order gives the
+  same graph, and raw guards (`--raw-guards`) are labelled the same way.
+  With `labels="operator"` a renderer writes the same formula, each term in
+  the operator's words: `failure and (battery low or not GPS OK)`.
 - The annotation is presentation. It is left out of the graph hash, of
   equality between graphs, and of `beehave diff`. JSON always carries both
   names. Text, Mermaid and DOT show the tree's names unless asked:
@@ -63,6 +73,10 @@ tree, and a port that one tree sets may be left to its default in another.
   can switch between the two names without asking Beehave again.
 - Operator labels are not checked against anything: a wrong label is a wrong
   sentence on a correct arrow. The node name is always one flag away.
+- When two edges are merged, a check they share is kept once, with the node
+  of the first edge that makes it, so its label is the one that node gets.
+  Two nodes of one type that read differently in two subtrees (`in:`) and
+  make the same check show the first one's label on the merged edge.
 - Two graphs that differ only in labels compare equal and share a hash. A
   tool that caches rendered operator views must key on the config as well.
 - `beehave diff` does not report label changes. Both sides are read with one

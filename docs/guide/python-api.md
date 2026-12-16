@@ -118,12 +118,27 @@ result.stats.ontology.unlabelled_actions  # node types that still need a label
 ```
 
 `to_text`, `to_mermaid` and `to_dot` take `labels="node"` (the default) or
-`labels="operator"`; `to_json` always writes both. When you run the steps
-yourself, add the labels after the walk:
+`labels="operator"`; `to_json` always writes both. A simplified guard is
+written as the same formula in the operator's words, term by term:
+`failure and (battery low or not GPS OK)`. When you run the steps yourself,
+add the labels once the guards are in the form you want:
 
 ```python
-graph = beehave.apply_ontology(build_graph(tree), tree, config.ontology)
+graph = simplify_guards(build_graph(tree))  # leave this out for the raw guards
+graph = beehave.apply_ontology(graph, tree, config.ontology)
+
+for edge in graph.edges:
+    for alternative in edge.guard.alternatives:
+        for literal in alternative:
+            print(str(literal), "->", literal.operator_label)  # None without an entry
+    # The formula with your own wording for each term:
+    print(edge.guard.format(lambda literal: literal.operator_label or str(literal)))
 ```
+
+Every literal of every alternative gets its label, with either kind of
+guards, and `simplify_guards` keeps the labels of a graph that already has
+them. One condition read before and after a blackboard write is two checks
+(two `epoch`s) with the same label.
 
 An ontology can be built in Python too:
 `beehave.Ontology(actions={"Land": beehave.OntologyEntry(label="Landing", phase="Land")})`.
@@ -174,7 +189,7 @@ See [Comparing two trees](diff.md).
 | `Vertex` | A box: `id`, `kind`, `label`, `type`, `ports`, `notes`, `subtrees`, `location`, and for actions `node` and `operator`. |
 | `Operator` | What an action means to an operator: `label`, `phase`, `kind`, `target`. |
 | `Edge` | `source`, `target`, `outcome` (`None` from `START`) and `guard`. |
-| `Guard` | A formula: `alternatives`, a tuple of tuples of `Literal`s. It holds when every literal of one alternative does. Also `literals`, `conditions`, `holds(value)` and `str()`. |
+| `Guard` | A formula: `alternatives`, a tuple of tuples of `Literal`s. It holds when every literal of one alternative does. Also `literals`, `conditions`, `holds(value)`, `str()` and `format(text)`, the formula with each literal written by `text`. |
 | `Literal`, `Condition` | One term of a guard: a `Condition` (`key`, `label`, `node`, `epoch`) that must hold or not. `Literal.operator_label` is the term in the operator's words, if the ontology has it. |
 | `Ontology`, `OntologyEntry` | The `ontology` section of the config. |
 | `NodeRef` | Where a vertex or a condition comes from: `path`, `uid`, `index`, `runtime_path`, `runtime_id(scheme)`. |

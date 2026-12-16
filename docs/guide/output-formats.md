@@ -31,6 +31,14 @@ START --[battery not critical]--> Arming the motors
 ...
 ```
 
+A guard keeps its shape: each term is written in the operator's words, with
+its `negated` label when it must not hold, and a term without a label keeps
+the tree's name. Where the default view has
+`Fly --[failure and (not IsBatteryOK or not IsGpsOK)]--> Land`, the operator
+view has `Flying --[failure and (battery low or not GPS OK)]--> Landing`.
+`--labels operator` works with `--raw-guards` too: the same labels, on one
+edge per way through the tree.
+
 The default is `node`, so adding an ontology to a config never changes a
 graph that is committed or compared in CI, and the default view is the one
 that can be matched against the tree. JSON does not take sides: it always
@@ -145,13 +153,14 @@ an ontology, `operator` and `operator_label` are `null`.
 | `edges[].guard[][].epoch` | How many blackboard writes (a script, `SetBlackboard`, a bookkeeping action) come before the check on the way from the edge's source. The same `key` at two epochs is two checks: the write may have changed the answer. |
 | `nodes[].tree_node`, `edges[].guard[][].tree_node` | The node the action or the check comes from: its stable `path`, its BT.CPP v4 `uid` (from 1), its `index` (from 0) and its BT.CPP v4 `runtime_path` (`null` for py_trees). See [Node ids and paths](node-ids.md). |
 | `nodes[].operator` | What the action means to an operator, from the [ontology](configuration.md#operator-labels): `label`, `phase`, `kind` and `target`, each `null` when not given. `null` when the action has no entry. `label` and `type` are always the tree's own names. |
-| `edges[].guard[][].operator_label` | The term in the operator's words, for the polarity in `holds`; `null` when the condition has no entry. `condition` and `key` are always the tree's own. |
+| `edges[].guard[][].operator_label` | The term in the operator's words, for the polarity in `holds`; `null` when the condition has no entry. Every term of every alternative has it, with simplified and with raw guards, and the same `key` at two epochs has the same label. `condition` and `key` are always the tree's own. |
 | `diagnostics` | What could not be modelled exactly, and where. |
 
 The `version` field changes only when a change would break a consumer.
 Adding fields does not bump it. Version 2 made `edges[].guard` a list of
 alternatives (in version 1 it was one flat list of terms, all of which had to
-hold) and added `guards` and `epoch`.
+hold) and added `guards` and `epoch`. `operator` and `operator_label` were
+added without a bump.
 
 ## Hashes
 
