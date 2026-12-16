@@ -134,6 +134,7 @@ def _guard(guard: Guard) -> list[dict[str, Any]]:
             "condition": lit.condition.label,
             "key": lit.condition.key,
             "holds": lit.positive,
+            "text": str(lit),
             "tree_node": node_ref(lit.condition.node),
             "operator_label": lit.operator_label,
         }

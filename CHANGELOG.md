@@ -51,8 +51,22 @@ listed here under **Changed** or **Removed**.
 - JSON: `phase_view` holds that view (`order`, `nodes`, `edges`, `unphased`),
   each phase listing its actions and each edge the transitions it stands
   for; `null` when no action has a phase. The schema version stays 1.
+- Viewer: `beehave graph -f html` (and `beehave.to_html(graph)`) writes one
+  self-contained HTML page that draws the phase view: no build step, no
+  framework, no network request. A phase opens into its actions, with guards
+  on the arcs, and a button switches between operator labels and node names.
+  A host page drives it live through `window.beehaveViewer`:
+  `setStatus({action, status})`, `setTerminal("SUCCESS" | "FAILURE" | null)`
+  and `reset()`, or the same events as JSON lines through `receive(text)` and
+  `window.postMessage`, so it works in an `<iframe>`. The running action, its
+  phase and its ways out are highlighted ("on failure, if battery low →
+  Flying home"), and the path taken stays marked. Strings from the tree are
+  only ever written as text.
+- JSON: every guard term has `text`, the term as the text output shows it
+  (`not IsBatteryOK`).
 - Python: `beehave.phase_view`, `require_phase_view`, `PhaseView`, `Phase`,
-  `PhaseEdge` and `View`; `Analysis.phase_view` and `ActionGraph.phases`.
+  `PhaseEdge`, `View` and `to_html`; `Analysis.phase_view` and
+  `ActionGraph.phases`.
 
 The graph hash, graph equality and `beehave diff` ignore operator labels and
 phases, so none of them changes when a config gains an ontology.

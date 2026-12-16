@@ -254,6 +254,7 @@
           "condition": "IsBatteryCritical",
           "key": "IsBatteryCritical()",
           "holds": true,
+          "text": "IsBatteryCritical",
           "tree_node": {
             "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
             "uid": 3,
@@ -273,6 +274,7 @@
           "condition": "IsBatteryCritical",
           "key": "IsBatteryCritical()",
           "holds": false,
+          "text": "not IsBatteryCritical",
           "tree_node": {
             "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
             "uid": 3,
@@ -316,6 +318,7 @@
           "condition": "IsBatteryOK",
           "key": "IsBatteryOK()",
           "holds": true,
+          "text": "IsBatteryOK",
           "tree_node": {
             "path": "mission_with_failsafe/mission/ForceSuccess/survey/IsBatteryOK",
             "uid": 10,
@@ -335,6 +338,7 @@
           "condition": "IsBatteryOK",
           "key": "IsBatteryOK()",
           "holds": false,
+          "text": "not IsBatteryOK",
           "tree_node": {
             "path": "mission_with_failsafe/mission/ForceSuccess/survey/IsBatteryOK",
             "uid": 10,

@@ -5,6 +5,7 @@ Examples::
     beehave graph mission.xml                 # transitions as text
     beehave graph mission.xml -f mermaid -o mission.mmd
     beehave graph mission.xml --view phases   # collapsed into the ontology's phases
+    beehave graph mission.xml -f html -o mission.html   # a page that draws the phases
     beehave stats mission.xml                 # size, reduction, breakage
     beehave trees mission.xml                 # list the trees in the files
     beehave ids mission.xml                   # runtime ids and paths of every node
@@ -77,22 +78,23 @@ def _parser() -> argparse.ArgumentParser:
         "--format",
         choices=sorted(FORMATS),
         default="text",
-        help="output format (default: text)",
+        help="output format (default: text). html is one self-contained page that draws "
+        "the phase view and takes live status events",
     )
     graph.add_argument("-o", "--output", type=Path, help="write to a file instead of stdout")
     graph.add_argument(
         "--labels",
         choices=[labels.value for labels in Labels],
-        default=Labels.NODE.value,
         help="node: the names the tree uses (default); operator: the labels of the "
-        "ontology in the config, where it has one. JSON always has both",
+        "ontology in the config, where it has one (default for html). JSON always has both",
     )
     graph.add_argument(
         "--view",
         choices=[view.value for view in View],
         default=View.ACTIONS.value,
         help="actions: one box per action (default); phases: one box per phase visit, "
-        "from the phases the ontology gives the actions. JSON always has both",
+        "from the phases the ontology gives the actions. JSON always has both, and html "
+        "always draws the phases",
     )
     graph.add_argument(
         "--print-hash",
@@ -263,9 +265,11 @@ def _graph(args: argparse.Namespace) -> int:
     if args.print_hash:
         output = f"graph {graph_hash(result.graph)}\ntree  {tree_hash(result.tree)}\n"
     else:
-        if args.view == View.PHASES.value:
+        html = args.format == "html"
+        if html or args.view == View.PHASES.value:
             _warn(_phases(args, result).diagnostics, quiet=args.quiet)
-        output = FORMATS[args.format](result.graph, labels=args.labels, view=args.view)
+        labels = args.labels or (Labels.OPERATOR if html else Labels.NODE).value
+        output = FORMATS[args.format](result.graph, labels=labels, view=args.view)
     _write(output, args.output)
     return 0
 

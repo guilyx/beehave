@@ -44,7 +44,7 @@ from beehave.parsers import parse_file, parse_string
 from beehave.parsers.pytrees import from_py_trees, load_py_trees
 from beehave.phases import Phase, PhaseEdge, PhaseView, phase_view, require_phase_view
 from beehave.presets import PRESETS, NodePreset
-from beehave.render import Labels, View, to_dot, to_json, to_mermaid, to_text
+from beehave.render import Labels, View, to_dot, to_html, to_json, to_mermaid, to_text
 from beehave.schema import json_schema
 from beehave.stats import Stats, compute_stats
 from beehave.walk import build_graph
@@ -109,6 +109,7 @@ __all__ = [
     "require_phase_view",
     "runtime_ids",
     "to_dot",
+    "to_html",
     "to_json",
     "to_mermaid",
     "to_text",

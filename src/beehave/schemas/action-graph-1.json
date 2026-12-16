@@ -170,6 +170,10 @@
           "type": "string"
         },
         "holds": { "type": "boolean" },
+        "text": {
+          "description": "The term in the tree's words, already negated when `holds` is false: what the text output shows, e.g. `not IsBatteryOK`. Added after the first release of version 1.",
+          "type": "string"
+        },
         "tree_node": { "$ref": "#/definitions/tree_node" },
         "operator_label": {
           "description": "The term in the operator's words, already negated when `holds` is false; `null` when the ontology has no entry for the check.",

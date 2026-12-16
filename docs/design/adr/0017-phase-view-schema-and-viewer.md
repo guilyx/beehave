@@ -136,11 +136,16 @@ events only:
 - `viewer.setTerminal("SUCCESS" | "FAILURE" | null)`;
 - `viewer.reset()`.
 
-The same events arrive as JSON lines through `window.postMessage`
-(`{"action": "a4", "status": "running"}`, `{"terminal": "SUCCESS"}`,
-`{"reset": true}`), so the viewer works inside an `<iframe>`. An event may
-carry `graph_hash`; when it names another graph, the viewer says so and
-ignores status until the hashes agree again.
+The same events arrive as JSON lines through `viewer.receive(text)` and
+through `window.postMessage` (`{"action": "a4", "status": "running"}`,
+`{"terminal": "SUCCESS"}`, `{"reset": true}`), so the viewer works inside an
+`<iframe>`; it posts `{"beehave": "ready", "graph_hash": ...}` to its parent
+once it can take them. An event may carry `graph_hash`; when it names
+another graph, the viewer says so and shows no status until the hashes agree
+again. An event it does not understand is refused and changes nothing.
+
+The page carries a content security policy that allows exactly its own style
+sheet and script, by hash, and no network source.
 
 Turning a runtime's node transitions into these events (the mapping from
 runtime ids to vertex ids, the wire format, the transport) belongs to RT7 and
@@ -166,8 +171,9 @@ RT8. Both sides meet at this event and at the vertex ids of the document.
   boxes; beyond that a UI should draw the document its own way.
 - The merge of transitions exists twice, in Python for the document and in
   the viewer's script for a half-open view. They must agree.
-- No JavaScript runtime is part of the test environment, so the script is
-  tested from Python for what it embeds and escapes, and in a browser only
-  where one is installed.
+- No JavaScript runtime is part of the test dependencies. The unit tests
+  check from Python what the page embeds and escapes; a second set of tests
+  runs the script in a headless browser and is skipped where none is
+  installed, as in CI today. Whoever changes the script must run them.
 - `postMessage` events are accepted from any window. They can only move a
   highlight; a host that needs more control calls the API itself.

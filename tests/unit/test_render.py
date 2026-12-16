@@ -166,6 +166,7 @@ def test_json_document_shape() -> None:
                 "condition": "C",
                 "key": "C()",
                 "holds": True,
+                "text": "C",
                 "tree_node": {"path": "Sequence/C", "uid": 2, "index": 1, "runtime_path": "C::2"},
                 "operator_label": None,
             }
