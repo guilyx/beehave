@@ -4,11 +4,16 @@ Low noise matters more than the number of rules: every finding on these trees
 was read before it was pinned here. The text report of each public tree is a
 snapshot, so a rule that starts to fire somewhere new shows up as a reviewable
 diff. The totals are the ones recorded in docs/design/gap-report-results.md.
+
+The reports are the default ones, on the graph with simplified guards. Each is
+also made on the walk's graph: the findings must be the same, and only the
+witness edges may differ.
 """
 
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -57,7 +62,21 @@ def clean_blackboard() -> Iterator[None]:
 
 
 def _gaps(result: beehave.Analysis, config: beehave.Config | None = None) -> beehave.GapReport:
-    return beehave.find_gaps(result.graph, result.tree, config=config)
+    """Lint the graph as a user gets it, and check the walk's graph says the same."""
+    report = beehave.find_gaps(result.graph, result.tree, config=config)
+    assert result.graph.simplified
+    walked = replace(beehave.build_graph(result.tree), diagnostics=result.graph.diagnostics)
+    raw = beehave.find_gaps(walked, result.tree, config=config)
+    assert [_without_edges(f) for f in report.findings] == [_without_edges(f) for f in raw.findings]
+    assert report.notes == raw.notes
+    # A witness edge is one the user can see in the graph printed with the same flags.
+    for shown in (report, raw):
+        assert all(edge in shown.graph.edges for f in shown.findings for edge in f.edges)
+    return report
+
+
+def _without_edges(finding: beehave.Finding) -> tuple[object, ...]:
+    return (finding.rule, finding.severity, finding.message, finding.path, finding.approximated_by)
 
 
 def _v3(relative: str) -> beehave.GapReport:
