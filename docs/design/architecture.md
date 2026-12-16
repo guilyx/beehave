@@ -14,7 +14,7 @@ flowchart LR
     flat --> walk["3. Walk"]
     walk --> graph[("ActionGraph")]
     graph --> render["5. Render"]
-    render --> out[/"text · Mermaid · DOT · JSON"/]
+    render --> out[/"text · Mermaid · DOT · JSON · HTML"/]
     graph --> stats["Stats"]
     simplify["4. Simplify<br/>(Phase 2)"] -.-> graph
 ```
@@ -33,7 +33,8 @@ consume.
 | Flatten | `beehave.flatten` | `Document` | `FlatTree` | Inline every subtree, apply port remapping. |
 | Walk | `beehave.walk` | `FlatTree` | `ActionGraph` | For each action: what runs next on success, on failure, and under which guard. |
 | Label | `beehave.ontology` | `ActionGraph` + `FlatTree` + `Ontology` | `ActionGraph` | Add operator labels, phases and tags from the config. Optional; changes no name, edge or hash. |
-| Render | `beehave.render` | `ActionGraph` | `str` | Text, Mermaid, Graphviz DOT, JSON. |
+| Collapse | `beehave.phases` | `ActionGraph` | `PhaseView` | Group the actions into phase visits and merge the transitions between them. Optional; needs phases from the ontology. |
+| Render | `beehave.render` | `ActionGraph` | `str` | Text, Mermaid, Graphviz DOT, JSON, HTML. Each takes the action graph or its phase view. |
 | Stats | `beehave.stats` | `FlatTree` + `ActionGraph` | `Stats` | Size, reduction, longest guard, breakage. |
 
 `beehave.analyze()` runs parse, flatten and walk in one call (and labels the
@@ -122,7 +123,12 @@ and review the diff in a pull request.
 - **Mermaid**: renders on GitHub, GitLab and in these docs.
 - **DOT**: for Graphviz, large graphs and image export.
 - **JSON**: a versioned document (`beehave.action-graph`, version 1) for
-  other tools, including the future operator view.
+  other tools. It is described by a published JSON Schema
+  (`beehave.schema`, `beehave schema`), and carries the phase view next to
+  the action graph.
+- **HTML**: one self-contained page that embeds that document and draws its
+  phase view. It takes status events from a host page; it has no build step
+  and makes no network request (`beehave/viewer/`).
 
 Failure edges are always dashed, so the graph still reads in greyscale and for
 colour-blind readers.
@@ -131,6 +137,12 @@ Text, Mermaid and DOT show the tree's names, or the operator labels of the
 project's ontology with `labels="operator"`. The labels are an annotation on
 the graph, outside its hash; JSON always carries both
 ([ADR 0016](adr/0016-operator-labels-from-an-ontology.md)).
+
+With `view="phases"` the same three renderers draw the phase view instead:
+one box per phase visit, computed from the annotated graph by
+`beehave.phase_view`
+([ADR 0017](adr/0017-phase-view-schema-and-viewer.md),
+[Operator view](operator-view.md)).
 
 ## Errors and diagnostics
 
@@ -153,4 +165,5 @@ See [ADR 0005](adr/0005-python-minimal-dependencies.md).
 | Support a new built-in node | `BUILTINS` in the parser, a `Semantics` member, a rule in `walk.py`, tests. |
 | Support a new tree format | A new module in `beehave/parsers/` producing a `Document`. |
 | Add an output format | A new module in `beehave/render/` and an entry in `FORMATS`. |
+| Add a field to the JSON | `beehave/render/json.py` and `beehave/schemas/action-graph-1.json` (and its copy in `docs/schema/`); the tests refuse a field the schema does not describe. Only add: see the compatibility promise in [ADR 0017](adr/0017-phase-view-schema-and-viewer.md). |
 | Add a metric | `beehave/stats.py`. |

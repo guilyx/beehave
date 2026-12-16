@@ -104,6 +104,25 @@ An ontology can be built in Python too:
 The graph hash, equality between graphs and `diff_graphs` ignore operator
 data.
 
+## Phase view, schema and viewer
+
+```python
+view = result.phase_view  # or beehave.phase_view(result.graph)
+[phase.label for phase in view.phases]  # ['Takeoff', 'Transit', ..., 'Land#1', 'Land#2']
+view.outgoing("p1")  # the PhaseEdges leaving Takeoff
+view.unphased  # ids of the actions without a phase
+
+beehave.to_text(result.graph, view="phases")  # also to_mermaid and to_dot
+beehave.to_html(result.graph)  # one self-contained page that draws it
+beehave.json_schema()  # the JSON Schema of to_json's document, as a dict
+```
+
+The view is empty (and false) when no action has a phase;
+`beehave.require_phase_view(graph)` raises a `BeehaveError` that says what
+to add, and so do the renderers with `view="phases"`. Phases are an
+annotation, like the labels: outside the hash, equality and `diff_graphs`.
+See [Phase view, schema and viewer](operator-view.md).
+
 ## Node ids
 
 Every action and every condition in a guard records the node it comes from:
@@ -150,6 +169,10 @@ See [Comparing two trees](diff.md).
 | `Edge` | `source`, `target`, `outcome` (`None` from `START`) and `guard`, a tuple of `Literal`s. |
 | `Literal`, `Condition` | One term of a guard: a `Condition` (`key`, `label`, `node`) that must hold or not. `Literal.operator_label` is the term in the operator's words, if the ontology has it. |
 | `Ontology`, `OntologyEntry` | The `ontology` section of the config. |
+| `PhaseView` | The graph collapsed into phases: `order`, `phases`, `boxes`, `edges`, `unphased`, `diagnostics`; `box_of(id)`, `phase(id)`, `outgoing(id)`, `sources(edge, graph)`. |
+| `Phase` | One phase visit: `id` (`p1`…), `name`, `visit` out of `visits`, `actions`, and `label` (`Land#1`). |
+| `PhaseEdge` | `source`, `target`, `outcome`, the shared `guard`, `exact`, and `transitions` (indexes into `ActionGraph.edges`). |
+| `Labels`, `View` | The choices of `labels=` (`node`, `operator`) and `view=` (`actions`, `phases`). |
 | `NodeRef` | Where a vertex or a condition comes from: `path`, `uid`, `index`, `runtime_path`, `runtime_id(scheme)`. |
 | `IdScheme` | `BTCPP_V4` (from 1) or `PREORDER` (from 0). |
 | `RuntimeNode` | One node as `runtime_ids()` lists it: `id`, `ref`, `parent`, `kind`, `type`, `name`, `subtree`, `location`. |

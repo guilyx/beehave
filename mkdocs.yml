@@ -24,6 +24,7 @@ nav:
       - Command line: guide/cli.md
       - Configuration: guide/configuration.md
       - Output formats: guide/output-formats.md
+      - Phase view, schema and viewer: guide/operator-view.md
       - Python API: guide/python-api.md
   - Design:
       - design/index.md
@@ -32,6 +33,7 @@ nav:
       - Phase 1 results: design/phase-1-results.md
       - Roadmap: design/roadmap.md
       - Key concepts: design/concepts.md
+      - Operator view: design/operator-view.md
       - Decisions (ADRs):
           - design/adr/README.md
           - 0001 Record decisions: design/adr/0001-record-architecture-decisions.md

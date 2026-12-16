@@ -13,7 +13,7 @@ from beehave.cli import main
 from beehave.config import load_config
 from beehave.graph import Outcome
 from beehave.render.json import to_dict
-from tests.conftest import EXAMPLES, tree_xml
+from tests.conftest import EXAMPLES, ROOT, tree_xml
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -164,6 +164,16 @@ def test_drone_example(drone: beehave.ActionGraph) -> None:
         "  Land#2: Landing, Disarming the motors\n"
     )
     assert beehave.phase_view(drone).diagnostics == ()
+
+
+def test_the_guide_shows_real_output(drone: beehave.ActionGraph) -> None:
+    guide = (ROOT / "docs" / "guide" / "operator-view.md").read_text(encoding="utf-8")
+    formats = (ROOT / "docs" / "guide" / "output-formats.md").read_text(encoding="utf-8")
+
+    assert beehave.to_text(drone, view="phases", labels="operator") in guide
+    assert "\n".join(beehave.to_text(drone, view="phases").splitlines()[:3]) in formats
+    labels = [phase.label for phase in beehave.phase_view(drone).phases]
+    assert f"# {labels}" in guide
 
 
 # ----------------------------------------------------------------- edges ---
