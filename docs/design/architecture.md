@@ -16,7 +16,7 @@ flowchart LR
     graph --> simplify["4. Simplify"]
     simplify --> simple[("ActionGraph<br/>simplified guards")]
     simple --> render["5. Render"]
-    render --> out[/"text · Mermaid · DOT · JSON"/]
+    render --> out[/"text · Mermaid · DOT · JSON · HTML"/]
     simple --> stats["Stats"]
 ```
 
@@ -33,10 +33,14 @@ skips it and renders the walk's graph.
 | Flatten | `beehave.flatten` | `Document` | `FlatTree` | Inline every subtree, apply port remapping. |
 | Walk | `beehave.walk` | `FlatTree` | `ActionGraph` | For each action: what runs next on success, on failure, and under which guard. |
 | Simplify | `beehave.simplify` | `ActionGraph` | `ActionGraph` | Merge the edges between two vertices and minimise their guard (`beehave.logic`). |
-| Render | `beehave.render` | `ActionGraph` | `str` | Text, Mermaid, Graphviz DOT, JSON. |
+| Label | `beehave.ontology` | `ActionGraph` + `FlatTree` + `Ontology` | `ActionGraph` | Add operator labels, phases and tags from the config. Optional; changes no name, edge or hash. |
+| Collapse | `beehave.phases` | `ActionGraph` | `PhaseView` | Group the actions into phase visits and merge the transitions between them; the guards one action has into a box are merged with the minimiser of Simplify. Optional; needs phases from the ontology. Works on the simplified graph and on the raw one. |
+| Render | `beehave.render` | `ActionGraph` | `str` | Text, Mermaid, Graphviz DOT, JSON, HTML. Each takes the action graph or its phase view. |
 | Stats | `beehave.stats` | `FlatTree` + `ActionGraph` | `Stats` | Size, reduction, longest guard, breakage. |
+| Track | `beehave.live` | `ActionGraph` + node status changes | status events, frames | Follow a run as actions; pack the changes for a slow link. No transport. |
 
-`beehave.analyze()` runs parse, flatten, walk and simplify in one call, and
+`beehave.analyze()` runs parse, flatten, walk and simplify in one call (and
+labels the graph when the config has an ontology), and
 `beehave.analyze_py_trees()` does the same from a py_trees tree. The CLI
 (`beehave graph | stats | trees`) is a thin layer over those functions.
 
@@ -137,11 +141,43 @@ and review the diff in a pull request.
 - **Text**: `A --[failure and not BatteryOK]--> B`, one transition per line.
 - **Mermaid**: renders on GitHub, GitLab and in these docs.
 - **DOT**: for Graphviz, large graphs and image export.
-- **JSON**: a versioned document (`beehave.action-graph`, version 1) for
-  other tools, including the future operator view.
+- **JSON**: a versioned document (`beehave.action-graph`, version 2) for
+  other tools. It is described by a published JSON Schema
+  (`beehave.schema`, `beehave schema`), and carries the phase view next to
+  the action graph.
+- **HTML**: one self-contained page that embeds that document and draws its
+  phase view. It takes status events from a host page; it has no build step
+  and makes no network request (`beehave/viewer/`).
 
 Failure edges are always dashed, so the graph still reads in greyscale and for
 colour-blind readers.
+
+Text, Mermaid and DOT show the tree's names, or the operator labels of the
+project's ontology with `labels="operator"`. The labels are an annotation on
+the graph, outside its hash; JSON always carries both. `analyze()` labels the
+graph after simplifying it, and a guard is written as the same formula either
+way, each term in its own words
+([ADR 0017](adr/0017-operator-labels-from-an-ontology.md)).
+
+With `view="phases"` the same three renderers draw the phase view instead:
+one box per phase visit, computed from the annotated graph by
+`beehave.phase_view`
+([ADR 0018](adr/0018-phase-view-schema-and-viewer.md),
+[Operator view](operator-view.md)).
+
+## Live status
+
+`beehave.live` uses the graph as a reference model for a run. `Tracker` is
+fed node status changes, named by the ids of `beehave.ids`, and keeps the
+action-level state: what runs, what finished, the terminal, the next actions.
+Each change is a status event. `Encoder` and `Decoder` carry those events in
+a versioned wire format, and `replay` runs a recorded trace through the
+tracker. All three are pure: the package has no clock, thread or socket, and
+no dependency. A step of the run that is not an edge of the graph is flagged
+and classified from the diagnostics, which is why a diagnostic of the walk
+records the stable path of its node
+([ADR 0019](adr/0019-live-status-without-a-transport.md),
+[Live status](../guide/live-status.md)).
 
 ## Errors and diagnostics
 
@@ -164,5 +200,7 @@ See [ADR 0005](adr/0005-python-minimal-dependencies.md).
 | Support a new built-in node | `BUILTINS` in the parser, a `Semantics` member, a rule in `walk.py`, tests. |
 | Support a new tree format | A new module in `beehave/parsers/` producing a `Document`. |
 | Add an output format | A new module in `beehave/render/` and an entry in `FORMATS`. |
+| Add a field to the JSON | `beehave/render/json.py` and `beehave/schemas/action-graph-2.json` (and its copy in `docs/schema/`); the tests refuse a field the schema does not describe. Only add: see the compatibility promise in [ADR 0018](adr/0018-phase-view-schema-and-viewer.md). |
 | Add a metric | `beehave/stats.py`. |
 | Add a lint rule | A `Rule` in `beehave/rules.py` (a new ID, never a reused one), a check in `beehave/gaps.py`, tests, and a run on the public trees ([results](gap-report-results.md)). |
+| Feed live status from a runtime | Nothing in Beehave: call `beehave.live.Tracker.feed` from your adapter, or write trace lines. |

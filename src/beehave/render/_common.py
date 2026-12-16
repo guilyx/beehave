@@ -3,42 +3,138 @@
 from __future__ import annotations
 
 from collections import Counter
+from enum import Enum
 from typing import TYPE_CHECKING
 
 from beehave.graph import VertexKind
 
 if TYPE_CHECKING:
-    from beehave.graph import ActionGraph, Edge
+    from beehave.graph import ActionGraph, Edge, Guard, Outcome, Vertex
+    from beehave.phases import PhaseView
 
 
-def edge_label(edge: Edge) -> str:
+class Labels(str, Enum):
+    """Which names a renderer shows."""
+
+    NODE = "node"
+    """The names the tree uses: ``ComputePathToPose``, ``not IsBatteryOK``."""
+    OPERATOR = "operator"
+    """The labels of the project's ontology, where it has one: ``Planning a route``."""
+
+
+class View(str, Enum):
+    """What a renderer draws."""
+
+    ACTIONS = "actions"
+    """The action graph: one box per action."""
+    PHASES = "phases"
+    """The phase view: one box per phase visit (needs an ontology with phases)."""
+
+
+def vertex_label(vertex: Vertex, labels: Labels | str = Labels.NODE) -> str:
+    """Return the text to show for a vertex: its operator label if asked for and known."""
+    if Labels(labels) is Labels.OPERATOR and vertex.operator and vertex.operator.label:
+        return vertex.operator.label
+    return vertex.label
+
+
+def edge_label(edge: Edge, labels: Labels | str = Labels.NODE) -> str:
     """Return an edge's label: its outcome and guard, e.g. ``failure and not BatteryOK``.
 
     A guard with several alternatives goes in parentheses after an outcome:
-    ``failure and (BatteryLow or not GpsOK)``.
+    ``failure and (BatteryLow or not GpsOK)``. With ``labels="operator"`` every
+    term the ontology labels is written in the operator's words, in the same
+    formula: ``failure and (battery low or not GPS OK)``.
     """
-    guard = str(edge.guard)
-    if not edge.outcome:
-        return guard
-    if len(edge.guard.alternatives) > 1:
-        guard = f"({guard})"
-    return f"{edge.outcome.value} and {guard}" if guard else edge.outcome.value
+    return _transition_label(edge.outcome, edge.guard, labels)
 
 
-def display_names(graph: ActionGraph) -> dict[str, str]:
+def phase_edge_labels(
+    view: PhaseView, graph: ActionGraph, labels: Labels | str = Labels.NODE
+) -> list[str]:
+    """Return the label of every edge of a phase view, in the order of ``view.edges``.
+
+    A label is written like a transition's: ``success and (A or B)``. It ends
+    with ``and ...`` when the guard shown is not the whole condition
+    (:attr:`beehave.PhaseEdge.exact` is false). When two edges leave one box
+    with the same label, each names the actions it leaves from
+    (``LiftObject: success``), so the reader can tell them apart.
+    """
+    texts = [
+        _transition_label(edge.outcome, edge.guard, labels, more=not edge.exact)
+        for edge in view.edges
+    ]
+    counts = Counter(zip((edge.source for edge in view.edges), texts, strict=True))
+    names = display_names(graph, labels)
+    for index, edge in enumerate(view.edges):
+        if counts[edge.source, texts[index]] > 1:
+            sources = " or ".join(names[source] for source in view.sources(edge, graph))
+            texts[index] = f"{sources}: {texts[index]}" if texts[index] else sources
+    return texts
+
+
+def _transition_label(
+    outcome: Outcome | None, guard: Guard, labels: Labels | str, *, more: bool = False
+) -> str:
+    """Write ``outcome and guard``, then ``and ...`` if the guard is not all of it."""
+    text = guard_label(guard, labels)
+    if len(guard.alternatives) > 1 and (outcome or more):
+        text = f"({text})"
+    parts = [outcome.value if outcome else "", text, "..." if more else ""]
+    return " and ".join(part for part in parts if part)
+
+
+def guard_label(guard: Guard, labels: Labels | str = Labels.NODE) -> str:
+    """Return a guard's formula, e.g. ``BatteryLow or not GpsOK``; ``""`` for no guard.
+
+    With ``labels="operator"`` every term the ontology labels is written in the
+    operator's words; the others keep the tree's.
+    """
+    if Labels(labels) is Labels.OPERATOR:
+        return guard.format(lambda literal: literal.operator_label or str(literal))
+    return str(guard)
+
+
+def display_names(graph: ActionGraph, labels: Labels | str = Labels.NODE) -> dict[str, str]:
     """Map vertex IDs to labels, suffixing ``#n`` when actions share a label."""
-    counts = Counter(v.label for v in graph.vertices)
+    shown = {v.id: vertex_label(v, labels) for v in graph.vertices}
+    counts = Counter(shown.values())
     seen: Counter[str] = Counter()
     names: dict[str, str] = {}
     for vertex in graph.vertices:
-        if vertex.kind is VertexKind.ACTION and counts[vertex.label] > 1:
-            seen[vertex.label] += 1
-            names[vertex.id] = f"{vertex.label}#{seen[vertex.label]}"
+        label = shown[vertex.id]
+        if vertex.kind is VertexKind.ACTION and counts[label] > 1:
+            seen[label] += 1
+            names[vertex.id] = f"{label}#{seen[label]}"
         else:
-            names[vertex.id] = vertex.label
+            names[vertex.id] = label
     return names
 
 
-def header(graph: ActionGraph) -> str:
+def box_names(
+    view: PhaseView, graph: ActionGraph, labels: Labels | str = Labels.NODE
+) -> dict[str, str]:
+    """Map the boxes of a phase view to the names to show.
+
+    A phase with several visits reads ``Land#1``, ``Land#2``. An action
+    without a phase keeps its name, marked ``(action)`` if a phase has the
+    same one.
+    """
+    names = display_names(graph, labels)
+    phases = {phase.id: phase.label for phase in view.phases}
+    taken = set(phases.values())
+    shown = {}
+    for box in view.boxes:
+        if box in phases:
+            shown[box] = phases[box]
+        elif box in view.unphased and names[box] in taken:
+            shown[box] = f"{names[box]} (action)"
+        else:
+            shown[box] = names[box]
+    return shown
+
+
+def header(graph: ActionGraph, view: View | str = View.ACTIONS) -> str:
     """A one-line description of the graph, for comments in the output."""
-    return f"Beehave action graph: {graph.tree} ({graph.format})"
+    what = "phase view" if View(view) is View.PHASES else "action graph"
+    return f"Beehave {what}: {graph.tree} ({graph.format})"

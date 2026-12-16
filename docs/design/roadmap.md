@@ -100,9 +100,9 @@ ADR before the items it blocks start.
 | --- | --- | --- | --- |
 | **D1** | Do test fixtures and mutants break "Beehave reads; it does not write"? | Beehave never edits a user's tree and never proposes an edit. It may write analysis files and throwaway fixtures to an output or temporary folder. | TC3, TC8, TC9, RT10, SV8 to SV16 |
 | **D2** | Keep the name? The Godot addon [bitbrain/beehave](https://github.com/bitbrain/beehave) has over 3,000 stars, and rosdep keys, registries and marketplaces freeze a name for good. | Decide before the first registry entry; [ADR 0006](adr/0006-distribution-name.md) notes that renaming before 1.0 is cheap. If the name stays, Beehave never reads Godot trees. | IN8, IN11, IN13, IN16, F15 |
-| **D3** | Where does live data come from? | [btview](https://pypi.org/project/btview/), a separate project, already connects to running trees (Groot2 ZMQ, v3 ZMQ, ROS 2) and records them. It carries, records and shows live data; Beehave reads its recordings and stream through a versioned trace line, and owns the mapping from runtime IDs to actions. Beehave does not ship its own ZMQ client. | RT1, RT7, RT8, Phase 3 |
+| **D3** | Where does live data come from? | **Decided** ([ADR 0019](adr/0019-live-status-without-a-transport.md)). From whatever already connects to the running tree: a status logger in the runtime, a recorder, a tool such as [btview](https://pypi.org/project/btview/) (Groot2 ZMQ, v3 ZMQ, ROS 2). Beehave defines what it reads and what it gives back, and stays transport-free: a versioned trace line in, the mapping from runtime IDs to actions (the tracker), and action status out, as status events and as a compact wire format. Carrying, recording and showing live data are not Beehave's job. Beehave does not ship its own ZMQ client. | RT1, RT7, RT8, Phase 3 |
 | **D4** | Does replaying runs cross "Replacing Groot2: not planned"? | No. Replaying runs as actions and transitions is in scope; a node-level editor, monitoring UI and breakpoints are not. | RT1 to RT9 |
-| **D5** | Which verifiers must work for commercial users? | Write text models only, call verifiers as optional subprocesses, never import GPL code into the core. nuXmv is [non-commercial](https://nuxmv.fbk.eu/license.html), UPPAAL is [free for academia only](https://uppaal.org/downloads), Storm's Python bindings are [GPL-3.0](https://pypi.org/project/stormpy/). | SV8, SV9, SV13, SV15 |
+| **D5** | Which verifiers must work for commercial users? | Write text models only, call verifiers as optional subprocesses, never import GPL code into the core. nuXmv is [non-commercial](https://nuxmv.fbk.eu/license.html), UPPAAL is [free for academia only](https://uppaal.org/downloads), Storm's Python bindings are [GPL-3.0](https://pypi.org/project/stormpy/). The [LTL spike](../research/ltl-model-checking.md) tried this with NuSMV (LGPL) as a subprocess, and NuSMV was enough for every model it checked. | SV8, SV9, SV13, SV15 |
 | **D6** | Read state machines too? | Build FD5 anyway, since Nav2 needs cycles. Add state-machine readers when users ask, YASMIN first. | F10 to F13 |
 | **D7** | Split Phase 4? | Yes: 4a, graph rules, scheduled; 4b, model checking, still optional. Beehave is documented as a review aid and never claims to be certified. | SV2, SV9, SV12 |
 | **D8** | How many optional dependencies? | New dependencies are extras only; the core stays the standard library plus PyYAML ([ADR 0005](adr/0005-python-minimal-dependencies.md)). The MCP extra needs Python 3.11 or newer. | RT2, QM9, IN8, IN15, RT10 |
@@ -153,14 +153,30 @@ Details: [Phase 1 specification](phase-1.md).
 
 ### Phase 3: operator view
 
-- Operator labels from a config file (an ontology: action, condition,
+- [x] Operator labels from a config file (an ontology: action, condition,
   target, task phase), so `ComputePathToPose` reads "Planning a route" and
-  `PlanGrasp` reads "Choosing how to hold the object".
-- A collapsed phase view (Transit, Search, Return, Land).
-- A JSON export a ground-control (C2) UI can draw once before the mission,
-  with a JSON Schema and an embeddable viewer (IN17).
-- Live status: only the active action and its status go over the link
-  (RT7, RT8). The data travels through btview (D3).
+  `PlanGrasp` reads "Choosing how to hold the object". Done:
+  `ontology:` in `beehave.yaml`, `--labels operator`, labels and phases in
+  the JSON ([ADR 0017](adr/0017-operator-labels-from-an-ontology.md)).
+- [x] A collapsed phase view (Transit, Search, Return, Land). Done:
+  `beehave graph --view phases` and `beehave.phase_view`. A box is a phase
+  visit, so a phase reached at two places gives two boxes; actions without a
+  phase stay as themselves and are reported
+  ([ADR 0018](adr/0018-phase-view-schema-and-viewer.md)).
+- [x] A JSON export a ground-control (C2) UI can draw once before the
+  mission, with a JSON Schema and an embeddable viewer (IN17). Done:
+  `phase_view` in the JSON, `beehave schema`, and `beehave graph -f html`,
+  a self-contained page that takes status events. See
+  [Operator view: concept and design](operator-view.md).
+- [x] Live status: only the active action and its status go over the link
+  (RT7, RT8). Done as a library: `beehave.live` turns node status changes
+  into action status and packs each change into about three bytes, and
+  `beehave replay` shows it on recorded runs
+  ([Live status](../guide/live-status.md),
+  [ADR 0019](adr/0019-live-status-without-a-transport.md)). Beehave ships no
+  transport (D3), and this has not run on a robot yet. The viewer takes the
+  decoded events as they are
+  ([How live status fits](operator-view.md#how-live-status-fits)).
 
 ### Phase 4a: graph safety rules
 
@@ -171,6 +187,10 @@ Details: [Phase 1 specification](phase-1.md).
 - Every verdict comes with a witness path to file and line, and says "holds
   under assumptions" where an approximated node is involved.
 - No model checker needed. Scheduled in M4, after Phase 2 makes edges exact.
+- The [LTL spike](../research/ltl-model-checking.md) supports this plan: a plain-Python check of the three
+  patterns agreed with NuSMV on every case tried. It also shows a rule that
+  "holds" on today's graph and is false on the tree, because preemption edges
+  are missing: until Phase 2, only violations can be trusted.
 
 ### Phase 4b: model checking (optional)
 
@@ -179,6 +199,10 @@ Details: [Phase 1 specification](phase-1.md).
 - Export the abstracted tree to a model checker, through BehaVerify first
   (SV9); other back ends on demand (SV13 to SV15).
 - Starts only if a customer or a certification needs proofs.
+- The [LTL spike](../research/ltl-model-checking.md) recommends: export the action graph to SMV early and
+  cheaply (SV13), as a second opinion on the Phase 4a check and for free-form
+  LTL; keep the BehaVerify export (SV9) on demand and look again after
+  Phase 2, since it needs a model of every leaf.
 
 ## Formats track
 
@@ -287,7 +311,7 @@ done: see [Node ids and paths](../guide/node-ids.md),
 | **FD1** | **Runtime IDs** (done). Every vertex and every guard condition records its BT.CPP v4 UID and path, or its py_trees path; `beehave ids tree.xml` prints them. A second scheme numbers nodes depth first from 0, each `SubTree` node before its contents, for runtimes that publish their own indices that way, so a tool holding such an index can find the vertex it belongs to. Tested on BT.CPP's own [UID example](https://github.com/BehaviorTree/btcpp_website/blob/9cc7aadf176194aa19150d224f62368c9c7f81b0/docs/tutorial-basics/tutorial_10_observer.md). | S | | M1 |
 | **FD2** | **Stable identity** (done). A key that survives edits, kept apart from the display IDs `a1`, `a2`…, so diffs, plans and hovers keep pointing at the same action. | S–M | FD1 | M1 |
 | **FD3** | **Graph hash** (done). A hash of the action graph and of the inlined XML, in the JSON and with `--print-hash`, so a robot, a review and a log can name the tree they mean. | S | | M1 |
-| **FD4** | **JSON Schema.** Published and versioned, with the source format, provenance per vertex, the guard language and approximation flags: an exchange format for analysis tools. | S–M | FD2, FD3 | M2 |
+| **FD4** | **JSON Schema** (done). Published and versioned, with the source format, provenance per vertex, the guard language and approximation flags: an exchange format for analysis tools. `beehave schema` prints the schema of `graph -f json` (draft-07); it ships in the package and the docs serve it. Within one `version` fields are only added. The other documents (`ids --json`, `stats --json`, `diff -f json`) have no schema yet. | S–M | FD2, FD3 | M2 |
 | **FD5** | **Cycles and named outcomes.** Edges with outcomes other than success and failure, loops that every algorithm and metric handles, parallel regions. | M | Phase 2 | M3 |
 | **FD6** | **Rule registry** (partly done: the lint rules are in `beehave.rules` and in the JSON gap report; the walk's diagnostics are not yet). A stable ID, a short and a long description and a help link for every diagnostic and lint rule, reused by SARIF, lint and assurance cases. | S | | M1 |
 | **FD7** | **Bookkeeping actions** (done). A config list of actions that do not act on the world (logging, blackboard helpers), collapsed out of the graph with their edges rewired, so "what runs after this action" names a real action. | S | | M2 |
@@ -302,20 +326,49 @@ Groot2 replays them node by node, and its free edition stops at 20 nodes
 ([pricing](https://github.com/BehaviorTree/btcpp_website/blob/9cc7aadf176194aa19150d224f62368c9c7f81b0/src/pages/groot.js));
 Nav2's default tree has 28. No tool found replays a run as actions and
 transitions, or checks a run against a model of its tree. Live transport and
-recording belong to btview (D3).
+recording belong to the tools that connect to running trees, btview for one;
+Beehave defines the trace line it reads and the status it gives back (D3).
 
 | | Item | Effort | Needs | Milestone |
 | --- | --- | --- | --- | --- |
-| **RT1** | **Log readers.** BT.CPP v4 `.btlog` and `.db3` files (standard library only) and btview recordings, into one trace format; v3 `.fbl` later. Tested on real files from each BT.CPP release, since the formats are documented only in code. | S | FD1, D3 | M2 |
+| **RT1** | **Log readers** (partly done). BT.CPP v4 `.btlog` and `.db3` files (standard library only) and btview recordings, into one trace format; v3 `.fbl` later. Tested on real files from each BT.CPP release, since the formats are documented only in code. | S | FD1, D3 | M2 |
 | **RT2** | **Bag readers.** Nav2's `behavior_tree_log` (UIDs from Jazzy on; names only on Humble, where ambiguity is reported) and py_trees_ros snapshots, from rosbag2 or MCAP files, without ROS installed ([rosbags](https://pypi.org/project/rosbags/)). | M | RT1, D8 | M2 |
 | **RT3** | **Drift check.** The tree a log embeds is the tree that was reviewed: same nodes, same UIDs, same action graph. | S | FD1, RT1 | M2 |
-| **RT4** | **Run timeline.** `START → Arm ✔ → TakeOff ✖ → FAILURE`, with guard values and durations, as text, highlighted Mermaid and JSON. | S–M | RT1 | M2 |
+| **RT4** | **Run timeline** (partly done). `START → Arm ✔ → TakeOff ✖ → FAILURE`, with guard values and durations, as text, highlighted Mermaid and JSON. | S–M | RT1 | M2 |
 | **RT5** | **Many runs.** Counts, failure rates and durations per action and per edge, paths taken, edges never taken, a heat overlay, and a minimum-coverage gate for CI. Existing tools count nodes only ([bt_tools](https://github.com/boschresearch/bt_tools)). | M | RT4 | M2 |
-| **RT6** | **Conformance.** Every step of a run must follow an edge of the graph. Each deviation is "known approximation", "different tree" or "unexplained". Also Phase 2's regression test on real data. | M | RT4; exact after Phase 2 and F4a | M3 |
-| **RT7** | **Next actions, live.** Show the running action with its outgoing edges and guards ("on failure → `ReturnHome` if `battery_ok`"), from btview's stream or py_trees. | M | FD1, Phase 2, Phase 3, D3 | M5 |
-| **RT8** | **Ground-link status.** Send the graph hash once, then a few bytes per change (action index and status), instead of a status byte per node on every poll ([Groot2 layout](https://github.com/BehaviorTree/BehaviorTree.CPP/blob/03ec870a07b384f0766bbfe81f77c64a9f994a2b/src/loggers/groot2_publisher.cpp#L136)). | M | FD3, Phase 3 | M5 |
+| **RT6** | **Conformance** (partly done). Every step of a run must follow an edge of the graph. Each deviation is "known approximation", "different tree" or "unexplained". Also Phase 2's regression test on real data. | M | RT4; exact after Phase 2 and F4a | M3 |
+| **RT7** | **Next actions, live** (partly done). Show the running action with its outgoing edges and guards ("on failure → `ReturnHome` if `battery_ok`"), from btview's stream or py_trees. | M | FD1, Phase 2, Phase 3, D3 | M5 |
+| **RT8** | **Ground-link status** (done). Send the graph hash once, then a few bytes per change (action index and status), instead of a status byte per node on every poll ([Groot2 layout](https://github.com/BehaviorTree/BehaviorTree.CPP/blob/03ec870a07b384f0766bbfe81f77c64a9f994a2b/src/loggers/groot2_publisher.cpp#L136)). | M | FD3, Phase 3 | M5 |
 | **RT9** | **Why a run failed.** The action that failed, the fallbacks tried, the guards that were false, with subtree and source line. | M | RT4, Phase 2, Phase 3 | M5 |
 | **RT10** | **Runtime rules.** Check the safety rules (SV2) on recorded and live runs, and export them as monitor specifications ([RTAMT](https://pypi.org/project/rtamt/), BehaVerify). | L | SV2, RT4, RT7, D1 | M6 |
+
+Runs track so far ([Live status](../guide/live-status.md),
+[wire format](../guide/wire-format.md),
+[ADR 0019](adr/0019-live-status-without-a-transport.md)):
+
+- **RT1:** the one trace format exists: versioned JSON Lines, one node status
+  change per line, in any ID scheme. Left: every reader (`.btlog`, `.db3`,
+  btview recordings, `.fbl`).
+- **RT4:** `beehave replay TREE --trace run.jsonl` prints the timeline as
+  text, with the guard terms the run showed, and as JSON status events. Left:
+  durations, highlighted Mermaid.
+- **RT6:** every step of a replay or of a live feed is checked against the
+  graph, and a step that is not an edge is classified as known approximation,
+  different tree or unexplained; `--exit-code` fails on the last two. Guards
+  are checked as formulas over what the run reported, with the same verdict
+  on the simplified graph and on the walk's. Tested
+  against the reference interpreter and on scripted runs only. Left: real
+  logs, and the exactness Phase 2 and F4a bring.
+- **RT7:** `beehave.live.Tracker` follows a feed of node status changes and
+  gives the running actions with their outgoing edges and guards, with
+  operator labels. Left: the on-screen part (the viewer of IN17), a shipped
+  adapter for a stream, and exact edges under reactive nodes (Phase 2).
+- **RT8:** the Beehave Action Status wire format, version 1: the graph hash
+  once, then 3 bytes per change, re-sync for late or lossy receivers, with a
+  reference encoder and decoder in Python. On the drone example a 106-second
+  flight is 261 bytes with a re-sync every 10 seconds, against 2,354 for one
+  status byte per node at 1 Hz. Not run over a real link yet; a C++ encoder
+  is sketched, not shipped.
 
 ## Tests track
 
@@ -378,18 +431,18 @@ trees.
 | | Item | Effort | Needs | Milestone |
 | --- | --- | --- | --- | --- |
 | **SV1** | **Evidence manifest.** Input hashes, Beehave version, config, every approximation, and the output: what a reviewer needs to reproduce a result. | S | FD3 | M1 |
-| **SV2** | **Graph safety rules (Phase 4a).** Rules in YAML named after the Dwyer and [PsALM](https://orbilu.uni.lu/handle/10993/41561) patterns: precedence, absence after, response to failure, guarded entry, safe end. A witness path for each verdict. Starter packs for drones, mobile bases and arms. | M | Phase 2, Phase 3, F4a, D7 | M4 |
+| **SV2** | **Graph safety rules (Phase 4a).** Rules in YAML named after the Dwyer and [PsALM](https://orbilu.uni.lu/handle/10993/41561) patterns: precedence, absence after, response to failure, guarded entry, safe end. A witness path for each verdict. Starter packs for drones, mobile bases and arms. Prototyped in the [LTL spike](../research/ltl-model-checking.md): go, in plain Python. | M | Phase 2, Phase 3, F4a, D7 | M4 |
 | **SV3** | **Traceability.** Hazard → action → file:line → guard → rule result. | S–M | Phase 2 | M5 |
 | **SV4** | **FMEA worksheet.** One row per action failure, with its local and end effect and the fallbacks that catch it; severity, occurrence and detection are left to engineers. | S | | M5 |
 | **SV5** | **Triggering conditions.** Condition → fallback → end, a start for SOTIF and UL 4600 hazard lists. | S | Phase 2, Phase 3 | M5 |
 | **SV6** | **HAZOP aid.** For each action, what comes before, retries, preemptions and guards, laid out against the guide words. | S | Phase 2 | M5 |
 | **SV7** | **Assurance cases.** GSN fragments for [gsn2x](https://github.com/jonasthewolf/gsn2x): a goal per rule, an assumption per approximation, the manifest as evidence. CI marks them stale when the graph hash changes. | S | SV1, SV2, SV3 | M5 |
 | **SV8** | **Success probability.** From a probability per action, the chance of `SUCCESS` and of reaching a hazard, computed in Python ([stochastic BTs](https://www.csc.kth.se/~miccol/Michele_Colledanchise/Publications_files/ICRA14_cmo_final.pdf)); plus a PRISM export for Storm. | S–M | Phase 2, D5 | M5 |
-| **SV9** | **BehaVerify export (Phase 4b).** The flattened tree as a [BehaVerify](https://github.com/verivital/behaverify) model, rules as LTL and CTL, counterexamples mapped back to file and line. | M | Phase 2, F4a, SV2, D5 | M6 |
+| **SV9** | **BehaVerify export (Phase 4b).** The flattened tree as a [BehaVerify](https://github.com/verivital/behaverify) model, rules as LTL and CTL, counterexamples mapped back to file and line. The [LTL spike](../research/ltl-model-checking.md) checked a hand-written model of the drone example: feasible with NuSMV, but every leaf needs a model; not before Phase 2. | M | Phase 2, F4a, SV2, D5 | M6 |
 | **SV10** | **Fault tree** for "the mission fails", with minimal cut sets: a Sequence is an OR gate, a Fallback an AND gate. | M | Phase 2 | M6 |
 | **SV11** | **STPA skeleton.** Unsafe-control-action rows from actions and their guard contexts. | M | Phase 2, Phase 3, SV2 | M6 |
 | **SV12** | **Qualification kit.** Tool requirements, known limits ([ADR 0004](adr/0004-approximate-and-report.md)), the reference-interpreter suite ([ADR 0007](adr/0007-test-driven-with-a-reference-interpreter.md)), and how they map to the tool classes. | M | SV1 | M6 |
-| **SV13** | **SMV export** for NuSMV, whose licence allows commercial use. | M | SV2, D5 | On demand |
+| **SV13** | **SMV export** for NuSMV, whose licence allows commercial use. Prototyped in the [LTL spike](../research/ltl-model-checking.md), which suggests building it next to SV2 as a test oracle. | M | SV2, D5 | On demand |
 | **SV14** | **AS2FM input.** Flattened XML plus leaf stubs for [AS2FM](https://github.com/convince-project/AS2FM), which already checks BT.CPP trees statistically. | M | | On demand |
 | **SV15** | **Timed export** to Fiacre and Tina. | L | Phase 2 | On demand |
 | **SV16** | **SACM export** of the assurance-case fragments. | M | SV7 | On demand |
@@ -421,7 +474,7 @@ running systems only.
 | **IN14** | MkDocs and Sphinx plugins that draw a tree in the docs, falling back to SVG for large graphs. | S–M | | M4 |
 | **IN15** | A language server: diagnostics on save, an "on failure → Y (guard)" hover, go to subtree. | M | Phase 2, FD2, D8 | M6 |
 | **IN16** | A VS Code and Open VSX extension using it, with a live Mermaid preview. | S–M | IN15, D2 | M6 |
-| **IN17** | The ground-control JSON, with a schema and an embeddable web viewer that takes status updates (Phase 3). | M | FD3, FD4, Phase 3 | M5 |
+| **IN17** | The ground-control JSON, with a schema and an embeddable web viewer that takes status updates (Phase 3) (done). `beehave graph -f html` writes one self-contained page; a host drives it with `setStatus`, `setTerminal` and `reset`, or JSON lines through `postMessage`. The layout is one column with arcs, for a few dozen boxes; a strip for crowded screens is designed, not built. | M | FD3, FD4, Phase 3 | M5 |
 | **IN18** | A Foxglove panel around that viewer ([extensions](https://github.com/foxglove/create-foxglove-extension)). | M, L live | IN17, RT7 | M6 |
 | **IN19** | A ROS release (`ros-<distro>-beehave`), with its upkeep per distro. | M | IN13 | On demand |
 | **IN20** | Vendor surfaces: QGroundControl, Open-RMF web, rqt. | L each | IN17 | On demand |
@@ -433,6 +486,7 @@ running systems only.
   fixtures, written to their own folder.
 - Replacing Groot2. Groot2 edits and monitors trees; Beehave explains them.
   D4 proposes that replaying runs as actions is explaining, not monitoring.
-- A ZMQ client or terminal UI of its own: btview does that (D3).
+- A ZMQ client, a ROS node, a recorder or a terminal UI of its own: the tools
+  that connect to running trees do that, btview for one (D3).
 - Readers for Unreal, Unity and SMACC2, and RViz or PlotJuggler plugins.
 - Claiming that Beehave, or anything checked with it, is certified.

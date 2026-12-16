@@ -4,12 +4,16 @@ Examples::
 
     beehave graph mission.xml                 # transitions as text
     beehave graph mission.xml -f mermaid -o mission.mmd
+    beehave graph mission.xml --view phases   # collapsed into the ontology's phases
+    beehave graph mission.xml -f html -o mission.html   # a page that draws the phases
     beehave graph mission.xml --raw-guards    # one edge per way through the tree
     beehave stats mission.xml                 # size, reduction, breakage
     beehave trees mission.xml                 # list the trees in the files
     beehave ids mission.xml                   # runtime ids and paths of every node
     beehave diff old/mission.xml mission.xml  # what changed in the action graph
     beehave lint mission.xml                  # gaps: unhandled failures, dead branches...
+    beehave replay mission.xml --trace run.jsonl   # a recorded run, as actions
+    beehave schema                            # the JSON Schema of `graph -f json`
     beehave graph --py-trees robot.trees:create_root   # a py_trees tree (runs that code)
     beehave graph behavior_trees/ -t NavigateToPose     # every tree in a folder
 """
@@ -32,10 +36,13 @@ from beehave.errors import BeehaveError
 from beehave.gaps import find_gaps
 from beehave.hashing import graph_hash, tree_hash
 from beehave.ids import IdScheme, runtime_ids
+from beehave.live import DEFAULT_SYNC_PERIOD, load_trace, parse_trace, replay
 from beehave.parsers import parse_file
 from beehave.parsers.pytrees import from_py_trees, load_py_trees
-from beehave.render import FORMATS
+from beehave.phases import require_phase_view
+from beehave.render import FORMATS, Labels, View
 from beehave.render.json import node_ref
+from beehave.schema import SCHEMAS, schema_text
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -43,14 +50,15 @@ if TYPE_CHECKING:
     from beehave.api import Analysis
     from beehave.diagnostics import Diagnostic
     from beehave.model import Document
+    from beehave.phases import PhaseView
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command line and return the exit code.
 
     Exit codes: 0 on success, 1 when the input cannot be analysed, 2 on a usage error,
-    3 when ``beehave diff --exit-code`` finds a change or ``beehave lint --exit-code``
-    a finding.
+    3 when ``beehave diff --exit-code`` finds a change, ``beehave lint --exit-code`` a
+    finding, or ``beehave replay --exit-code`` a step the graph does not explain.
     """
     args = _parser().parse_args(argv)
     args.check(args)
@@ -78,9 +86,24 @@ def _parser() -> argparse.ArgumentParser:
         "--format",
         choices=sorted(FORMATS),
         default="text",
-        help="output format (default: text)",
+        help="output format (default: text). html is one self-contained page that draws "
+        "the phase view and takes live status events",
     )
     graph.add_argument("-o", "--output", type=Path, help="write to a file instead of stdout")
+    graph.add_argument(
+        "--labels",
+        choices=[labels.value for labels in Labels],
+        help="node: the names the tree uses (default); operator: the labels of the "
+        "ontology in the config, where it has one (default for html). JSON always has both",
+    )
+    graph.add_argument(
+        "--view",
+        choices=[view.value for view in View],
+        default=View.ACTIONS.value,
+        help="actions: one box per action (default); phases: one box per phase visit, "
+        "from the phases the ontology gives the actions. JSON always has both, and html "
+        "always draws the phases",
+    )
     graph.add_argument(
         "--print-hash",
         action="store_true",
@@ -134,6 +157,81 @@ def _parser() -> argparse.ArgumentParser:
     _raw_guards(diff)
     diff.set_defaults(run=_diff, parser=diff, check=_check_packages)
 
+    _replay_parser(commands)
+    _lint_parser(commands)
+
+    trees = commands.add_parser("trees", help="list the trees defined in the files")
+    _inputs(trees)
+    trees.set_defaults(run=_trees, parser=trees, check=_check_inputs)
+
+    schema = commands.add_parser(
+        "schema", help="print the JSON Schema of the document `graph -f json` writes"
+    )
+    schema.add_argument(
+        "name",
+        nargs="?",
+        choices=sorted(SCHEMAS),
+        default="action-graph",
+        help="the document (default: action-graph)",
+    )
+    schema.add_argument("-o", "--output", type=Path, help="write to a file instead of stdout")
+    schema.set_defaults(run=_schema, parser=schema, check=lambda args: None)
+    return parser
+
+
+def _replay_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    run = commands.add_parser(
+        "replay", help="follow a recorded run on the action graph: timeline, events, frames"
+    )
+    _common(run)
+    run.set_defaults(parser=run)
+    run.add_argument(
+        "--trace",
+        type=Path,
+        required=True,
+        metavar="FILE",
+        help="the recorded run, as trace lines (JSON Lines); - reads standard input",
+    )
+    run.add_argument(
+        "-f",
+        "--format",
+        choices=["text", "events", "frames", "binary"],
+        default="text",
+        help="text: the timeline and what can run next (default); events: decoded status "
+        "events, one JSON object per line; frames: the wire frames in hexadecimal with "
+        "the byte total; binary: the same frames as raw bytes",
+    )
+    run.add_argument("-o", "--output", type=Path, help="write to a file instead of stdout")
+    run.add_argument(
+        "--labels",
+        choices=[labels.value for labels in Labels],
+        default=Labels.NODE.value,
+        help="node: the names the tree uses (default); operator: the labels of the ontology",
+    )
+    run.add_argument(
+        "--no-next", action="store_true", help="text: do not list what can run after each action"
+    )
+    run.add_argument(
+        "--sync-period",
+        type=float,
+        default=DEFAULT_SYNC_PERIOD,
+        metavar="SECONDS",
+        help="frames: send HELLO and STATE again this often, in trace time "
+        f"(default: {DEFAULT_SYNC_PERIOD:g}; 0: only at the start)",
+    )
+    run.add_argument(
+        "--timestamps", action="store_true", help="frames: put the time of each change in its frame"
+    )
+    run.add_argument(
+        "--exit-code",
+        action="store_true",
+        help="exit with 3 when a step is neither an edge of the graph nor a known approximation",
+    )
+    _raw_guards(run)
+    run.set_defaults(run=_replay)
+
+
+def _lint_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     lint = commands.add_parser(
         "lint", help="report gaps: unhandled failures, dead branches, fall-throughs"
     )
@@ -160,11 +258,6 @@ def _parser() -> argparse.ArgumentParser:
         help="the lowest severity --exit-code fails on (default: warning)",
     )
     lint.set_defaults(run=_lint)
-
-    trees = commands.add_parser("trees", help="list the trees defined in the files")
-    _inputs(trees)
-    trees.set_defaults(run=_trees, parser=trees, check=_check_inputs)
-    return parser
 
 
 def _inputs(parser: argparse.ArgumentParser) -> None:
@@ -276,12 +369,25 @@ def _graph(args: argparse.Namespace) -> int:
     if args.print_hash:
         output = f"graph {graph_hash(result.graph)}\ntree  {tree_hash(result.tree)}\n"
     else:
-        output = FORMATS[args.format](result.graph)
-    if args.output:
-        args.output.write_text(output, encoding="utf-8")
-    else:
-        sys.stdout.write(output)
+        html = args.format == "html"
+        if html or args.view == View.PHASES.value:
+            _warn(_phases(args, result).diagnostics, quiet=args.quiet)
+        labels = args.labels or (Labels.OPERATOR if html else Labels.NODE).value
+        output = FORMATS[args.format](result.graph, labels=labels, view=args.view)
+    _write(output, args.output)
     return 0
+
+
+def _phases(args: argparse.Namespace, result: Analysis) -> PhaseView:
+    if result.ontology is None:
+        path = args.config or find_config()
+        found = f"{path} has no `ontology:` section" if path else "no beehave.yaml was found"
+        msg = (
+            f"the phase view needs an ontology, and {found}. Add `ontology: actions:` to "
+            "beehave.yaml and give each action a `phase`"
+        )
+        raise BeehaveError(msg)
+    return require_phase_view(result.graph)
 
 
 def _stats(args: argparse.Namespace) -> int:
@@ -352,12 +458,49 @@ def _diff(args: argparse.Namespace) -> int:
     _warn(old.graph.diagnostics + new.graph.diagnostics, quiet=args.quiet)
     result = diff_graphs(old.graph, new.graph)
     renderers = {"text": result.to_text, "markdown": result.to_markdown, "json": result.to_json}
-    output = renderers[args.format]()
+    _write(renderers[args.format](), args.output)
+    return 3 if args.exit_code and result.changed else 0
+
+
+def _replay(args: argparse.Namespace) -> int:
+    result = _analysis(args)
+    if str(args.trace) == "-":
+        trace = parse_trace(sys.stdin.read(), name="<stdin>")
+    else:
+        trace = load_trace(args.trace)
+    run = replay(result.graph, result.tree, trace)
+    _warn(result.graph.diagnostics, quiet=args.quiet)
+    if not args.quiet:
+        notes = []
+        if run.different_tree:
+            notes.append("the trace was recorded on another tree: its hash is not this tree's")
+        if run.unknown:
+            ids = ", ".join(str(node) for node in run.unknown)
+            notes.append(f"the trace names nodes this tree does not have: {ids}")
+        if run.ambiguous:
+            names = ", ".join(run.ambiguous)
+            notes.append(f"several nodes share a name, so its transitions were not used: {names}")
+        for note in notes:
+            print(f"beehave: warning: {note}", file=sys.stderr)
+    options = {"sync_period": args.sync_period, "timestamps": args.timestamps}
+    if args.format == "binary":
+        data = b"".join(frame.data for frame in run.frames(**options))
+        if args.output:
+            args.output.write_bytes(data)
+        else:
+            sys.stdout.buffer.write(data)
+        return 3 if args.exit_code and run.unexplained else 0
+    if args.format == "events":
+        output = run.to_jsonl()
+    elif args.format == "frames":
+        output = run.to_frames_text(args.labels, **options)
+    else:
+        output = run.to_text(args.labels, hints=not args.no_next)
     if args.output:
         args.output.write_text(output, encoding="utf-8")
     else:
         sys.stdout.write(output)
-    return 3 if args.exit_code and result.changed else 0
+    return 3 if args.exit_code and run.unexplained else 0
 
 
 def _lint(args: argparse.Namespace) -> int:
@@ -366,11 +509,7 @@ def _lint(args: argparse.Namespace) -> int:
     _warn(result.graph.diagnostics, quiet=args.quiet)
     report = find_gaps(result.graph, result.tree, config=config)
     renderers = {"text": report.to_text, "markdown": report.to_markdown, "json": report.to_json}
-    output = renderers[args.format]()
-    if args.output:
-        args.output.write_text(output, encoding="utf-8")
-    else:
-        sys.stdout.write(output)
+    _write(renderers[args.format](), args.output)
     return 3 if args.exit_code and report.count(Severity(args.fail_on)) else 0
 
 
@@ -380,6 +519,18 @@ def _trees(args: argparse.Namespace) -> int:
         suffix = " (main)" if tree_id == document.main_tree else ""
         sys.stdout.write(f"{tree_id}{suffix}\n")
     return 0
+
+
+def _schema(args: argparse.Namespace) -> int:
+    _write(schema_text(args.name), args.output)
+    return 0
+
+
+def _write(output: str, path: Path | None) -> None:
+    if path:
+        path.write_text(output, encoding="utf-8")
+    else:
+        sys.stdout.write(output)
 
 
 def _warn(diagnostics: Sequence[Diagnostic], *, quiet: bool) -> None:

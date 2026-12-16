@@ -207,6 +207,7 @@ def test_json_document_shape() -> None:
         "subtrees": [],
         "location": {"file": "t.xml", "line": 1},
         "tree_node": {"path": "Sequence/Fly", "uid": 3, "index": 2, "runtime_path": "Fly::3"},
+        "operator": None,
     }
     assert data["edges"][0] == {
         "from": "start",
@@ -219,12 +220,14 @@ def test_json_document_shape() -> None:
                     "key": "C()",
                     "epoch": 0,
                     "holds": True,
+                    "text": "C",
                     "tree_node": {
                         "path": "Sequence/C",
                         "uid": 2,
                         "index": 1,
                         "runtime_path": "C::2",
                     },
+                    "operator_label": None,
                 }
             ]
         ],

@@ -117,20 +117,32 @@ src/beehave/
 ├── diff.py           # what changed between two action graphs
 ├── gaps.py           # the gap report: lint rules on the tree and the graph
 ├── rules.py          # the registry of lint rules: stable ids and descriptions
-├── render/           # 5. Render: text, Mermaid, DOT, JSON
+├── live/             # follow a run as actions: no transport
+│   ├── tracker.py    #    node status changes -> action status events, with conformance
+│   ├── wire.py       #    the Beehave Action Status wire format: Encoder, Decoder
+│   ├── trace.py      #    trace lines: a recorded run as JSON Lines
+│   └── replay.py     #    a trace through the tracker: timeline, events, frames
+├── phases.py         # the phase view: the graph collapsed into phase visits
+├── render/           # 5. Render: text, Mermaid, DOT, JSON, HTML
+├── viewer/           # the HTML viewer's template, style sheet and script (package data)
+├── schema.py         # the JSON Schema of the JSON output
+├── schemas/          # the schema files (package data; a copy is served from docs/schema/)
 ├── stats.py          # Phase 1 metrics: size, reduction, longest guard, breakage
 ├── diagnostics.py    # warnings about approximations, with source locations
 ├── config.py         # beehave.yaml
+├── ontology.py       # operator labels, phases and tags from the config
 ├── presets.py        # what a custom control or decorator behaves like
 ├── api.py            # beehave.analyze(): parse + flatten + walk + simplify in one call
 ├── errors.py         # the exception hierarchy
-└── cli.py            # the `beehave` command (graph, stats, ids, diff, lint, trees)
+└── cli.py            # the `beehave` command (graph, stats, ids, diff, replay, lint, trees, schema)
 
 tests/
 ├── unit/             # one file per step, small trees written inline
 │   └── __snapshots__/  # syrupy snapshots of the rendered output
 ├── property/         # Hypothesis tests against a reference interpreter
-├── integration/      # Beehave on the public trees, pinned as snapshots
+├── tracing.py        # the reference interpreter as a trace recorder; writes the example traces
+├── integration/      # Beehave on the public trees, pinned as snapshots; the viewer in a browser
+├── schema_check.py   # a small JSON Schema checker, so the tests need no extra package
 └── fixtures/
     └── public/       # byte-identical third-party trees, under their own licenses
 
@@ -188,7 +200,7 @@ uv run mypy                    # strict type checking of src/ and tests/
 uv run pytest --cov            # tests, with the 95% coverage floor
 ```
 
-CI also runs the tests on Python 3.10 to 3.14 and on macOS and Windows, and
+CI also runs the tests on Python 3.10 to 3.14 and on Windows, and
 checks that the built wheel installs and runs. All of this is summarised by
 one required check, `ci-ok`.
 
@@ -287,6 +299,28 @@ four places, each driven by a failing test:
 
 Custom (user-defined) nodes need no code: they are classified by
 `beehave.yaml`, the XML form or `<TreeNodesModel>`.
+
+### The JSON Schema and the viewer
+
+The JSON output is a contract. `tests/unit/test_schema.py` renders every
+example and public tree and checks it against
+`src/beehave/schemas/action-graph-2.json`, with simplified and with raw
+guards, in a strict form that refuses any
+field the schema does not describe. So a new field needs a schema entry in
+the same change, and a copy of the schema in `docs/schema/`. Only add
+fields: removing or redefining one is a new major version
+([ADR 0018](docs/design/adr/0018-phase-view-schema-and-viewer.md)).
+
+The HTML viewer (`src/beehave/viewer/`) is plain JavaScript with no build
+step. `tests/unit/test_viewer.py` checks what Python embeds and escapes.
+`tests/integration/test_viewer_browser.py` runs the script in a headless
+browser; it is skipped unless Playwright and Chromium are installed, and CI
+does not have them, so **run it yourself when you change `viewer.js`**:
+
+```sh
+uv run --with playwright playwright install chromium
+uv run --with playwright pytest tests/integration/test_viewer_browser.py
+```
 
 ## Documentation and design decisions
 

@@ -12,6 +12,9 @@ How Beehave works and why it works that way.
   milestones, with the open decisions.
 - [Key concepts](concepts.md): guards, abstraction, temporal logic, in plain
   words.
+- [Operator view: concept and design](operator-view.md): who the operator
+  is, the phase view at three levels of detail, mockups, how live status
+  fits, and how a ground-control UI can adopt it.
 - [Architecture decision records](adr/README.md): every significant decision,
   with its context and consequences.
 

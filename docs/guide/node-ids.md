@@ -57,6 +57,9 @@ numeric ids, they count Beehave's view of the tree, where an `EternalGuard` is
 a reactive sequence over its condition and its child, and there is no runtime
 path.
 
+These ids are what [live status](live-status.md) is fed with: a status
+change of node 6 becomes "Arm is running".
+
 ## List them
 
 `beehave ids` lists every node of a tree:

@@ -17,3 +17,7 @@ not only against its documentation.
 - [Prior art](prior-art.md): Groot, py_trees, Nav2 tooling, BehaVerify and
   other tools, and the gap Beehave fills.
 - [Literature](literature.md): an annotated reading list, by roadmap phase.
+- [Spike: temporal safety rules and model checkers](ltl-model-checking.md):
+  can safety rules in temporal logic be checked on a tree, with or without a
+  model checker? A prototype, results with NuSMV and BehaVerify, and a
+  recommendation for Phase 4a and 4b.

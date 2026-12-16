@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 300" width="900" height="300" role="img" aria-labelledby="t d">
+  <title id="t">Mockup: compact strips for a crowded screen</title>
+  <desc id="d">Two compact forms of the same state. A strip of phase chips with one line of text for the running action and its ways out, and a single-line form for a status bar.</desc>
+  <style>
+    .bg { fill: #f5f0e9; }
+    .panel { fill: #fdfbf9; stroke: #d6d0c6; }
+    .phase { fill: #ece6dd; stroke: #1b1813; stroke-width: 2.5; }
+    .action { fill: #fdfbf9; stroke: #1b1813; stroke-width: 1.5; }
+    .running { fill: #fcc50e; stroke: #1b1813; stroke-width: 3; }
+    .live { stroke: #8f5d04; stroke-width: 4; }
+    .start { fill: #1b1813; }
+    .success { fill: #107550; }
+    .failure { fill: #b93917; }
+    .future { fill: #fdfbf9; stroke: #857f77; stroke-width: 1.5; }
+    .edge { fill: none; stroke: #1b1813; stroke-width: 1.75; }
+    .edge.s { stroke: #107550; }
+    .edge.f { stroke: #b93917; stroke-dasharray: 7 4; }
+    .head { fill: #1b1813; }
+    .head.s { fill: #107550; }
+    .head.f { fill: #b93917; }
+    .dim { opacity: 0.25; }
+    .taken .edge { stroke-width: 2.5; }
+    .hot .edge { stroke-width: 3.5; }
+    text { font-family: Archivo, "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #1b1813; }
+    .title { font-size: 15px; font-weight: 700; }
+    .name { font-size: 13px; font-weight: 600; }
+    .sub { font-size: 11px; font-weight: 400; fill: #4b4740; }
+    .guard, .kicker { font-family: "Martian Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace; }
+    .guard { font-size: 11px; fill: #4b4740; }
+    .kicker { font-size: 10px; letter-spacing: 0.08em; fill: #4b4740; }
+    .what { font-size: 20px; font-weight: 700; }
+    .next { font-size: 14px; }
+    .on { font-size: 13px; font-weight: 600; fill: #fdfbf9; }
+    .tick { font-size: 14px; font-weight: 700; fill: #107550; }
+    .cross { font-size: 14px; font-weight: 700; fill: #b93917; }
+    .note { font-size: 12px; fill: #063e7d; }
+    .pin { fill: #063e7d; }
+    .pin-text { font-size: 11px; font-weight: 700; fill: #fdfbf9; }
+    .rule { stroke: #d6d0c6; }
+  </style>
+  <rect class="bg" width="900" height="300"/>
+  <text class="kicker" x="16" y="28">STRIP · 640 × 76</text>
+  <rect class="panel" x="16" y="38" width="640" height="76" rx="4"/>
+  <rect class="action" x="28" y="48" width="112" height="26" rx="13"/>
+  <text class="name" x="84" y="65.5" text-anchor="middle"><tspan class="tick">✓ </tspan>Takeoff</text>
+  <line class="rule" x1="140" y1="61" x2="152" y2="61" stroke-width="2"/>
+  <rect class="action" x="152" y="48" width="112" height="26" rx="13"/>
+  <text class="name" x="208" y="65.5" text-anchor="middle"><tspan class="cross">✗ </tspan>Transit</text>
+  <line class="rule" x1="264" y1="61" x2="276" y2="61" stroke-width="2"/>
+  <rect class="future" x="276" y="48" width="112" height="26" rx="13"/>
+  <text class="name" x="332" y="65.5" text-anchor="middle" opacity="0.6">Search</text>
+  <line class="rule" x1="388" y1="61" x2="400" y2="61" stroke-width="2"/>
+  <rect class="running" x="400" y="48" width="112" height="26" rx="13"/>
+  <text class="name" x="456" y="65.5" text-anchor="middle"><tspan class="name">● </tspan>Return</text>
+  <line class="rule" x1="512" y1="61" x2="524" y2="61" stroke-width="2"/>
+  <rect class="future" x="524" y="48" width="112" height="26" rx="13"/>
+  <text class="name" x="580" y="65.5" text-anchor="middle" opacity="0.6">Land</text>
+  <text class="next" x="30" y="100"><tspan font-weight="700">Looking for a landing spot</tspan><tspan class="sub">   on success → </tspan><tspan class="sub" font-weight="600">Flying to the landing spot</tspan><tspan class="sub">   on failure → </tspan><tspan class="cross" font-size="12">FAILURE</tspan></text>
+  <circle class="pin" cx="680" cy="56" r="9"/>
+  <text class="pin-text" x="680" y="60" text-anchor="middle">1</text>
+  <text class="note" x="695" y="60" text-anchor="start">One chip per phase name,</text>
+  <text class="note" x="695" y="75" text-anchor="start">in the ontology's order</text>
+  <circle class="pin" cx="680" cy="98" r="9"/>
+  <text class="pin-text" x="680" y="102" text-anchor="middle">2</text>
+  <text class="note" x="695" y="102" text-anchor="start">The next failure ends the</text>
+  <text class="note" x="695" y="117" text-anchor="start">mission: the only red word</text>
+  <text class="kicker" x="16" y="152">STATUS LINE · 640 × 28</text>
+  <rect class="panel" x="16" y="162" width="640" height="28" rx="4"/>
+  <rect class="running" x="22" y="167" width="78" height="18" rx="9"/>
+  <text class="name" x="61" y="180.5" text-anchor="middle">Return</text>
+  <text class="next" x="110" y="181" font-size="13"><tspan font-weight="700">Looking for a landing spot</tspan><tspan class="tick" font-size="12">   ✓ </tspan><tspan class="sub">Flying to the landing spot</tspan><tspan class="cross" font-size="12">   ✗ </tspan><tspan class="cross" font-size="12">FAILURE</tspan></text>
+  <circle class="pin" cx="680" cy="176" r="9"/>
+  <text class="pin-text" x="680" y="180" text-anchor="middle">3</text>
+  <text class="note" x="695" y="180" text-anchor="start">Phase, action, the two</text>
+  <text class="note" x="695" y="195" text-anchor="start">ways out: nothing else</text>
+  <text class="kicker" x="16" y="228">BEFORE THE MISSION</text>
+  <rect class="panel" x="16" y="238" width="640" height="46" rx="4"/>
+  <rect class="future" x="28" y="248" width="112" height="26" rx="13"/>
+  <text class="name" x="84" y="265.5" text-anchor="middle">Takeoff</text>
+  <line class="rule" x1="140" y1="261" x2="152" y2="261" stroke-width="2"/>
+  <rect class="future" x="152" y="248" width="112" height="26" rx="13"/>
+  <text class="name" x="208" y="265.5" text-anchor="middle">Transit</text>
+  <line class="rule" x1="264" y1="261" x2="276" y2="261" stroke-width="2"/>
+  <rect class="future" x="276" y="248" width="112" height="26" rx="13"/>
+  <text class="name" x="332" y="265.5" text-anchor="middle">Search</text>
+  <line class="rule" x1="388" y1="261" x2="400" y2="261" stroke-width="2"/>
+  <rect class="future" x="400" y="248" width="112" height="26" rx="13"/>
+  <text class="name" x="456" y="265.5" text-anchor="middle">Return</text>
+  <line class="rule" x1="512" y1="261" x2="524" y2="261" stroke-width="2"/>
+  <rect class="future" x="524" y="248" width="112" height="26" rx="13"/>
+  <text class="name" x="580" y="265.5" text-anchor="middle">Land</text>
+  <circle class="pin" cx="680" cy="262" r="9"/>
+  <text class="pin-text" x="680" y="266" text-anchor="middle">4</text>
+  <text class="note" x="695" y="266" text-anchor="start">The strip is the plan</text>
+  <text class="note" x="695" y="281" text-anchor="start">before it is the status</text>
+</svg>

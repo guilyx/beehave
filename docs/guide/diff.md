@@ -101,7 +101,10 @@ $ beehave diff /tmp/base.xml trees/mission.xml -f markdown -o graph-diff.md --ex
 ```
 
 `-t` picks the tree in both, and `-c` and `--package` work like in
-`beehave graph`: the config applies to both sides. From Python:
+`beehave graph`: the config applies to both sides. Operator labels from the
+config's [ontology](configuration.md#operator-labels) are not compared: the
+diff is about what the tree does, and it names actions the way the tree does.
+From Python:
 
 ```python
 import beehave
