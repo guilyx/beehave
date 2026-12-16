@@ -159,7 +159,7 @@ Details: [Phase 1 specification](phase-1.md).
   `beehave graph --view phases` and `beehave.phase_view`. A box is a phase
   visit, so a phase reached at two places gives two boxes; actions without a
   phase stay as themselves and are reported
-  ([ADR 0017](adr/0017-phase-view-schema-and-viewer.md)).
+  ([ADR 0018](adr/0018-phase-view-schema-and-viewer.md)).
 - [x] A JSON export a ground-control (C2) UI can draw once before the
   mission, with a JSON Schema and an embeddable viewer (IN17). Done:
   `phase_view` in the JSON, `beehave schema`, and `beehave graph -f html`,

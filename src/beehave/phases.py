@@ -14,7 +14,7 @@ A visit is a set of actions with the same phase that are linked by
 transitions inside that phase. A phase the mission reaches at two separate
 places gives two boxes (``Land#1``, ``Land#2``), so the view never shows a
 path the tree cannot take through a shared box. Actions without a phase stay
-in the view as themselves. See ADR 0017.
+in the view as themselves. See ADR 0018.
 
 The view is hierarchical: a visit lists its actions, and every edge lists the
 transitions of the graph it stands for, so a UI can open either.

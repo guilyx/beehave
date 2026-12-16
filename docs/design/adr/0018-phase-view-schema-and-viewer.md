@@ -1,4 +1,4 @@
-# 0017. Collapse the graph into phase visits, publish the JSON as a schema, and ship a static viewer
+# 0018. Collapse the graph into phase visits, publish the JSON as a schema, and ship a static viewer
 
 - **Status:** Accepted
 - **Date:** 2026-12-16
@@ -9,7 +9,7 @@ An operator watching a robot asks three questions: where is it in the
 mission, what is it doing, and what happens next if this fails. The action
 graph answers the last two, but it is still an engineer's picture: ten to
 forty boxes named after tree nodes. The ontology
-([ADR 0016](0016-operator-labels-from-an-ontology.md)) already gives each
+([ADR 0017](0017-operator-labels-from-an-ontology.md)) already gives each
 action a label and a task phase; phases were data only.
 
 A ground-control (C2) UI wants to draw the mission once, before it starts,
@@ -27,7 +27,7 @@ Forces:
 - The core depends on the standard library and PyYAML only
   ([ADR 0005](0005-python-minimal-dependencies.md)).
 - Hashes and committed outputs must not move when a config gains phases
-  ([ADR 0012](0012-graph-and-tree-hashes.md), ADR 0016).
+  ([ADR 0012](0012-graph-and-tree-hashes.md), ADR 0017).
 - A ground station is often offline, and its screen is crowded.
 - The strings of a tree (node names, port values, labels) are untrusted
   input: a tree file may come from anywhere.

@@ -4,7 +4,7 @@ The action graph is an engineer's picture. This page describes the picture
 for the person who watches the robot: what it must answer, what it shows and
 hides, how live status fits in, and how a ground-control (C2) UI can adopt
 it. The decisions are recorded in
-[ADR 0017](adr/0017-phase-view-schema-and-viewer.md); the commands are in the
+[ADR 0018](adr/0018-phase-view-schema-and-viewer.md); the commands are in the
 [guide](../guide/operator-view.md).
 
 All the pictures below use the drone example

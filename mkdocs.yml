@@ -54,7 +54,7 @@ nav:
           - 0015 Graph diff: design/adr/0015-graph-diff-by-path.md
           - 0016 Simplified guards: design/adr/0016-simplified-guards.md
           - 0017 Operator labels: design/adr/0017-operator-labels-from-an-ontology.md
-          - 0017 Phase view, schema, viewer: design/adr/0017-phase-view-schema-and-viewer.md
+          - 0018 Phase view, schema, viewer: design/adr/0018-phase-view-schema-and-viewer.md
           - Template: design/adr/template.md
   - Research:
       - research/index.md

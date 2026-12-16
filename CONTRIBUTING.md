@@ -300,7 +300,7 @@ example and public tree and checks it against
 field the schema does not describe. So a new field needs a schema entry in
 the same change, and a copy of the schema in `docs/schema/`. Only add
 fields: removing or redefining one is a new major version
-([ADR 0017](docs/design/adr/0017-phase-view-schema-and-viewer.md)).
+([ADR 0018](docs/design/adr/0018-phase-view-schema-and-viewer.md)).
 
 The HTML viewer (`src/beehave/viewer/`) is plain JavaScript with no build
 step. `tests/unit/test_viewer.py` checks what Python embeds and escapes.

@@ -161,7 +161,7 @@ way, each term in its own words
 With `view="phases"` the same three renderers draw the phase view instead:
 one box per phase visit, computed from the annotated graph by
 `beehave.phase_view`
-([ADR 0017](adr/0017-phase-view-schema-and-viewer.md),
+([ADR 0018](adr/0018-phase-view-schema-and-viewer.md),
 [Operator view](operator-view.md)).
 
 ## Errors and diagnostics
@@ -185,5 +185,5 @@ See [ADR 0005](adr/0005-python-minimal-dependencies.md).
 | Support a new built-in node | `BUILTINS` in the parser, a `Semantics` member, a rule in `walk.py`, tests. |
 | Support a new tree format | A new module in `beehave/parsers/` producing a `Document`. |
 | Add an output format | A new module in `beehave/render/` and an entry in `FORMATS`. |
-| Add a field to the JSON | `beehave/render/json.py` and `beehave/schemas/action-graph-1.json` (and its copy in `docs/schema/`); the tests refuse a field the schema does not describe. Only add: see the compatibility promise in [ADR 0017](adr/0017-phase-view-schema-and-viewer.md). |
+| Add a field to the JSON | `beehave/render/json.py` and `beehave/schemas/action-graph-1.json` (and its copy in `docs/schema/`); the tests refuse a field the schema does not describe. Only add: see the compatibility promise in [ADR 0018](adr/0018-phase-view-schema-and-viewer.md). |
 | Add a metric | `beehave/stats.py`. |
