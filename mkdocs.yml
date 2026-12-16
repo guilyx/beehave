@@ -21,6 +21,8 @@ nav:
       - Subtrees and includes: guide/subtrees.md
       - Node ids and paths: guide/node-ids.md
       - Comparing two trees: guide/diff.md
+      - Live status: guide/live-status.md
+      - Wire format: guide/wire-format.md
       - Command line: guide/cli.md
       - Configuration: guide/configuration.md
       - Output formats: guide/output-formats.md
@@ -50,6 +52,7 @@ nav:
           - 0014 Bookkeeping actions: design/adr/0014-bookkeeping-actions.md
           - 0015 Graph diff: design/adr/0015-graph-diff-by-path.md
           - 0016 Operator labels: design/adr/0016-operator-labels-from-an-ontology.md
+          - 0017 Live status: design/adr/0017-live-status-without-a-transport.md
           - Template: design/adr/template.md
   - Research:
       - research/index.md

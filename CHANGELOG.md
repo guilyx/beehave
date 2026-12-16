@@ -31,6 +31,36 @@ listed here under **Changed** or **Removed**.
   `Labels` and `apply_ontology`; `Vertex.operator`, `Condition.operator_label`,
   `Literal.operator_label`, `Analysis.ontology` and `Stats.ontology`.
 
+- Live status: `beehave.live` follows a running tree as actions. `Tracker`
+  takes node status changes, named by BT.CPP v4 UID, depth-first index,
+  stable path, BT.CPP runtime path or (as a fallback, with ambiguity
+  reported) by name, and keeps the actions that run, the last one that
+  finished, the terminal, and for each running action what can run next:
+  its outgoing edges with their guards, with operator labels when the
+  ontology has them. Each change is one status event,
+  `{"action": "a4", "status": "running"}` or `{"terminal": "SUCCESS"}`.
+  Beehave ships no transport: you feed the tracker and carry its output.
+- Conformance: a step of a run that is not an edge of the graph is reported
+  as it happened and flagged as a deviation, classified `known-approximation`
+  (a node the walk approximated accounts for it), `different-tree` or
+  `unexplained`. Beehave never guesses a position in the graph.
+- The Beehave Action Status wire format, version 1 (`Encoder`, `Decoder`):
+  a HELLO frame with 8 bytes of the graph hash, then 3 bytes per change for
+  graphs of up to 31 actions, with a sequence number to detect lost frames
+  and a STATE frame to recover from them. Specified field by field in the
+  docs, for implementations in other languages.
+- Trace lines: a versioned JSON Lines format for recorded runs, one node
+  status change per line. `beehave replay TREE --trace run.jsonl` follows a
+  trace on the graph and prints the timeline
+  (`START -> Arm ok -> TakeOff FAILED -> FAILURE`) with the next actions,
+  the status events (`-f events`) or the frames with their byte total
+  (`-f frames`, `-f binary`); `--exit-code` exits with 3 on a step that is
+  not a known approximation.
+- Example traces under `examples/aerial/traces/` and
+  `examples/mobile/traces/`.
+- Python: `Diagnostic.path`, the stable path of the node a diagnostic of the
+  walk is about. It is not in the JSON output.
+
 The graph hash, graph equality and `beehave diff` ignore operator labels, so
 none of them changes when a config gains an ontology.
 

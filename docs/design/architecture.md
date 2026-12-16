@@ -36,6 +36,8 @@ consume.
 | Render | `beehave.render` | `ActionGraph` | `str` | Text, Mermaid, Graphviz DOT, JSON. |
 | Stats | `beehave.stats` | `FlatTree` + `ActionGraph` | `Stats` | Size, reduction, longest guard, breakage. |
 
+| Track | `beehave.live` | `ActionGraph` + node status changes | status events, frames | Follow a run as actions; pack the changes for a slow link. No transport. |
+
 `beehave.analyze()` runs parse, flatten and walk in one call (and labels the
 graph when the config has an ontology), and
 `beehave.analyze_py_trees()` does the same from a py_trees tree. The CLI
@@ -132,6 +134,20 @@ project's ontology with `labels="operator"`. The labels are an annotation on
 the graph, outside its hash; JSON always carries both
 ([ADR 0016](adr/0016-operator-labels-from-an-ontology.md)).
 
+## Live status
+
+`beehave.live` uses the graph as a reference model for a run. `Tracker` is
+fed node status changes, named by the ids of `beehave.ids`, and keeps the
+action-level state: what runs, what finished, the terminal, the next actions.
+Each change is a status event. `Encoder` and `Decoder` carry those events in
+a versioned wire format, and `replay` runs a recorded trace through the
+tracker. All three are pure: the package has no clock, thread or socket, and
+no dependency. A step of the run that is not an edge of the graph is flagged
+and classified from the diagnostics, which is why a diagnostic of the walk
+records the stable path of its node
+([ADR 0017](adr/0017-live-status-without-a-transport.md),
+[Live status](../guide/live-status.md)).
+
 ## Errors and diagnostics
 
 - **Errors** (`beehave.BeehaveError` and subclasses) stop the analysis: the
@@ -154,3 +170,4 @@ See [ADR 0005](adr/0005-python-minimal-dependencies.md).
 | Support a new tree format | A new module in `beehave/parsers/` producing a `Document`. |
 | Add an output format | A new module in `beehave/render/` and an entry in `FORMATS`. |
 | Add a metric | `beehave/stats.py`. |
+| Feed live status from a runtime | Nothing in Beehave: call `beehave.live.Tracker.feed` from your adapter, or write trace lines. |
