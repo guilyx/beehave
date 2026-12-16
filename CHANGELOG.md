@@ -10,6 +10,30 @@ listed here under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Added
+
+- Gap report: `beehave lint` and `beehave.find_gaps(graph, tree)` report what
+  a reviewer would want to be told about a tree. Tree rules: a failure hidden
+  by `ForceSuccess` or `Inverter` (`masked-failure`), a child that can never
+  run (`dead-branch`), a condition checked twice in a row (`repeated-check`).
+  Graph rules: failures nothing handles (`unhandled-failure`, one finding per
+  tree), actions and a `SUCCESS` end no path reaches (`unreachable-action`,
+  `unreachable-end`), and a failed action that starts another branch of the
+  nominal path (`fall-through`): the drone example's `LandNow → Arm`. Every
+  finding names its node by stable path and source location and lists its
+  witness edges; one that rests on an approximated node says "under
+  approximation". Text, Markdown and JSON (schema `beehave.gap-report`), and
+  `--exit-code` with `--fail-on` for CI.
+- Safety actions: `safety: actions:` in `beehave.yaml` tags the actions the
+  robot relies on to stay safe. For them, a failure followed by the nominal
+  path or by `SUCCESS` is an error (`safety-fall-through`), and one with
+  nothing else tried is a warning (`unhandled-safety-failure`).
+- A rule registry (`beehave.RULES`): every lint rule has a stable ID
+  (`BH101`…), a name, a default severity, a short and a long description and
+  a help link. `lint:` in `beehave.yaml` turns a rule off or changes its
+  severity, by ID or by name.
+- `beehave.Severity` is exported.
+
 ## [0.4.0] - 2026-11-13
 
 ### Added

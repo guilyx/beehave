@@ -147,3 +147,4 @@ See [ADR 0005](adr/0005-python-minimal-dependencies.md).
 | Support a new tree format | A new module in `beehave/parsers/` producing a `Document`. |
 | Add an output format | A new module in `beehave/render/` and an entry in `FORMATS`. |
 | Add a metric | `beehave/stats.py`. |
+| Add a lint rule | A `Rule` in `beehave/rules.py` (a new ID, never a reused one), a check in `beehave/gaps.py`, tests, and a run on the public trees ([results](gap-report-results.md)). |

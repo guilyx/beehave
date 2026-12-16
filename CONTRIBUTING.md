@@ -113,6 +113,8 @@ src/beehave/
 ├── ids.py            # node paths and runtime ids (BT.CPP v4 UIDs, pre-order)
 ├── hashing.py        # content hashes of the graph and of the inlined tree
 ├── diff.py           # what changed between two action graphs
+├── gaps.py           # the gap report: lint rules on the tree and the graph
+├── rules.py          # the registry of lint rules: stable ids and descriptions
 ├── render/           # 4. Render: text, Mermaid, DOT, JSON
 ├── stats.py          # Phase 1 metrics: size, reduction, longest guard, breakage
 ├── diagnostics.py    # warnings about approximations, with source locations
@@ -120,7 +122,7 @@ src/beehave/
 ├── presets.py        # what a custom control or decorator behaves like
 ├── api.py            # beehave.analyze(): parse + flatten + walk in one call
 ├── errors.py         # the exception hierarchy
-└── cli.py            # the `beehave` command (graph, stats, trees)
+└── cli.py            # the `beehave` command (graph, stats, ids, diff, lint, trees)
 
 tests/
 ├── unit/             # one file per step, small trees written inline
