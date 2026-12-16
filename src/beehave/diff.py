@@ -4,7 +4,9 @@ Two versions of a tree rarely number their actions the same way: one action
 added near the top shifts every display ID (``a1``, ``a2``…) and every runtime
 id after it. So the diff matches vertices by their stable path
 (:attr:`beehave.NodeRef.path`), and guard terms by their condition key, never
-by numbers. Renaming a node, or moving it, changes its path. An action whose
+by numbers. A check that belongs to one node (the count of a loop) has that
+node's path in its key; when the node moved along with a moved action, the
+check is matched all the same. Renaming a node, or moving it, changes its path. An action whose
 path is the only thing that changed is reported as moved when the pairing is
 unambiguous (one action gone and one new, with the same content); otherwise it
 shows as one action removed and one added.
@@ -453,7 +455,9 @@ def diff_graphs(old: ActionGraph, new: ActionGraph) -> GraphDiff:
         if changes:
             changed_actions.append(ActionChange(key, changes))
 
-    old_transitions = _transitions(old, old_vertices)
+    # A check bound to a node that moved with its actions goes by its new key.
+    rekeyed = _moved_checks(old, new, moved)
+    old_transitions = _transitions(old, old_vertices, rekeyed)
     new_transitions = _transitions(new, new_vertices)
     added = new_transitions - old_transitions
     removed = old_transitions - new_transitions
@@ -551,20 +555,86 @@ def _vertices(graph: ActionGraph) -> dict[VertexKey, Vertex]:
     return vertices
 
 
-def _transitions(graph: ActionGraph, vertices: Mapping[VertexKey, Vertex]) -> set[Transition]:
+def _moved_checks(
+    old: ActionGraph, new: ActionGraph, moved: Mapping[VertexKey, VertexKey]
+) -> dict[str, str]:
+    """Pair the checks of nodes that moved along with a moved action.
+
+    A check that belongs to one node (the count of a loop, ``Type@path#3``)
+    is keyed by that node's stable path. When a node above the loop goes, the
+    loop's path changes, and so does its key, although the check is the same.
+    The moved actions say where such a node went: what follows the node in
+    the path of an action below it is the same in both graphs.
+
+    Like a moved action, a check is only paired when that is unambiguous: its
+    old key is gone, and its new key is new.
+
+    Returns:
+        The key in ``new`` of each such check of ``old``, by its key in ``old``.
+    """
+    went = _moved_nodes(moved)
+    old_keys = {lit.condition.key for edge in old.edges for lit in edge.guard.literals}
+    new_keys = {lit.condition.key for edge in new.edges for lit in edge.guard.literals}
+    rekeyed: dict[str, str] = {}
+    for edge in old.edges:
+        for literal in edge.guard.literals:
+            condition = literal.condition
+            path = condition.node.path if condition.node else None
+            if path not in went or condition.key in new_keys:
+                continue
+            key = condition.key.replace(f"@{path}", f"@{went[path]}", 1)
+            if key != condition.key and key in new_keys and key not in old_keys:
+                rekeyed[condition.key] = key
+    return rekeyed
+
+
+def _moved_nodes(moved: Mapping[VertexKey, VertexKey]) -> dict[str, str]:
+    """Where the nodes above each moved action went: old stable path to new.
+
+    The two paths of a moved action end the same way from some node down.
+    Every node on that common end, the action left out, moved with it. A
+    node two moved actions disagree on is left out.
+    """
+    went: dict[str, str] = {}
+    unsure: set[str] = set()
+    for before, after in moved.items():
+        old, new = before.path.split("/"), after.path.split("/")
+        same = 0
+        while same < min(len(old), len(new)) and old[-1 - same] == new[-1 - same]:
+            same += 1
+        for cut in range(1, same):
+            source, target = "/".join(old[:-cut]), "/".join(new[:-cut])
+            if went.setdefault(source, target) != target:
+                unsure.add(source)
+    return {source: target for source, target in went.items() if source not in unsure}
+
+
+def _transitions(
+    graph: ActionGraph,
+    vertices: Mapping[VertexKey, Vertex],
+    rekeyed: Mapping[str, str] | None = None,
+) -> set[Transition]:
     by_id = {vertex.id: key for key, vertex in vertices.items()}
     return {
-        _transition(edge, alternative, by_id)
+        _transition(edge, alternative, by_id, rekeyed or {})
         for edge in graph.edges
         for alternative in edge.guard.alternatives or ((),)
     }
 
 
 def _transition(
-    edge: Edge, alternative: tuple[Literal, ...], by_id: Mapping[str, VertexKey]
+    edge: Edge,
+    alternative: tuple[Literal, ...],
+    by_id: Mapping[str, VertexKey],
+    rekeyed: Mapping[str, str],
 ) -> Transition:
     # A check repeated after a blackboard write has the same key: it is one term here.
-    terms = sorted({Term(lit.condition.key, lit.positive, str(lit)) for lit in alternative})
+    terms = sorted(
+        {
+            Term(rekeyed.get(lit.condition.key, lit.condition.key), lit.positive, str(lit))
+            for lit in alternative
+        }
+    )
     outcome = edge.outcome.value if edge.outcome else None
     if edge.branch is not None:
         outcome = f"branch {edge.branch + 1}"

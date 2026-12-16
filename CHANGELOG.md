@@ -69,6 +69,14 @@ listed here under **Changed** or **Removed**.
   answer seen since the run entered the region agrees with it. A check that
   never held is still a deviation. The graph and the reference interpreter
   were right; nothing changes outside regions.
+- `beehave diff` no longer reports the count of a loop as a guard removed
+  and added when only a node above the loop changed. Removing the
+  `ForceSuccess` around the drone's survey printed
+  `guard - [fewer than 3 attempts failed]` and
+  `guard + [fewer than 3 attempts failed]` for the retry inside it: the
+  count's key holds the loop's stable path, which had moved with its
+  action. A check of a node that moved along with a moved action is now
+  matched, when that is unambiguous.
 - Version 2 documents were written by Beehave 0.5 to 0.10, not "0.5 to 0.9"
   as the 0.11.0 notes, the guides and `beehave.schema` said: 0.10.0 also
   writes `"version": 2`.

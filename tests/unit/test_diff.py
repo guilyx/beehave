@@ -501,3 +501,68 @@ def test_cli_diff_takes_raw_guards(tmp_path: Path, capsys: pytest.CaptureFixture
 
     assert "~ START --> Sequence/Arm: guard + [IsClear]\n" in simplified
     assert "~ START --> Sequence/Arm: guard + [IsClear and not IsReady]\n" in raw
+
+
+# ------------------------------------------ checks of a node that moved ---
+
+RETRIED = '<RetryUntilSuccessful num_attempts="{n}"><Fly/></RetryUntilSuccessful>'
+
+
+def test_the_count_of_a_loop_that_moved_with_its_action_is_not_a_guard_change() -> None:
+    old = f"<Sequence><Arm/><ForceSuccess>{RETRIED.format(n=3)}</ForceSuccess><Land/></Sequence>"
+    new = f"<Sequence><Arm/>{RETRIED.format(n=3)}<Land/></Sequence>"
+
+    result = diff(old, new)
+
+    # The count's key holds the loop's path, which moved with Fly: it is the same check.
+    assert result.moved_actions == (
+        (
+            action("Sequence/ForceSuccess/RetryUntilSuccessful/Fly"),
+            action("Sequence/RetryUntilSuccessful/Fly"),
+        ),
+    )
+    assert result.changed_guards == ()
+    text = result.to_text()
+    assert "fewer than 3 attempts failed" not in text
+    # What did change: the last failure used to be forced into a success.
+    fly = "Sequence/RetryUntilSuccessful/Fly"
+    assert text.splitlines()[1:3] == [
+        f"+ {fly} --[failure and 3 attempts failed]--> FAILURE",
+        f"- {fly} --[failure and 3 attempts failed]--> Sequence/Land",
+    ]
+
+
+def test_the_drone_without_its_force_success_keeps_its_retry_guard(tmp_path: Path) -> None:
+    source = (EXAMPLES / "aerial" / "drone_mission.xml").read_text(encoding="utf-8")
+    bare = source.replace("        <ForceSuccess>\n", "").replace("        </ForceSuccess>\n", "")
+    assert bare != source
+    new = tmp_path / "drone_mission.xml"
+    new.write_text(bare, encoding="utf-8")
+
+    result = diff_graphs(
+        beehave.analyze(EXAMPLES / "aerial" / "drone_mission.xml").graph,
+        beehave.analyze(new).graph,
+    )
+
+    assert result.changed_guards == ()
+    assert len(result.moved_actions) == 2
+    assert len(result.added_transitions) == len(result.removed_transitions) == 3
+
+
+def test_a_check_is_not_taken_for_another_one_that_was_already_there() -> None:
+    # The outer retry goes: the inner one gets the path, and the key, the
+    # outer one had. Its own old key cannot be told from that one, so the
+    # diff keeps to the keys as they are.
+    inner = RETRIED.format(n=3)
+    old = f"<Sequence>{RETRIED.format(n=3).replace('<Fly/>', inner)}</Sequence>"
+    new = f"<Sequence>{inner}</Sequence>"
+
+    result = diff(old, new)
+
+    assert result.changed
+    assert result.moved_actions == (
+        (
+            action("Sequence/RetryUntilSuccessful/RetryUntilSuccessful/Fly"),
+            action("Sequence/RetryUntilSuccessful/Fly"),
+        ),
+    )

@@ -71,6 +71,15 @@ ports, notes and subtrees), the diff reports a move and names the action by
 its new path everywhere else; when several could pair up, it reports them as
 removed and added. Guard terms are matched by their condition key.
 
+A check that belongs to one node has that node's path in its key: the count
+of a loop is `RetryUntilSuccessful@mission/survey/RetryUntilSuccessful#3`.
+When a node above the loop is removed or renamed, the loop's path changes
+with the paths of the actions below it. The moved actions tell the diff
+where the loop went, so its count is still the same check, and
+`fewer than 3 attempts failed` is not reported as a guard removed and added.
+As for actions, this is only done when it is unambiguous: the check's old
+key is gone and its new key is new.
+
 Both graphs have [simplified guards](guards.md) unless you pass
 `--raw-guards`, which compares one edge per way through each tree. When a
 step is in both graphs and one only gains an alternative, the new
