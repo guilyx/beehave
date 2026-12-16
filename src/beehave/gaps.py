@@ -393,8 +393,15 @@ class _Analysis:
 
     def _diagnosed(self, codes: frozenset[str]) -> list[str]:
         """The paths of the nodes a diagnostic with one of these codes is about."""
-        about = {(d.node_type, d.location) for d in self.graph.diagnostics if d.code in codes}
-        return sorted(path for node, _, path in self.nodes if (node.type, node.location) in about)
+        about = [d for d in self.graph.diagnostics if d.code in codes]
+        # The walk says which node it means; other diagnostics give a type and a place.
+        paths = {d.path for d in about if d.path is not None}
+        places = {(d.node_type, d.location) for d in about if d.path is None}
+        return sorted(
+            path
+            for node, _, path in self.nodes
+            if path in paths or (node.type, node.location) in places
+        )
 
     def enabled(self, rule: Rule) -> bool:
         return rule.id in self.severities

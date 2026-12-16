@@ -11,7 +11,7 @@ import pytest
 import beehave
 from beehave.cli import main
 from beehave.config import Bookkeeping, Config
-from beehave.diagnostics import Severity
+from beehave.diagnostics import Diagnostic, Severity
 from beehave.flatten import FlatTree, flatten
 from beehave.gaps import Finding, GapReport, find_gaps
 from beehave.graph import (
@@ -1158,6 +1158,25 @@ def test_findings_without_a_tree_node_still_render() -> None:
         "path": None,
         "location": None,
     }
+
+
+def test_an_approximated_node_is_found_by_the_path_of_its_diagnostic() -> None:
+    body = "<ReactiveFallback><Sequence><IsLow/><LandNow/></Sequence><Arm/></ReactiveFallback>"
+    xml = f'<root main_tree_to_execute="Main"><BehaviorTree ID="Main">{body}</BehaviorTree></root>'
+    flat = flatten(parse_string(xml, config=CONFIG))
+    graph = build_graph(flat)
+    (approximated,) = (d for d in graph.diagnostics if d.code == "approximated")
+    assert approximated.path == "ReactiveFallback"
+
+    def rests_on(diagnostic: Diagnostic) -> set[tuple[str, ...]]:
+        report = find_gaps(replace(graph, diagnostics=(diagnostic,)), flat, config=CONFIG)
+        return {f.approximated_by for f in report.findings}
+
+    # The path is enough, and a diagnostic without one is found by type and place as before.
+    assert rests_on(approximated) == {("ReactiveFallback",)}
+    assert rests_on(replace(approximated, node_type=None, location=None)) == {("ReactiveFallback",)}
+    assert rests_on(replace(approximated, path=None)) == {("ReactiveFallback",)}
+    assert rests_on(replace(approximated, path=None, node_type=None)) == {()}
 
 
 # ------------------------------------------------------------------- CLI ---
