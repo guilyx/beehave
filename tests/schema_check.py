@@ -83,9 +83,8 @@ def _check(
         elif keyword == "pattern":
             if isinstance(value, str) and not re.search(rule, value):
                 out.append(f"{at}: {value!r} does not match {rule}")
-        elif keyword == "minimum":
-            if _is(value, "integer") and value < rule:
-                out.append(f"{at}: {value} is less than {rule}")
+        elif keyword in {"minimum", "minItems"}:
+            out.extend(_too_small(keyword, value, rule, at))
         elif keyword == "required":
             if isinstance(value, dict):
                 out.extend(f"{at}: '{name}' is missing" for name in rule if name not in value)
@@ -115,6 +114,14 @@ def _check(
         else:
             msg = f"tests/schema_check.py does not know the keyword '{keyword}'"
             raise NotImplementedError(msg)
+
+
+def _too_small(keyword: str, value: Any, least: int, at: str) -> list[str]:
+    if keyword == "minimum" and _is(value, "integer") and value < least:
+        return [f"{at}: {value} is less than {least}"]
+    if keyword == "minItems" and isinstance(value, list) and len(value) < least:
+        return [f"{at}: has {len(value)} items, fewer than {least}"]
+    return []
 
 
 def errors_of(value: Any, schema: dict[str, Any], root: dict[str, Any]) -> list[str]:

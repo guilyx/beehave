@@ -1,7 +1,8 @@
 """The published JSON Schema of the graph document.
 
-Every example and every public tree is rendered to JSON and checked against
-the schema, in a strict form that refuses undocumented fields. The check
+Every example and every public tree is rendered to JSON, with simplified
+guards and with raw ones, and checked against the schema, in a strict form
+that refuses undocumented fields. The check
 itself is `tests/schema_check.py`; where the `jsonschema` package is
 installed it is run as well.
 """
@@ -10,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import json
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -33,9 +35,15 @@ SCHEMA_DATA = beehave.json_schema()
 STRICT = schema_check.strict(SCHEMA_DATA)
 
 
-def _document(*files: Path, tree: str | None = None, config: bool = False) -> dict[str, Any]:
+GUARDS = pytest.mark.parametrize("simplify", [True, False], ids=["simplified", "raw"])
+
+
+def _document(
+    *files: Path, tree: str | None = None, config: bool = False, simplify: bool = True
+) -> dict[str, Any]:
     settings = load_config(EXAMPLES / "beehave.yaml") if config else None
-    return to_dict(beehave.analyze(*files, tree=tree, config=settings).graph)
+    graph = beehave.analyze(*files, tree=tree, config=settings, simplify=simplify).graph
+    return to_dict(graph)
 
 
 def _public_documents() -> list[Any]:
@@ -60,7 +68,9 @@ def _assert_valid(document: dict[str, Any]) -> None:
 
 
 def test_schema_is_shipped_with_the_package_and_names_the_document() -> None:
+    assert VERSION == 2
     assert SCHEMAS["action-graph"] == f"action-graph-{VERSION}.json"
+    assert SCHEMA_DATA["title"] == "Beehave action graph, version 2"
     assert SCHEMA_DATA["$schema"] == "http://json-schema.org/draft-07/schema#"
     assert SCHEMA_DATA["$id"].endswith(f"/schema/action-graph-{VERSION}.json")
     assert SCHEMA_DATA["properties"]["schema"]["const"] == SCHEMA
@@ -86,6 +96,14 @@ def test_docs_site_serves_the_same_schema_at_its_id() -> None:
     assert SCHEMA_DATA["$id"] == f"https://guilyx.github.io/beehave/schema/{served.name}"
 
 
+def test_only_the_schema_of_the_version_that_is_written_is_shipped() -> None:
+    # Version 1 documents never had a published schema, so there is no file for it.
+    shipped = sorted(p.name for p in (ROOT / "src" / "beehave" / "schemas").glob("*.json"))
+    served = sorted(p.name for p in (ROOT / "docs" / "schema").glob("*.json"))
+
+    assert shipped == served == sorted(SCHEMAS.values()) == ["action-graph-2.json"]
+
+
 def test_published_schema_lets_unknown_fields_through() -> None:
     # The compatibility promise: a newer Beehave may add fields within one version.
     document = _document(EXAMPLE_TREES[0])
@@ -97,12 +115,44 @@ def test_published_schema_lets_unknown_fields_through() -> None:
     assert len(schema_check.errors(document, STRICT)) == 3
 
 
-def test_a_document_written_before_the_phase_view_is_still_valid() -> None:
-    # `phase_view` was added within version 1, so it cannot be required.
-    document = _document(EXAMPLE_TREES[0])
-    del document["phase_view"]
+def test_published_schema_lets_unknown_fields_through_inside_a_guard() -> None:
+    document = _document(EXAMPLES / "aerial" / "drone_mission.xml", config=True)
+    document["edges"][0]["guard"][0][0]["added_later"] = "x"
+    document["phase_view"]["edges"][0]["added_later"] = "x"
 
-    assert schema_check.errors(document, STRICT) == []
+    assert schema_check.errors(document, SCHEMA_DATA) == []
+    assert len(schema_check.errors(document, STRICT)) == 2
+
+
+def test_everything_the_renderer_writes_is_required() -> None:
+    # Version 2 is published with all of it, so a reader may rely on each field.
+    document = _document(EXAMPLES / "aerial" / "drone_mission.xml", config=True)
+
+    assert set(SCHEMA_DATA["required"]) == set(document)
+    definitions = SCHEMA_DATA["definitions"]
+    assert set(definitions["guard_term"]["required"]) == set(document["edges"][0]["guard"][0][0])
+    assert set(definitions["edge"]["required"]) == set(document["edges"][0])
+    assert set(definitions["phase_edge"]["required"]) == set(document["phase_view"]["edges"][0])
+    assert set(definitions["phase_view"]["required"]) == set(document["phase_view"])
+
+
+def test_a_version_1_document_is_refused() -> None:
+    # Version 1 had one flat list of terms per guard, and no `guards` or `epoch`.
+    document = _document(EXAMPLES / "aerial" / "drone_mission.xml", config=True)
+    document["version"] = 1
+    del document["guards"]
+    for edge in document["edges"] + document["phase_view"]["edges"]:
+        edge["guard"] = [
+            {name: value for name, value in term.items() if name != "epoch"}
+            for alternative in edge["guard"]
+            for term in alternative
+        ]
+
+    found = schema_check.errors(document, SCHEMA_DATA)
+
+    assert "$.version: 1 is not 2" in found
+    assert "$: 'guards' is missing" in found
+    assert any(line.startswith("$.edges[0].guard[0]:") and "array" in line for line in found)
 
 
 def test_every_object_of_the_schema_is_described() -> None:
@@ -124,30 +174,76 @@ def test_every_object_of_the_schema_is_described() -> None:
 
 @pytest.mark.parametrize("path", EXAMPLE_TREES, ids=lambda p: p.stem)
 @pytest.mark.parametrize("config", [False, True], ids=["plain", "ontology"])
-def test_examples_match_the_schema(path: Path, config: bool) -> None:
-    _assert_valid(_document(path, config=config))
+@GUARDS
+def test_examples_match_the_schema(path: Path, config: bool, simplify: bool) -> None:
+    document = _document(path, config=config, simplify=simplify)
+
+    _assert_valid(document)
+    assert document["guards"] == ("simplified" if simplify else "raw")
+    assert (document["phase_view"] is not None) == config
 
 
 @pytest.mark.parametrize("path", EXAMPLE_PY_TREES, ids=lambda p: f"{p.stem}-py")
-def test_py_trees_examples_match_the_schema(path: Path) -> None:
+@GUARDS
+def test_py_trees_examples_match_the_schema(path: Path, simplify: bool) -> None:
     pytest.importorskip("py_trees")
     config = load_config(EXAMPLES / "beehave.yaml")
     root = beehave.load_py_trees(f"{path}:create_root")
 
-    _assert_valid(to_dict(beehave.analyze_py_trees(root, config=config).graph))
+    _assert_valid(to_dict(beehave.analyze_py_trees(root, config=config, simplify=simplify).graph))
 
 
 @pytest.mark.parametrize(("files", "tree"), _public_documents())
-def test_public_trees_match_the_schema(files: tuple[Path, ...], tree: str | None) -> None:
-    _assert_valid(_document(*files, tree=tree))
+@GUARDS
+def test_public_trees_match_the_schema(
+    files: tuple[Path, ...], tree: str | None, simplify: bool
+) -> None:
+    _assert_valid(_document(*files, tree=tree, simplify=simplify))
 
 
-def test_a_tree_read_from_a_string_matches_the_schema() -> None:
+@pytest.mark.parametrize(("files", "tree"), _public_documents())
+@GUARDS
+def test_public_trees_with_a_phase_view_match_the_schema(
+    files: tuple[Path, ...], tree: str | None, simplify: bool
+) -> None:
+    # The public trees have no ontology; give every action a phase by its type,
+    # so the phase view of each of them is checked as well.
+    graph = beehave.analyze(*files, tree=tree, simplify=simplify).graph
+    types = sorted({v.type or "" for v in graph.actions})
+    phased = replace(
+        graph,
+        vertices=tuple(
+            replace(v, operator=beehave.Operator(phase=f"P{types.index(v.type) % 3}"))
+            if v.type is not None
+            else v
+            for v in graph.vertices
+        ),
+    )
+
+    document = to_dict(phased)
+
+    _assert_valid(document)
+    assert (document["phase_view"] is None) == (not graph.actions)
+
+
+def test_a_guard_with_alternatives_matches_the_schema() -> None:
+    files = (PUBLIC / "v4/auto-apms/auto_apms_mission/config/orchestrator_base.xml",)
+    simplified, raw = _document(*files), _document(*files, simplify=False)
+
+    assert (len(simplified["edges"]), len(raw["edges"])) == (34, 101)
+    assert max(len(edge["guard"]) for edge in simplified["edges"]) == 2
+    assert max(len(edge["guard"]) for edge in raw["edges"]) == 1
+    _assert_valid(simplified)
+    _assert_valid(raw)
+
+
+@GUARDS
+def test_a_tree_read_from_a_string_matches_the_schema(simplify: bool) -> None:
     # No file name, so locations have `file: null`.
     document = beehave.parse_string(tree_xml("<Sequence><A/><B/></Sequence>"))
     graph = beehave.build_graph(beehave.flatten(document))
 
-    _assert_valid(to_dict(graph))
+    _assert_valid(to_dict(beehave.simplify_guards(graph) if simplify else graph))
 
 
 # ------------------------------------------------- the schema says no too ---
@@ -167,8 +263,10 @@ def _break(document: dict[str, Any], path: list[str | int], value: Any) -> dict[
 
 BROKEN: list[tuple[list[str | int], Any, str]] = [
     (["schema"], "something.else", "is not 'beehave.action-graph'"),
-    (["version"], 2, "is not 1"),
-    (["version"], True, "is not 1"),
+    (["version"], 1, "is not 2"),
+    (["version"], True, "is not 2"),
+    (["guards"], ..., "'guards' is missing"),
+    (["guards"], "minimal", "is not one of"),
     (["graph_hash"], "md5:abc", "does not match"),
     (["tree_hash"], 7, "matches 0 of the 2 alternatives"),
     (["nodes"], ..., "'nodes' is missing"),
@@ -180,10 +278,20 @@ BROKEN: list[tuple[list[str | int], Any, str]] = [
     (["nodes", 1, "operator"], {"label": "x"}, "matches 0 of the 2 alternatives"),
     (["edges", 0, "outcome"], "skipped", "is not one of"),
     (["edges", 0, "to"], ..., "'to' is missing"),
-    (["edges", 0, "guard", 0, "holds"], "yes", "is not of type boolean"),
+    (["edges", 0, "guard", 0, 0, "holds"], "yes", "is not of type boolean"),
+    (["edges", 0, "guard", 0, 0, "epoch"], ..., "'epoch' is missing"),
+    (["edges", 0, "guard", 0, 0, "epoch"], -1, "is less than 0"),
+    (["edges", 0, "guard", 0, 0, "text"], ..., "'text' is missing"),
+    (["edges", 0, "guard", 0, 0, "operator_label"], ..., "'operator_label' is missing"),
+    (["edges", 0, "guard", 0], [], "fewer than 1"),
+    (["edges", 0, "guard", 0], {"condition": "C"}, "is not of type array"),
+    (["edges", 0, "guard"], None, "is not of type array"),
     (["diagnostics", 0, "severity"], "fatal", "is not one of"),
     (["diagnostics", 0, "location", "line"], "12", "matches 0 of the 2 alternatives"),
+    (["phase_view"], ..., "'phase_view' is missing"),
     (["phase_view"], [], "matches 0 of the 2 alternatives"),
+    (["phase_view", "edges", 0, "guard", 0], [], "matches 0 of the 2 alternatives"),
+    (["phase_view", "edges", 0, "guard", 0, 0, "epoch"], ..., "matches 0 of the 2 alternatives"),
     (["phase_view", "unphased"], ..., "matches 0 of the 2 alternatives"),
     (["phase_view", "nodes", 1, "actions"], ..., "matches 0 of the 2 alternatives"),
     (["phase_view", "nodes", 1, "visit"], 0, "matches 0 of the 2 alternatives"),

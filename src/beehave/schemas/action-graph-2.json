@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://guilyx.github.io/beehave/schema/action-graph-1.json",
-  "title": "Beehave action graph, version 1",
+  "$id": "https://guilyx.github.io/beehave/schema/action-graph-2.json",
+  "title": "Beehave action graph, version 2",
   "description": "What `beehave graph -f json` writes: the actions of a behavior tree, the transitions between them and the guards on those transitions. `version` is the major version. Within one major version fields are only added, so a reader must ignore the fields it does not know.",
   "type": "object",
   "required": [
@@ -11,9 +11,11 @@
     "source_format",
     "graph_hash",
     "tree_hash",
+    "guards",
     "nodes",
     "edges",
-    "diagnostics"
+    "diagnostics",
+    "phase_view"
   ],
   "properties": {
     "schema": {
@@ -22,7 +24,7 @@
     },
     "version": {
       "description": "The major version of the document type.",
-      "const": 1
+      "const": 2
     },
     "tree": {
       "description": "The ID of the tree the graph was built from.",
@@ -33,12 +35,16 @@
       "type": "string"
     },
     "graph_hash": {
-      "description": "The content hash of the graph: vertices, edges and guards. Labels of the ontology and phases are not part of it.",
+      "description": "The content hash of the graph: vertices, edges and guards, as this document has them. A document with simplified guards and one with raw guards of the same tree have different hashes. Labels of the ontology and phases are not part of it.",
       "$ref": "#/definitions/hash"
     },
     "tree_hash": {
       "description": "The content hash of the tree with its subtrees inlined, if known.",
       "oneOf": [{ "$ref": "#/definitions/hash" }, { "type": "null" }]
+    },
+    "guards": {
+      "description": "How the guards of `edges` are given. `simplified`: the transitions between two nodes with the same outcome are merged into one, and its guard is minimised. `raw`: one transition per way through the tree, each with the checks made on that way, so every guard has at most one alternative. A closed list.",
+      "enum": ["simplified", "raw"]
     },
     "nodes": {
       "description": "The vertices: `start`, the actions in document order, then the ends.",
@@ -56,7 +62,7 @@
       "items": { "$ref": "#/definitions/diagnostic" }
     },
     "phase_view": {
-      "description": "The graph collapsed into the task phases of the project's ontology; `null` when no action has a phase. Added after the first release of version 1, so a reader must accept documents without it.",
+      "description": "The graph collapsed into the task phases of the project's ontology; `null` when no action has a phase.",
       "oneOf": [{ "$ref": "#/definitions/phase_view" }, { "type": "null" }]
     }
   },
@@ -138,7 +144,7 @@
       }
     },
     "edge": {
-      "description": "When `from` ends with `outcome` and every term of `guard` is met, the next action is `to`.",
+      "description": "When `from` ends with `outcome` and `guard` holds, the next action is `to`.",
       "type": "object",
       "required": ["from", "to", "outcome", "guard"],
       "properties": {
@@ -152,26 +158,37 @@
       }
     },
     "guard": {
-      "description": "The guard language: a conjunction of terms. The empty guard always holds.",
+      "description": "The guard language: a formula over checks, as a list of alternatives. The guard holds when every term of at least one alternative is met. The empty list is no guard: it always holds.",
       "type": "array",
+      "items": { "$ref": "#/definitions/guard_alternative" }
+    },
+    "guard_alternative": {
+      "description": "A conjunction: terms that must all be met, in the order the tree makes the checks. Never empty.",
+      "type": "array",
+      "minItems": 1,
       "items": { "$ref": "#/definitions/guard_term" }
     },
     "guard_term": {
-      "description": "One check that must hold (`holds: true`) or must not hold.",
+      "description": "One check that must hold (`holds: true`) or must not hold. Two terms are about the same check, and always agree, only when they have the same `key` and the same `epoch`.",
       "type": "object",
-      "required": ["condition", "key", "holds", "tree_node", "operator_label"],
+      "required": ["condition", "key", "epoch", "holds", "text", "tree_node", "operator_label"],
       "properties": {
         "condition": {
           "description": "How the tree names the check.",
           "type": "string"
         },
         "key": {
-          "description": "The identity of the check: two terms with the same key always agree within a tick.",
+          "description": "The identity of what is checked: the condition's type and port values, or the script.",
           "type": "string"
+        },
+        "epoch": {
+          "description": "How many blackboard writes come before the check on the way from the transition's source. The same `key` at two epochs is two checks: the write may have changed the answer.",
+          "type": "integer",
+          "minimum": 0
         },
         "holds": { "type": "boolean" },
         "text": {
-          "description": "The term in the tree's words, already negated when `holds` is false: what the text output shows, e.g. `not IsBatteryOK`. Added after the first release of version 1.",
+          "description": "The term in the tree's words, already negated when `holds` is false: what the text output shows, e.g. `not IsBatteryOK`.",
           "type": "string"
         },
         "tree_node": { "$ref": "#/definitions/tree_node" },
@@ -260,15 +277,15 @@
           "enum": ["success", "failure", null]
         },
         "guard": {
-          "description": "The terms every merged transition requires.",
+          "description": "What holds whenever the mission goes this way: a formula in the same guard language as a transition's. Every transition the edge stands for requires at least this. Merged and minimised like a simplified guard, also when `guards` is `raw`.",
           "$ref": "#/definitions/guard"
         },
         "exact": {
-          "description": "Whether `guard` is the whole guard of each merged transition. When false, each requires more terms: look at `transitions`.",
+          "description": "Whether `guard` is the whole condition. When true, each action the edge leaves from goes on to the box `to` exactly when `guard` holds. When false, those actions require different things, or more checks than Beehave merges, and `guard` has only the terms they all require: look at `transitions` for the rest.",
           "type": "boolean"
         },
         "transitions": {
-          "description": "The transitions the edge stands for, as indexes into the document's `edges`.",
+          "description": "The transitions the edge stands for, as indexes into the document's `edges` (merged transitions when `guards` is `simplified`, ways through the tree when it is `raw`).",
           "type": "array",
           "items": { "type": "integer", "minimum": 0 }
         }

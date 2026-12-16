@@ -15,6 +15,10 @@ documents it describes. Within one version fields are only added, and the
 schema lets unknown fields through, so a reader must ignore the fields it does
 not know. Removing, renaming or redefining a field gives a new version and a
 new file.
+
+Only the schema of the version this Beehave writes is shipped. Version 1 of
+the action graph (a guard as one flat list of terms) was never published as a
+schema, so there is no ``action-graph-1.json``.
 """
 
 from __future__ import annotations
@@ -25,7 +29,7 @@ from typing import Any
 
 from beehave.errors import BeehaveError
 
-SCHEMAS = {"action-graph": "action-graph-1.json"}
+SCHEMAS = {"action-graph": "action-graph-2.json"}
 """Schema file by document name. ``action-graph`` is ``beehave graph -f json``."""
 
 
