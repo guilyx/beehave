@@ -880,3 +880,32 @@ def test_replay_refuses_a_sync_period_that_is_not_a_finite_positive_number(
 
     assert info.value.code == 2
     assert "--sync-period: must be a finite number of seconds, 0 or more" in capsys.readouterr().err
+
+
+def test_a_trace_line_nested_too_deeply_is_a_trace_error() -> None:
+    text = HEADER + "[" * 100_000 + "]" * 100_000 + "\n"
+
+    with pytest.raises(TraceError, match=r"trace:2: not a trace line \(nested too deeply\)"):
+        parse_trace(text)
+
+
+def test_a_number_with_thousands_of_digits_is_a_trace_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # What Python does since it limits the digits of a number it reads from text.
+    def too_long(_text: str) -> object:
+        raise ValueError("Exceeds the limit (4300 digits) for integer string conversion")
+
+    monkeypatch.setattr("beehave.live.trace.json.loads", too_long)
+    text = HEADER + '{"node": ' + "9" * 5000 + ', "status": "RUNNING"}\n'
+
+    with pytest.raises(TraceError, match=r"trace:1: not a trace line \(a number in it is too"):
+        parse_trace(text)
+
+
+def test_a_trace_file_that_is_not_utf8_is_a_trace_error(tmp_path: Path) -> None:
+    path = tmp_path / "run.jsonl"
+    path.write_bytes(b'{"beehave-trace": 1}\n\xff\n')
+
+    with pytest.raises(TraceError, match=r"cannot read the trace .*: it is not UTF-8"):
+        load_trace(path)

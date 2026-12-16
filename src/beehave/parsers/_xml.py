@@ -13,6 +13,10 @@ from xml.parsers import expat
 from beehave.errors import ParseError
 from beehave.model import SourceLocation
 
+MAX_DEPTH = 256
+"""The most elements one inside the other. The deepest public tree in the test
+corpus nests 14; the readers after this one go down a tree one call per level."""
+
 
 @dataclass
 class Element:
@@ -35,7 +39,9 @@ def read_xml(data: str | bytes, source: str | None) -> Element:
         The root element.
 
     Raises:
-        ParseError: If the XML is not well-formed or declares a DOCTYPE.
+        ParseError: If the XML is not well-formed, declares a DOCTYPE, is in
+            an encoding the parser does not read, or nests elements more than
+            :data:`MAX_DEPTH` deep.
     """
     parser = expat.ParserCreate()
     stack: list[Element] = []
@@ -43,6 +49,9 @@ def read_xml(data: str | bytes, source: str | None) -> Element:
 
     def start(tag: str, attrs: dict[str, str]) -> None:
         element = Element(tag, attrs, parser.CurrentLineNumber)
+        if len(stack) >= MAX_DEPTH:
+            msg = f"elements are nested more than {MAX_DEPTH} deep"
+            raise ParseError(msg, SourceLocation(source, element.line))
         (stack[-1].children if stack else roots).append(element)
         stack.append(element)
 
@@ -64,4 +73,9 @@ def read_xml(data: str | bytes, source: str | None) -> Element:
         location = SourceLocation(source, exc.lineno)
         msg = f"not well-formed XML: {expat.errors.messages[exc.code]}"
         raise ParseError(msg, location) from exc
+    except (ValueError, LookupError) as exc:
+        # The encoding the file declares: one Python does not know (LookupError),
+        # one expat cannot be given (multi-byte ones), or bytes that are not in it.
+        msg = f"cannot read the XML in the encoding it declares: {exc}"
+        raise ParseError(msg, SourceLocation(source, 1)) from exc
     return roots[0]

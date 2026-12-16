@@ -118,12 +118,18 @@ def flatten(
 
     Raises:
         TreeSelectionError: If no valid tree is selected.
-        FlattenError: If a subtree is missing or includes itself, or if the
-            flattened tree would have more than ``max_nodes`` nodes.
+        FlattenError: If a subtree is missing or includes itself, if the
+            flattened tree would have more than ``max_nodes`` nodes, or if it
+            is nested too deeply for Python's stack.
     """
     tree_id = select_tree(document, tree_id)
     flattener = _Flattener(document, max_nodes)
-    root = flattener.inline(document.trees[tree_id].root, _ROOT_SCOPE, (tree_id,))
+    try:
+        root = flattener.inline(document.trees[tree_id].root, _ROOT_SCOPE, (tree_id,))
+    except RecursionError:
+        # Subtrees inside subtrees add up: each file may be within the reader's limit.
+        msg = "the tree is nested too deeply once its subtrees are inlined; it is not analysed"
+        raise FlattenError(msg, document.trees[tree_id].location) from None
     return FlatTree(tree_id, root, document.format, tuple(flattener.diagnostics))
 
 

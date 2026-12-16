@@ -66,6 +66,25 @@ listed here under **Changed** or **Removed**.
   on.
 - `beehave replay --sync-period` refuses `nan`, `inf` and negative numbers
   as a usage error.
+- Input that used to end in a Python traceback is now a one-line error and
+  exit code 1:
+  - a tree file in an encoding the XML parser does not read (`UTF-7`,
+    `shift_jis`, an unknown name) is a `ParseError`;
+  - elements nested more than 256 deep are a `ParseError` with the line
+    (the deepest public tree in the test corpus nests 14), and a tree that
+    is too deep for a later step is a `FlattenError` or a `BeehaveError`
+    instead of a `RecursionError`. Before, between about 100 and 320 levels
+    worked, depending on the nodes and on how deep the caller already was;
+  - a config file that is not UTF-8, is nested too deeply or holds a number
+    YAML cannot build is a `ConfigError`;
+  - a trace line that is nested too deeply or holds a number with thousands
+    of digits, and a trace file that is not UTF-8, are a `TraceError`;
+  - `-o` into a folder that does not exist, on every command, is
+    `cannot write FILE: No such file or directory`.
+- A transition whose guard is one way through thousands of checks is
+  simplified without recursing once per check.
+- An error or warning that quotes several lines (a YAML syntax error) is
+  printed on one line, with `\n` where the lines broke.
 
 ## [0.11.0] - 2026-12-16
 

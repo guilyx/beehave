@@ -406,3 +406,79 @@ def test_replay_cannot_send_control_characters_from_a_trace_or_a_tree(
     assert "does not have: \\x1b]0;pwned title\\x07\\x1b[2K\\rbeehave: all steps" in captured.err
     _no_control(captured.out)
     _no_control(captured.err)
+
+
+# -------------------------------------------- no traceback on bad input ---
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["graph", DRONE],
+        ["graph", DRONE, "-f", "json"],
+        ["lint", DRONE, "-q"],
+        ["diff", DRONE, DRONE],
+        ["replay", DRONE, "--trace", str(EXAMPLES / "aerial" / "traces" / "nominal.jsonl"), "-q"],
+        [
+            "replay",
+            DRONE,
+            "--trace",
+            str(EXAMPLES / "aerial" / "traces" / "nominal.jsonl"),
+            "-q",
+            "-f",
+            "binary",
+        ],
+        ["schema"],
+    ],
+)
+def test_an_output_file_that_cannot_be_written_is_an_error_not_a_traceback(
+    command: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "missing" / "out.txt"
+
+    assert main([*command, "-o", str(out)]) == 1
+
+    err = capsys.readouterr().err.splitlines()[-1]
+    assert err.startswith(f"beehave: error: cannot write {out}: ")
+    assert "No such file or directory" in err
+
+
+def test_a_tree_nested_too_deeply_for_a_later_step_is_an_error_not_a_traceback(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tree = tmp_path / "t.xml"
+    body = "<ReactiveSequence><Condition ID='C'/>" * 250 + "<A/>" + "</ReactiveSequence>" * 250
+    tree.write_text(f"<root><BehaviorTree ID='M'>{body}</BehaviorTree></root>", encoding="utf-8")
+
+    assert main(["graph", str(tree)]) == 1
+    assert capsys.readouterr().err == "beehave: error: tree 'M' is nested too deeply to analyse\n"
+    assert main(["trees", str(tree)]) == 0
+
+
+def test_running_out_of_stack_anywhere_is_an_error_not_a_traceback(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def out_of_stack(*_args: object, **_kwargs: object) -> None:
+        raise RecursionError
+
+    monkeypatch.setattr("beehave.cli.find_gaps", out_of_stack)
+
+    assert main(["lint", DRONE, "-q"]) == 1
+    assert capsys.readouterr().err == (
+        "beehave: error: the input is nested too deeply to analyse\n"
+    )
+
+
+def test_a_tree_in_an_encoding_the_parser_cannot_read_is_an_error_not_a_traceback(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tree = tmp_path / "t.xml"
+    tree.write_text(
+        '<?xml version="1.0" encoding="UTF-7"?><root><BehaviorTree ID="M"><A/></BehaviorTree>'
+        "</root>",
+        encoding="ascii",
+    )
+
+    for command in ("graph", "trees", "lint", "stats", "ids"):
+        assert main([command, str(tree)]) == 1
+        assert "t.xml:1: cannot read the XML in the encoding" in capsys.readouterr().err

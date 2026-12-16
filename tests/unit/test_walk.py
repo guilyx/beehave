@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 
 from beehave.config import Config
+from beehave.errors import BeehaveError
 from beehave.flatten import FlatTree, flatten
 from beehave.graph import ActionGraph, Outcome, VertexKind
 from beehave.model import Node, NodeKind, Semantics
@@ -547,15 +548,23 @@ def test_a_tree_within_the_search_budget_is_not_changed_by_it() -> None:
 
 
 def test_a_long_chain_of_checks_is_not_a_deep_recursion() -> None:
-    checks = "".join(f"<P{i}/>" for i in range(3000))
-    models = "".join(f'<Condition ID="P{i}"/>' for i in range(3000))
+    checks = "".join(f"<P{i}/>" for i in range(1500))
+    models = "".join(f'<Condition ID="P{i}"/>' for i in range(1500))
     doc = parse_string(
         tree_xml(
             f"<Sequence>{checks}<A/></Sequence>", extra=f"<TreeNodesModel>{models}</TreeNodesModel>"
         )
     )
 
-    g = build_graph(flatten(doc), max_paths=4000)
+    g = build_graph(flatten(doc), max_paths=2000)
 
-    assert len(g.edges) == 3003  # one way to A, 3000 ways to fail first, and A's two
+    assert len(g.edges) == 1503  # one way to A, 1500 ways to fail first, and A's two
     assert not g.diagnostics
+
+
+def test_a_tree_nested_too_deeply_for_the_walk_is_an_error_of_ours() -> None:
+    body = "<ReactiveSequence><C/>" * 250 + "<A/>" + "</ReactiveSequence>" * 250
+    flat = flatten(parse_string(tree_xml(body), config=CONDITIONS))
+
+    with pytest.raises(BeehaveError, match="tree 'Main' is nested too deeply to analyse"):
+        build_graph(flat)

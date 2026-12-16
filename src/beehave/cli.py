@@ -38,7 +38,7 @@ from beehave.errors import BeehaveError
 from beehave.gaps import find_gaps
 from beehave.hashing import graph_hash, tree_hash
 from beehave.ids import IdScheme, runtime_ids
-from beehave.live import DEFAULT_SYNC_PERIOD, load_trace, parse_trace, replay
+from beehave.live import DEFAULT_SYNC_PERIOD, TraceError, load_trace, parse_trace, replay
 from beehave.parsers import parse_file
 from beehave.parsers.pytrees import from_py_trees, load_py_trees
 from beehave.phases import require_phase_view
@@ -67,8 +67,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         return int(args.run(args))
     except BeehaveError as exc:
-        print(f"beehave: error: {visible(str(exc))}", file=sys.stderr)
-        return 1
+        message = str(exc)
+    except RecursionError:
+        message = "the input is nested too deeply to analyse"
+    except OSError as exc:
+        # Reading is reported where it happens; what is left is writing the output.
+        where = f" {exc.filename}" if exc.filename else ""
+        message = f"cannot write{where}: {exc.strerror or exc}"
+    print(f"beehave: error: {visible(message)}", file=sys.stderr)
+    return 1
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -492,7 +499,11 @@ def _diff(args: argparse.Namespace) -> int:
 def _replay(args: argparse.Namespace) -> int:
     result = _analysis(args)
     if str(args.trace) == "-":
-        trace = parse_trace(sys.stdin.read(), name="<stdin>")
+        try:
+            text = sys.stdin.read()
+        except (OSError, UnicodeDecodeError) as exc:
+            raise TraceError(f"cannot read the trace from standard input: {exc}") from exc
+        trace = parse_trace(text, name="<stdin>")
     else:
         trace = load_trace(args.trace)
     run = replay(result.graph, result.tree, trace)

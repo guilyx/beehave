@@ -197,6 +197,12 @@ def load_config(path: str | Path) -> Config:
     except yaml.YAMLError as exc:
         msg = f"{path} is not valid YAML: {exc}"
         raise ConfigError(msg) from exc
+    except RecursionError:
+        msg = f"{path} is not a valid config: it is nested too deeply"
+        raise ConfigError(msg) from None
+    except ValueError as exc:  # not UTF-8, or a value YAML cannot build (a huge number)
+        msg = f"{path} is not a valid config: {exc}"
+        raise ConfigError(msg) from exc
     return config_from_dict(data, source=str(path), base_dir=path.parent)
 
 

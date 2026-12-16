@@ -53,6 +53,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from beehave.diagnostics import Diagnostic, Severity
+from beehave.errors import BeehaveError
 from beehave.graph import (
     FAILURE,
     SKIPPED,
@@ -306,10 +307,18 @@ def build_graph(
 
     Returns:
         The action graph.
+
+    Raises:
+        beehave.BeehaveError: If the tree is nested too deeply for Python's stack.
     """
-    walker = _Walker(node_refs(flat), memory=flat.format != "py_trees", format=flat.format)
-    entry = walker.compile(flat.root, (), SUCCESS, FAILURE, SKIPPED, _Ctx())
-    return walker.finish(flat, entry, max_paths, max_steps)
+    try:
+        walker = _Walker(node_refs(flat), memory=flat.format != "py_trees", format=flat.format)
+        entry = walker.compile(flat.root, (), SUCCESS, FAILURE, SKIPPED, _Ctx())
+        return walker.finish(flat, entry, max_paths, max_steps)
+    except RecursionError:
+        # The walk goes down the tree a few calls per level.
+        msg = f"tree '{flat.id}' is nested too deeply to analyse"
+        raise BeehaveError(msg) from None
 
 
 @dataclass
