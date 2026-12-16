@@ -22,6 +22,7 @@ from experiments.ltl.model import (
     Witness,
     assumptions,
     render_witness,
+    satisfiable,
 )
 from experiments.ltl.rules import Event, Rule, RuleError, load_rules, parse_rules
 from experiments.ltl.smv import TOTAL, export_smv
@@ -36,6 +37,7 @@ from beehave.graph import (
     ActionGraph,
     Condition,
     Edge,
+    Guard,
     Literal,
     Outcome,
     Vertex,
@@ -83,14 +85,31 @@ CASES = {
     ),
 }
 FORMATS = (".xml", "_v4.xml")
-RawEdge = tuple[str, str, Outcome | None, tuple[tuple[str, bool], ...]]
-"""An edge written by hand: source, target, outcome, guard as (condition, value) pairs."""
+RawEdge = tuple[str, str, Outcome | None, "tuple[tuple[str, bool], ...] | Guard"]
+"""An edge written by hand: source, target, outcome, and a guard.
+
+The guard is a :class:`Guard`, or (condition, value) pairs that must all hold.
+"""
+# A public tree whose simplified guards have two alternatives and read
+# conditions again after blackboard writes (epochs 0 to 2).
+MERGED = ROOT / "tests/fixtures/public/v4/auto-apms/auto_apms_mission/config/orchestrator_base.xml"
 
 
-def example(name: str, suffix: str = ".xml") -> tuple[ActionGraph, tuple[Rule, ...]]:
+def example(
+    name: str, suffix: str = ".xml", *, simplify: bool = True
+) -> tuple[ActionGraph, tuple[Rule, ...]]:
     tree, _ = CASES[name]
-    graph = beehave.analyze(EXAMPLES / f"{tree}{suffix}").graph
+    graph = beehave.analyze(EXAMPLES / f"{tree}{suffix}", simplify=simplify).graph
     return graph, load_rules(RULES / f"{name}.yaml")
+
+
+def check(key: str, epoch: int = 0) -> Condition:
+    return Condition(key, key, epoch=epoch)
+
+
+def any_of(*alternatives: tuple[tuple[str, bool, int], ...]) -> Guard:
+    """Build a guard from alternatives of (condition, value, epoch) terms."""
+    return Guard(tuple(tuple(Literal(check(k, e), v) for k, v, e in alt) for alt in alternatives))
 
 
 def make_graph(actions: int, edges: list[RawEdge]) -> ActionGraph:
@@ -108,7 +127,14 @@ def make_graph(actions: int, edges: list[RawEdge]) -> ActionGraph:
         "test",
         tuple(vertices),
         tuple(
-            Edge(source, target, outcome, tuple(Literal(Condition(k, k), v) for k, v in guard))
+            Edge(
+                source,
+                target,
+                outcome,
+                guard
+                if isinstance(guard, Guard)
+                else Guard.all_of(*(Literal(check(k), v) for k, v in guard)),
+            )
             for source, target, outcome, guard in edges
         ),
     )
@@ -195,10 +221,12 @@ def test_a_free_form_rule_has_no_events() -> None:
 # ------------------------------------------------------- explicit check ---
 
 
+@pytest.mark.parametrize("simplify", [True, False], ids=["simplified", "raw"])
 @pytest.mark.parametrize("suffix", FORMATS)
 @pytest.mark.parametrize("name", CASES)
-def test_explicit_verdicts_on_the_examples(name: str, suffix: str) -> None:
-    graph, rules = example(name, suffix)
+def test_explicit_verdicts_on_the_examples(name: str, suffix: str, simplify: bool) -> None:
+    graph, rules = example(name, suffix, simplify=simplify)
+    assert graph.simplified is simplify
     expected = {
         rule_id: UNSUPPORTED if "(" in str(r) else status
         for (rule_id, status), r in zip(CASES[name][1].items(), rules, strict=True)
@@ -288,6 +316,72 @@ def test_contradictory_guards_cannot_be_taken() -> None:
     assert check_rule(graph, rule("precedence", "FAILURE", "A1")).status == HOLDS
 
 
+def test_a_guard_with_alternatives_can_be_taken_when_one_of_them_can() -> None:
+    dead = (("C", True, 0), ("C", False, 0))
+    assert not satisfiable(any_of(dead))
+    assert satisfiable(any_of(dead, (("D", True, 0),)))
+    assert satisfiable(Guard())
+    # START goes to A1 when C or D holds, and nowhere otherwise: a gap.
+    graph = make_graph(
+        1,
+        [
+            (START, "a1", None, any_of((("C", True, 0),), (("C", False, 0), ("D", True, 0)))),
+            ("a1", SUCCESS, OK, ()),
+            ("a1", FAILURE, FAIL, ()),
+        ],
+    )
+    system = kripke(graph)
+    assert system.gaps == ((START, None),)
+    assert (NO_EDGE, OK) in system.successors[(START, OK)]
+    # With the missing case drawn, the guards cover everything.
+    whole = make_graph(
+        1,
+        [
+            *((e.source, e.target, e.outcome, e.guard) for e in graph.edges),
+            (START, FAILURE, None, (("C", False), ("D", False))),
+        ],
+    )
+    assert kripke(whole).gaps == ()
+
+
+def test_a_condition_read_after_a_write_is_another_check() -> None:
+    # "C and not C" cannot hold when both read the same value, and can when a
+    # blackboard write lies between the two reads.
+    assert not satisfiable(any_of((("C", True, 0), ("C", False, 0))))
+    assert satisfiable(any_of((("C", True, 0), ("C", False, 1))))
+    graph = make_graph(
+        1,
+        [
+            (START, "a1", None, any_of((("C", True, 0), ("C", False, 1)))),
+            (START, FAILURE, None, any_of((("C", False, 0),), (("C", True, 1),))),
+            ("a1", SUCCESS, OK, ()),
+            ("a1", FAILURE, FAIL, ()),
+        ],
+    )
+    system = kripke(graph)
+    assert ("a1", OK) in system.successors[(START, OK)]
+    assert system.gaps == ()
+    model = export_smv(graph)
+    assert model.conditions == {"c1": check("C"), "c2": check("C", 1)}
+    assert "--   c1 = C\n" in model.body
+    assert "--   c2 = C  (after 1 blackboard write(s))\n" in model.body
+    assert "(state = start & c1 & !c2 & next(state) = a1)" in model.body
+    assert "(state = start & (!c1 | c2) & next(state) = failure)" in model.body
+
+
+@pytest.mark.parametrize("tree", [MERGED, *(EXAMPLES / f"{t}.xml" for t, _ in CASES.values())])
+def test_the_raw_and_the_simplified_graph_give_the_same_model(tree: Path) -> None:
+    simplified = beehave.analyze(tree).graph
+    raw = beehave.analyze(tree, simplify=False).graph
+    assert kripke(simplified) == kripke(raw)
+    if tree == MERGED:
+        assert (len(raw.edges), len(simplified.edges)) == (101, 34)
+        assert max(len(e.guard.alternatives) for e in simplified.edges) == 2
+        assert {c.epoch for c in export_smv(simplified).conditions.values()} == {0, 1, 2}
+        assert len(export_smv(raw).conditions) == 15
+        assert len(export_smv(simplified).conditions) == 10
+
+
 def test_guard_coverage_is_not_enumerated_past_the_cap() -> None:
     guard = tuple((f"C{n}", True) for n in range(MAX_GAP_ATOMS + 1))
     assert kripke(make_graph(1, [(START, "a1", None, guard)])).gaps == (
@@ -313,7 +407,8 @@ def test_the_smv_model_names_states_outcomes_and_conditions() -> None:
     assert "  outcome : {succeeded, failed};" in body
     assert "(state = a3 & outcome = succeeded & !c2 & next(state) = a6)" in body
     assert "| (!resting & !can_move & next(state) = no_edge)" in body
-    assert model.conditions == {"c1": "IsBatteryCritical()", "c2": "IsBatteryOK()"}
+    assert model.conditions == {"c1": check("IsBatteryCritical()"), "c2": check("IsBatteryOK()")}
+    assert [c.label for c in model.conditions.values()] == ["IsBatteryCritical", "IsBatteryOK"]
     assert model.specs[TOTAL] == "INVARSPEC NAME guards_total := state != no_edge;"
     assert model.specs["arm-before-takeoff"].endswith(
         "LTLSPEC NAME r1_arm_before_takeoff := "
@@ -342,6 +437,54 @@ def test_free_form_atoms() -> None:
     )
     with pytest.raises(RuleError, match="no condition named 'IsRaining'"):
         export_smv(graph, [Rule("r", "ltl", formula="G cond(IsRaining)")])
+    with pytest.raises(RuleError, match="no condition named 'IsStuck@1'"):
+        export_smv(graph, [Rule("r", "ltl", formula="G cond(IsStuck@1)")])
+    assert (
+        export_smv(graph, [Rule("r", "ltl", formula="G cond(IsStuck@0)")])
+        .specs["r"]
+        .endswith(":= G c2;")
+    )
+    assert (
+        export_smv(graph, [Rule("r", "ltl", formula="F at(Fly@1)")])
+        .specs["r"]
+        .endswith(":= F FALSE;")
+    )
+
+
+def test_a_free_form_rule_names_a_check_by_its_epoch() -> None:
+    graph = make_graph(
+        1,
+        [
+            (START, "a1", None, any_of((("C", True, 0),), (("C", True, 1),))),
+            ("a1", SUCCESS, OK, ()),
+        ],
+    )
+
+    def spec(formula: str) -> str:
+        return export_smv(graph, [Rule("r", "ltl", formula=formula)]).specs["r"]
+
+    assert "(state = start & (c1 | c2) & next(state) = a1)" in export_smv(graph).body
+    assert spec("G (cond(C@0) | cond(C @ 1))").endswith(":= G (c1 | c2);")
+    with pytest.raises(RuleError, match=r"before and after a blackboard write.*cond\(C@0\)"):
+        spec("G cond(C)")
+
+
+def test_a_guard_with_alternatives_is_written_as_a_disjunction_of_conjunctions() -> None:
+    model = export_smv(beehave.analyze(MERGED).graph)
+    body = model.body
+    assert "(state = start & ((c1 & c2) | (!c1 & !c3 & c4)) & next(state) = success)" in body
+    assert "& outcome = succeeded & ((c6 & c7) | (!c6 & !c8 & c2)) & next(state) = success)" in body
+    # An alternative of one term needs no parentheses of its own.
+    assert "(state = a6 & outcome = failed & (c10 | !c7) & next(state) = failure)" in body
+    # One condition at three epochs is three variables.
+    assert [
+        n for n, c in model.conditions.items() if c.label == "contingency_inactive == true"
+    ] == [
+        "c2",
+        "c4",
+        "c7",
+    ]
+    assert "--   c4 = contingency_inactive == true  (after 2 blackboard write(s))" in body
 
 
 def test_an_empty_graph_still_exports() -> None:
@@ -376,7 +519,8 @@ Trace Type: Counterexample
 
 
 def test_a_nusmv_trace_reads_back_as_a_witness() -> None:
-    conditions = {"c1": "IsBatteryCritical()", "c2": "IsBatteryOK()"}
+    critical, battery_ok = check("IsBatteryCritical()"), check("IsBatteryOK()")
+    conditions = {"c1": critical, "c2": battery_ok}
     holds, witness = nusmv.parse_output(TRACE, conditions)
     assert not holds
     assert witness is not None
@@ -388,8 +532,8 @@ def test_a_nusmv_trace_reads_back_as_a_witness() -> None:
         (FAILURE, FAIL),
     ]
     assert witness.loop == 3
-    assert witness.steps[0].conditions == {"IsBatteryCritical()": True, "IsBatteryOK()": False}
-    assert witness.steps[1].conditions == {"IsBatteryCritical()": False, "IsBatteryOK()": False}
+    assert witness.steps[0].conditions == {critical: True, battery_ok: False}
+    assert witness.steps[1].conditions == {critical: False, battery_ok: False}
     graph, _ = example("aerial")
     assert [line.split("  (")[0] for line in render_witness(graph, witness)] == [
         "START",
@@ -467,9 +611,13 @@ def graphs_and_rules(draw: st.DrawFn) -> tuple[ActionGraph, Rule]:
     count = draw(st.integers(1, 4))
     actions = [f"a{n}" for n in range(1, count + 1)]
     targets = st.sampled_from([*actions, SUCCESS, FAILURE])
+    # Up to two alternatives of up to two terms over C1, C2 and C1 after a write.
+    terms = st.tuples(st.sampled_from(["C1", "C2"]), st.booleans(), st.just(0)) | st.tuples(
+        st.just("C1"), st.booleans(), st.just(1)
+    )
     guards = st.lists(
-        st.tuples(st.sampled_from(["C1", "C2"]), st.booleans()), max_size=2, unique=True
-    ).map(tuple)
+        st.lists(terms, min_size=1, max_size=2, unique=True).map(tuple), max_size=2
+    ).map(lambda alternatives: any_of(*alternatives))
     edges: list[RawEdge] = [
         (START, draw(targets), None, draw(guards)) for _ in range(draw(st.integers(1, 2)))
     ]
@@ -487,6 +635,36 @@ def graphs_and_rules(draw: st.DrawFn) -> tuple[ActionGraph, Rule]:
     )
     pattern = draw(st.sampled_from(["precedence", "absence_after", "response"]))
     return make_graph(count, edges), Rule("r", pattern, draw(events), draw(events))
+
+
+@settings(max_examples=200, deadline=None)
+@given(graphs_and_rules())
+def test_simplifying_the_guards_never_changes_a_verdict(case: tuple[ActionGraph, Rule]) -> None:
+    graph, random_rule = case
+    simplified = beehave.simplify_guards(graph)
+    assert kripke(simplified) == kripke(graph)
+    assert check_rule(simplified, random_rule).status == check_rule(graph, random_rule).status
+
+
+@needs_nusmv
+@pytest.mark.parametrize("simplify", [True, False], ids=["simplified", "raw"])
+def test_nusmv_agrees_on_a_tree_with_merged_guards(simplify: bool) -> None:
+    graph = beehave.analyze(MERGED, simplify=simplify).graph
+    rules = [
+        rule("absence_after", "EmergencyEvent", "ResetEvent"),
+        rule("response", "MissionError", "SUCCESS", FAIL),
+        rule("precedence", "BringUpError", "ResetEvent"),
+    ]
+    program = nusmv.find_nusmv()
+    assert program is not None
+    for one in rules:
+        model = export_smv(graph, [one])
+        assert nusmv.run_nusmv(graph, model, one).status == check_rule(graph, one).status
+    model = export_smv(graph)
+    assert nusmv.guards_total(model, program) == (True, None)
+    reached, _ = nusmv.reachable_states(model, program)
+    assert len(kripke(graph).successors) == 10
+    assert reached == 10 * 2 ** len(model.conditions) == (10240 if simplify else 327680)
 
 
 @needs_nusmv
@@ -514,7 +692,7 @@ def test_the_command_prints_verdicts_and_witnesses(
     rules = str(RULES / "aerial.yaml")
     assert main([tree, "--rules", rules, "--backend", "explicit", "--smv", str(smv)]) == 1
     out = capsys.readouterr().out
-    assert "DroneMission (btcpp-v3): 10 actions, 23 edges, 2 conditions" in out
+    assert "DroneMission (btcpp-v3): 10 actions, 23 edges, 2 conditions (simplified guards)" in out
     assert "explicit model: 26 reachable states" in out
     assert "guards: an edge can always be taken" in out
     assert "approximations: 3; each verdict is about the graph as drawn, not the tree" in out
@@ -522,6 +700,18 @@ def test_the_command_prints_verdicts_and_witnesses(
     assert "--[failure]--> Arm  (" in out
     assert "UNSUPPORTED    survey-needs-battery" in out
     assert smv.read_text(encoding="utf-8").startswith("-- Beehave action graph of DroneMission")
+
+
+def test_the_command_checks_the_raw_graph_on_request(capsys: pytest.CaptureFixture[str]) -> None:
+    rules = str(RULES / "mobile.yaml")  # none of its actions is in this tree
+    assert main([str(MERGED), "--rules", rules, "--backend", "explicit"]) == 0
+    simplified = capsys.readouterr().out
+    assert main([str(MERGED), "--rules", rules, "--backend", "explicit", "--raw-guards"]) == 0
+    raw = capsys.readouterr().out
+    assert "9 actions, 34 edges, 10 conditions (simplified guards)" in simplified
+    assert "9 actions, 101 edges, 15 conditions (raw guards)" in raw
+    assert "explicit model: 10 reachable states" in simplified
+    assert "explicit model: 10 reachable states" in raw
 
 
 def test_the_command_reports_errors(
