@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -12,7 +13,7 @@ from beehave.cli import main
 from beehave.config import Bookkeeping, Config
 from beehave.diagnostics import Severity
 from beehave.flatten import FlatTree, flatten
-from beehave.gaps import GapReport, find_gaps
+from beehave.gaps import Finding, GapReport, find_gaps
 from beehave.graph import (
     FAILURE,
     START,
@@ -20,6 +21,7 @@ from beehave.graph import (
     ActionGraph,
     Condition,
     Edge,
+    Guard,
     Literal,
     Outcome,
     Vertex,
@@ -29,6 +31,7 @@ from beehave.model import Node, NodeKind, Semantics
 from beehave.parsers import parse_string
 from beehave.render._common import display_names, edge_label
 from beehave.rules import RULES
+from beehave.simplify import simplify_guards
 from beehave.walk import build_graph
 from tests.conftest import EXAMPLES
 
@@ -45,13 +48,28 @@ def lint(body: str, *, config: Config = CONFIG, v4: bool = False, extra: str = "
         f'<root{marker} main_tree_to_execute="Main">'
         f'<BehaviorTree ID="Main">{body}</BehaviorTree>{extra}</root>'
     )
-    flat = flatten(parse_string(xml, config=config))
-    return find_gaps(build_graph(flat), flat, config=config)
+    return both_ways(flatten(parse_string(xml, config=config)), config)
 
 
 def lint_nodes(root: Node, *, config: Config = CONFIG) -> GapReport:
-    flat = FlatTree("Main", root, "py_trees")
-    return find_gaps(build_graph(flat), flat, config=config)
+    return both_ways(FlatTree("Main", root, "py_trees"), config)
+
+
+def both_ways(flat: FlatTree, config: Config) -> GapReport:
+    """Lint the graph as a user gets it, and check the walk's graph says the same."""
+    walked = build_graph(flat)
+    raw = find_gaps(walked, flat, config=config)
+    report = find_gaps(simplify_guards(walked), flat, config=config)
+    assert [summary(f) for f in report.findings] == [summary(f) for f in raw.findings]
+    assert report.notes == raw.notes
+    for shown in (raw, report):
+        assert all(e in shown.graph.edges for f in shown.findings for e in f.edges)
+    return report
+
+
+def summary(finding: Finding) -> tuple[object, ...]:
+    """A finding without its witness edges."""
+    return (finding.rule, finding.severity, finding.message, finding.path, finding.approximated_by)
 
 
 def found(report: GapReport, rule: str) -> list[str]:
@@ -610,9 +628,9 @@ WINDY = Literal(Condition("IsWindy", "IsWindy"))
 
 def test_a_failure_that_contradicts_no_guard_is_not_a_fall_through() -> None:
     report = hand_built(
-        Edge(START, "Plan", None, (LOW,)),
-        Edge(START, "Probe", None, (LOW.negate(),)),
-        Edge("Plan", "Fly", Outcome.SUCCESS, (WINDY,)),
+        Edge(START, "Plan", None, Guard.all_of(LOW)),
+        Edge(START, "Probe", None, Guard.all_of(LOW.negate())),
+        Edge("Plan", "Fly", Outcome.SUCCESS, Guard.all_of(WINDY)),
         Edge("Probe", SUCCESS, Outcome.SUCCESS),
         Edge("Probe", "Fly", Outcome.FAILURE),  # nothing says IsWindy does not hold
         Edge("Fly", SUCCESS, Outcome.SUCCESS),
@@ -623,14 +641,14 @@ def test_a_failure_that_contradicts_no_guard_is_not_a_fall_through() -> None:
 
 def test_only_what_held_on_every_way_to_the_action_counts() -> None:
     ways_in = (
-        Edge(START, "Dock", None, (LOW,)),
-        Edge(START, "Fly", None, (LOW.negate(), WINDY.negate())),
+        Edge(START, "Dock", None, Guard.all_of(LOW)),
+        Edge(START, "Fly", None, Guard.all_of(LOW.negate(), WINDY.negate())),
         Edge("Dock", SUCCESS, Outcome.SUCCESS),
         Edge("Dock", "Fly", Outcome.FAILURE),
         Edge("Fly", SUCCESS, Outcome.SUCCESS),
     )
     other_way = (
-        Edge(START, "Tow", None, (LOW.negate(), WINDY)),
+        Edge(START, "Tow", None, Guard.all_of(LOW.negate(), WINDY)),
         Edge("Tow", "Dock", Outcome.SUCCESS),
     )
 
@@ -639,6 +657,190 @@ def test_only_what_held_on_every_way_to_the_action_counts() -> None:
     ]
     # Dock is now also reached with IsLow not holding: nothing is known there.
     assert found(hand_built(*ways_in, *other_way), "fall-through") == []
+
+
+def test_the_last_check_of_a_condition_is_the_one_a_way_ends_with() -> None:
+    # Dock is reached with IsLow, then a write, then IsLow no longer holding.
+    low_again = Literal(Condition("IsLow", "IsLow", epoch=1))
+    report = hand_built(
+        Edge(START, "Dock", None, Guard.all_of(WINDY, LOW, low_again.negate())),
+        Edge(START, "Fly", None, Guard.all_of(WINDY.negate(), LOW.negate())),
+        Edge("Dock", SUCCESS, Outcome.SUCCESS),
+        Edge("Dock", "Fly", Outcome.FAILURE),
+        Edge("Fly", SUCCESS, Outcome.SUCCESS),
+    )
+
+    assert found(report, "fall-through") == [
+        "when Dock fails, Fly runs next, although it otherwise starts only when not IsWindy"
+    ]
+
+
+# ------------------------------------------------- simplified guards ---
+
+# After a failed Dock the tree checks IsLow again, and goes on to Work either way.
+CHECKED_EITHER_WAY = (
+    "<Fallback><Sequence><IsLow/><Dock/></Sequence>"
+    "<Sequence><ForceSuccess><IsLow/></ForceSuccess><Work/></Sequence></Fallback>"
+)
+BYPASSED = "when Dock fails, Work runs next, although it otherwise starts only when not IsLow"
+
+
+def checked_either_way() -> tuple[FlatTree, ActionGraph]:
+    xml = (
+        '<root main_tree_to_execute="Main"><BehaviorTree ID="Main">'
+        f"{CHECKED_EITHER_WAY}</BehaviorTree></root>"
+    )
+    flat = flatten(parse_string(xml, config=CONFIG))
+    return flat, build_graph(flat)
+
+
+def test_a_finding_is_decided_on_the_ways_through_the_tree() -> None:
+    flat, walked = checked_either_way()
+
+    raw = find_gaps(walked, flat)
+    simplified = find_gaps(simplify_guards(walked), flat)
+
+    # Only the way on which IsLow still holds bypasses the guard of Work.
+    assert found(raw, "fall-through") == [BYPASSED]
+    assert edges(raw, "fall-through") == [
+        "Dock --[failure and IsLow]--> Work",
+        "START --[not IsLow]--> Work",
+    ]
+    # Merged, the two ways are one edge with no guard: it is the witness.
+    assert found(simplified, "fall-through") == [BYPASSED]
+    assert edges(simplified, "fall-through") == [
+        "Dock --[failure]--> Work",
+        "START --[not IsLow]--> Work",
+    ]
+
+
+def test_a_way_that_checks_the_guard_again_is_no_witness() -> None:
+    # Here a failed Dock only goes on when IsLow no longer holds: nothing is bypassed.
+    report = lint(
+        "<Fallback><Sequence><IsLow/><Dock/></Sequence>"
+        "<Sequence><Inverter><IsLow/></Inverter><Work/></Sequence></Fallback>"
+    )
+
+    assert found(report, "fall-through") == []
+    assert "Dock --[failure and not IsLow]--> Work" in beehave.to_text(report.graph)
+
+
+def test_edges_over_the_simplification_cap_are_their_own_witnesses() -> None:
+    flat, walked = checked_either_way()
+    capped = simplify_guards(walked, max_atoms=0)
+    assert capped.simplified
+    assert [d.code for d in capped.diagnostics] == ["guard-not-simplified"]
+
+    report = find_gaps(capped, flat)
+
+    assert edges(report, "fall-through") == [
+        "Dock --[failure and IsLow]--> Work",
+        "START --[not IsLow]--> Work",
+    ]
+
+
+def test_a_graph_with_merged_guards_is_walked_again_whatever_it_says() -> None:
+    flat, walked = checked_either_way()
+    simplified = simplify_guards(walked)
+    low = next(e for e in walked.edges if e.source == START and e.target != FAILURE).guard
+    either = Guard((*low.alternatives, (WINDY,)))
+    unmarked = ActionGraph(
+        simplified.tree,
+        simplified.format,
+        simplified.vertices,
+        tuple(replace(e, guard=either) if e.guard == low else e for e in simplified.edges),
+    )
+    assert not unmarked.simplified
+
+    assert found(find_gaps(unmarked, flat), "fall-through") == [BYPASSED]
+
+
+def test_a_simplified_graph_of_another_tree_is_refused() -> None:
+    _, walked = checked_either_way()
+    other = flatten(
+        parse_string(
+            '<root main_tree_to_execute="Main"><BehaviorTree ID="Main"><Sequence><Dock/><Work/>'
+            "</Sequence></BehaviorTree></root>"
+        )
+    )
+
+    with pytest.raises(ValueError, match="does not match the walk of the tree"):
+        find_gaps(simplify_guards(walked), other)
+
+
+def test_a_simplified_graph_is_walked_again_with_the_cap_it_was_built_with() -> None:
+    xml = (
+        '<root main_tree_to_execute="Main"><BehaviorTree ID="Main"><Sequence><Arm/>'
+        "<Fallback><IsReady/><IsClear/><IsLow/></Fallback><Go/></Sequence></BehaviorTree></root>"
+    )
+    flat = flatten(parse_string(xml, config=CONFIG))
+    truncated = simplify_guards(build_graph(flat, max_paths=1))
+
+    report = find_gaps(truncated, flat, max_paths=1)
+
+    assert report.findings
+    assert all(f.approximate for f in report.findings)
+    with pytest.raises(ValueError, match="the same max_paths"):
+        find_gaps(truncated, flat)
+
+
+def test_a_guard_with_alternatives_is_bypassed_when_no_alternative_holds() -> None:
+    # Work starts when IsLow does not hold, or when IsReady does not. A failed
+    # Dock arrives with both holding.
+    report = lint("<Fallback><Sequence><IsLow/><IsReady/><Dock/></Sequence><Work/></Fallback>")
+
+    assert found(report, "fall-through") == [
+        (
+            "when Dock fails, Work runs next, although it otherwise starts only when "
+            "not IsLow or not IsReady"
+        )
+    ]
+    assert edges(report, "fall-through") == [
+        "Dock --[failure]--> Work",
+        "START --[not IsLow or not IsReady]--> Work",
+    ]
+    data = json.loads(report.to_json())
+    guard = data["findings"][0]["edges"][1]["guard"]
+    assert [[(t["condition"], t["epoch"], t["holds"]) for t in alt] for alt in guard] == [
+        [("IsLow", 0, False)],
+        [("IsReady", 0, False)],
+    ]
+
+
+def test_a_guard_with_an_alternative_left_open_is_not_bypassed() -> None:
+    # Fly also starts when IsWindy holds, and a failed Dock knows nothing of IsWindy.
+    report = hand_built(
+        Edge(START, "Dock", None, Guard.all_of(LOW)),
+        Edge(START, "Fly", None, Guard.all_of(LOW.negate())),
+        Edge(START, "Fly", None, Guard.all_of(WINDY)),
+        Edge("Dock", SUCCESS, Outcome.SUCCESS),
+        Edge("Dock", "Fly", Outcome.FAILURE),
+        Edge("Fly", SUCCESS, Outcome.SUCCESS),
+    )
+
+    assert found(report, "fall-through") == []
+
+
+def test_what_every_way_in_asks_for_comes_before_what_only_some_do() -> None:
+    clear = Literal(Condition("IsClear", "IsClear"))
+    report = hand_built(
+        Edge(START, "Dock", None, Guard.all_of(WINDY, LOW, clear)),
+        Edge(START, "Tow", None, Guard.all_of(LOW, clear)),
+        Edge(START, "Fly", None, Guard.all_of(WINDY.negate(), LOW.negate())),
+        Edge(START, "Fly", None, Guard.all_of(WINDY.negate(), LOW, clear.negate())),
+        Edge("Dock", SUCCESS, Outcome.SUCCESS),
+        Edge("Dock", "Fly", Outcome.FAILURE),
+        Edge("Tow", SUCCESS, Outcome.SUCCESS),
+        Edge("Tow", "Fly", Outcome.FAILURE),
+        Edge("Fly", SUCCESS, Outcome.SUCCESS),
+    )
+
+    assert found(report, "fall-through") == [
+        (
+            "when Dock or Tow fails, Fly runs next, although it otherwise starts only when "
+            "not IsWindy and (not IsLow or not IsClear)"
+        )
+    ]
 
 
 def test_a_failure_that_goes_back_to_retry_is_not_a_fall_through() -> None:
@@ -861,6 +1063,7 @@ def test_json_carries_the_rules_and_the_findings() -> None:
     assert (data["schema"], data["version"], data["tree"]) == ("beehave.gap-report", 1, "Main")
     assert data["source_format"] == "btcpp-v3"
     assert data["graph_hash"].startswith("sha256:")
+    assert data["guards"] == "simplified"
     assert data["summary"] == {"error": 0, "warning": 2, "info": 0}
     assert [rule["id"] for rule in data["rules"]] == list(RULES)
     by_id = {rule["id"]: rule for rule in data["rules"]}
@@ -907,7 +1110,7 @@ def test_json_carries_the_rules_and_the_findings() -> None:
             {
                 "from": {"id": "start", "label": "START"},
                 "outcome": None,
-                "guard": [{"condition": "IsLow", "key": "IsLow()", "holds": False}],
+                "guard": [[{"condition": "IsLow", "key": "IsLow()", "epoch": 0, "holds": False}]],
                 "to": {
                     "id": "a2",
                     "label": "Arm",
@@ -972,6 +1175,32 @@ def test_the_drone_example_reports_the_land_now_gap(capsys: pytest.CaptureFixtur
         "    edge: START --[not IsBatteryCritical]--> Arm\n"
     ) in out
     assert out.endswith("3 findings: 1 warning, 2 info\n")
+
+
+def test_cli_lint_takes_raw_guards_and_shows_the_way_through_the_tree(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tree = tmp_path / "tree.xml"
+    tree.write_text(
+        f'<root main_tree_to_execute="Main"><BehaviorTree ID="Main">{CHECKED_EITHER_WAY}'
+        '</BehaviorTree><TreeNodesModel><Condition ID="IsLow"/></TreeNodesModel></root>',
+        encoding="utf-8",
+    )
+
+    assert main(["lint", str(tree), "--exit-code"]) == 3
+    merged = capsys.readouterr().out
+    assert main(["lint", str(tree), "--exit-code", "--raw-guards"]) == 3
+    raw = capsys.readouterr().out
+
+    # The same finding, shown on the edges that `beehave graph` prints with the same flags.
+    assert f"warning: {BYPASSED} [fall-through BH204]" in merged
+    assert "    edge: Dock --[failure]--> Work\n" in merged
+    assert "    edge: Dock --[failure and IsLow]--> Work\n" in raw
+    assert merged.replace("Dock --[failure]--> Work", "Dock --[failure and IsLow]--> Work") == raw
+    assert main(["graph", str(tree)]) == 0
+    assert "Dock --[failure]--> Work\n" in capsys.readouterr().out
+    assert main(["lint", str(tree), "-f", "json", "--raw-guards"]) == 0
+    assert json.loads(capsys.readouterr().out)["guards"] == "raw"
 
 
 def test_cli_lint_prints_diagnostics_unless_quiet(capsys: pytest.CaptureFixture[str]) -> None:

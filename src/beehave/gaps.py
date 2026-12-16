@@ -14,6 +14,13 @@ location, and the transitions that show it (its witness edges). The rules
 only use the public tree and graph models, so they do not depend on how the
 walk builds the graph.
 
+The rules decide on the graph as the walk finds it: one edge per way through
+the tree, with the checks made on that way. ``fall-through`` asks what one way
+checked, and a simplified guard no longer says: ``A`` may stand for ``A and B``
+and ``A and not B``. So a graph with simplified guards is only where the
+witness edges are taken from, and the same findings come out with and without
+``simplify``. A witness edge is always an edge of the graph that was passed.
+
 A finding that rests on a node the walk approximated says so (it is "under
 approximation") instead of asserting: the graph may be missing edges there.
 """
@@ -44,6 +51,7 @@ from beehave.rules import (
     UNREACHABLE_ACTION,
     UNREACHABLE_END,
 )
+from beehave.walk import DEFAULT_MAX_PATHS, build_graph
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
@@ -83,6 +91,10 @@ _CHECKS = frozenset({Semantics.CUSTOM, Semantics.BLACKBOARD_CONDITION, Semantics
 _Known = frozenset[tuple[object, bool]]
 """What earlier checks decided: condition identities, and whether they hold."""
 _NOTHING: _Known = frozenset()
+_Step = tuple[str, "Outcome | None", str]
+"""Where an edge goes: its source, its outcome and its target."""
+_Facts = frozenset[tuple[str, bool]]
+"""What the checks on the way said: condition keys, and whether they held."""
 _Where = tuple["str | None", "SourceLocation | None"]
 """The node a finding is about: its stable path and its source location."""
 
@@ -98,7 +110,10 @@ class Finding:
         path: The stable path of the node the finding is about; ``None`` when
             it is about the whole tree.
         location: Where that node was read from, if known.
-        edges: The witness edges: the transitions of the graph that show it.
+        edges: The witness edges: the transitions that show it, as they are
+            in the graph the report was made for. With simplified guards, one
+            edge stands for every way between two vertices, so its guard may
+            not name the check that the finding is about.
         approximated_by: The paths of the approximated nodes the finding rests
             on. When there are any, the finding holds for the graph as drawn
             and may not hold for the tree.
@@ -149,6 +164,7 @@ class GapReport:
             "source_format": graph.format,
             "graph_hash": graph_hash(graph),
             "tree_hash": graph.tree_hash,
+            "guards": "simplified" if graph.simplified else "raw",
             "summary": {s.value: self._exactly(s) for s in reversed(Severity)},
             "rules": [
                 {
@@ -244,9 +260,18 @@ class GapReport:
         return {
             "from": self._vertex(edge.source),
             "outcome": edge.outcome.value if edge.outcome else None,
+            # As in beehave.action-graph: any one alternative is enough.
             "guard": [
-                {"condition": lit.condition.label, "key": lit.condition.key, "holds": lit.positive}
-                for lit in edge.guard
+                [
+                    {
+                        "condition": lit.condition.label,
+                        "key": lit.condition.key,
+                        "epoch": lit.condition.epoch,
+                        "holds": lit.positive,
+                    }
+                    for lit in alternative
+                ]
+                for alternative in edge.guard.alternatives
             ],
             "to": self._vertex(edge.target),
         }
@@ -260,17 +285,36 @@ class GapReport:
         return data
 
 
-def find_gaps(graph: ActionGraph, tree: FlatTree, *, config: Config | None = None) -> GapReport:
+def find_gaps(
+    graph: ActionGraph,
+    tree: FlatTree,
+    *,
+    config: Config | None = None,
+    max_paths: int = DEFAULT_MAX_PATHS,
+) -> GapReport:
     """Run the lint rules on an action graph and the tree it was built from.
 
+    The findings do not depend on whether ``graph`` has simplified guards:
+    the rules decide on the walk's graph, which is ``graph`` itself when it
+    is the walk's and is built again from ``tree`` otherwise. Only the
+    witness edges differ: they are always edges of ``graph``.
+
     Args:
-        graph: The action graph, from :func:`beehave.build_graph`.
+        graph: The action graph, from :func:`beehave.analyze` or
+            :func:`beehave.build_graph`, with simplified guards or not.
         tree: The flattened tree the graph was built from.
         config: Project settings: the safety actions, and the rules turned
             off or given another severity.
+        max_paths: The cap the graph was built with, if not the default.
+            Only used when ``graph`` is not the walk's own.
 
     Returns:
         The findings of every enabled rule.
+
+    Raises:
+        ValueError: If ``graph`` is not the walk's own and does not join the
+            same vertices as the walk of ``tree``: it was built from another
+            tree, or with another ``max_paths``.
 
     Example:
         >>> import beehave
@@ -283,7 +327,15 @@ def find_gaps(graph: ActionGraph, tree: FlatTree, *, config: Config | None = Non
         for rule in RULES.values()
         if (severity := config.lint.get(rule.id, rule.severity)) is not None
     }
-    analysis = _Analysis(graph, tree, config, severities)
+    # One edge of the walk is one way through the tree: one alternative at most.
+    merged = graph.simplified or any(len(e.guard.alternatives) > 1 for e in graph.edges)
+    walked = build_graph(tree, max_paths=max_paths) if merged else graph
+    if {_step(e) for e in walked.edges} != {_step(e) for e in graph.edges}:
+        raise ValueError(
+            f"the graph of '{graph.tree}' does not match the walk of the tree it is checked "
+            "with: pass the tree it was built from, and the same max_paths"
+        )
+    analysis = _Analysis(graph, walked, tree, config, severities)
     # Tree rules first: the graph rules do not repeat what dead-branch found.
     for check in _TREE_CHECKS + _GRAPH_CHECKS:
         check(analysis)
@@ -296,12 +348,26 @@ def find_gaps(graph: ActionGraph, tree: FlatTree, *, config: Config | None = Non
 
 
 class _Analysis:
-    """What the rules share: the tree by path, reachability, and the findings so far."""
+    """What the rules share: the tree by path, reachability, and the findings so far.
+
+    ``graph`` is the graph the report is for: its vertices, its diagnostics,
+    and the edges findings show. ``walked`` has the edges the rules read: one
+    per way through the tree.
+    """
 
     def __init__(
-        self, graph: ActionGraph, tree: FlatTree, config: Config, severities: dict[str, Severity]
+        self,
+        graph: ActionGraph,
+        walked: ActionGraph,
+        tree: FlatTree,
+        config: Config,
+        severities: dict[str, Severity],
     ) -> None:
         self.graph = graph
+        self.edges = walked.edges
+        self.shown: dict[_Step, list[Edge]] = defaultdict(list)
+        for edge in graph.edges:
+            self.shown[_step(edge)].append(edge)
         self.config = config
         self.severities = severities
         self.findings: list[Finding] = []
@@ -316,7 +382,7 @@ class _Analysis:
         # Edges were dropped somewhere: nothing about the graph is certain.
         self.truncated = any(d.code == "too-many-paths" for d in graph.diagnostics)
         self.outgoing: dict[str, list[Edge]] = defaultdict(list)
-        for edge in graph.edges:
+        for edge in self.edges:
             self.outgoing[edge.source].append(edge)
         self.names = display_names(graph)
         self._after: dict[str, set[str]] = {}
@@ -368,6 +434,14 @@ class _Analysis:
         below = (*at, index)
         return self.paths[below]
 
+    def witness(self, edge: Edge) -> list[Edge]:
+        """An edge of the walk, as the graph of the report has it.
+
+        That is the edge itself, or the one edge its step was merged into.
+        """
+        shown = self.shown[_step(edge)]
+        return [edge] if edge in shown else shown
+
     def report(
         self,
         rule: Rule,
@@ -379,7 +453,7 @@ class _Analysis:
     ) -> None:
         """Add a finding, and work out which approximated nodes it rests on."""
         path, location = where
-        edges = tuple(edges)
+        edges = tuple(dict.fromkeys(shown for edge in edges for shown in self.witness(edge)))
         sources = (self.graph.vertex(e.source) for e in edges)
         involved = [path] if path else []
         involved += [v.node.path for v in sources if v.node]
@@ -432,7 +506,7 @@ def _masks(a: _Analysis) -> list[tuple[Node, str, list[Edge]]]:
         # A failure that leaves the decorator has become its success.
         edges = [
             e
-            for e in a.graph.edges
+            for e in a.edges
             if e.source in inside
             and e.outcome is Outcome.FAILURE
             and e.target not in inside
@@ -672,31 +746,46 @@ def _fall_through(a: _Analysis) -> None:
     held = _held(a)
     for target, failures in into.items():
         entries = _entries(a, target, {e.source for e in failures})
-        # What every nominal way in requires, and a failure arrives knowing the opposite of.
-        required = [lit for lit in entries[0].guard if all(lit in e.guard for e in entries)]
-        edges, bypassed = [], []
+        ways = [_checked(e) for e in entries]
+        order = {key: n for n, key in enumerate(dict.fromkeys(k for way in ways for k in way))}
+        witnesses: list[Edge] = []
+        every: list[str] = []
+        one_of: list[str] = []
         for edge in failures:
             known = _then(held[edge.source], edge)
-            broken = [str(lit) for lit in required if lit.negate() in known]
-            if broken:
-                edges.append(edge)
-                bypassed += broken
-        if not edges:
+            # On each nominal way in, the checks this failure arrives knowing the opposite of.
+            against = [[lit for lit in way.values() if _opposite(lit) in known] for way in ways]
+            if not all(against):
+                continue  # one way in asks for nothing the failure contradicts
+            witnesses.append(edge)
+            # Every way in asks for these; failing that, each way asks for one of those.
+            shared = [lit for lit in against[0] if all(lit in other for other in against)]
+            if shared:
+                every += map(str, shared)
+            else:
+                firsts = sorted(
+                    (way[0] for way in against), key=lambda lit: order[lit.condition.key]
+                )
+                one_of.append(" or ".join(_unique(map(str, firsts))))
+        if not witnesses:
             continue
-        first = a.graph.vertex(edges[0].source)
-        who = _join(_unique(a.names[e.source] for e in edges), last=" or ")
+        needs = _unique(every) + _unique(one_of)
+        if len(needs) > 1:
+            needs = [f"({text})" if " or " in text else text for text in needs]
+        first = a.graph.vertex(witnesses[0].source)
+        who = _join(_unique(a.names[e.source] for e in witnesses), last=" or ")
         a.report(
             FALL_THROUGH,
             f"when {who} fails, {a.names[target]} runs next, although it otherwise "
-            f"starts only when {' and '.join(_unique(bypassed))}",
+            f"starts only when {' and '.join(needs)}",
             _where(first),
-            [*edges, *entries],
+            [*witnesses, *entries],
         )
 
 
-def _held(a: _Analysis) -> dict[str, frozenset[Literal]]:
-    """For each vertex, the guard terms that held on every way to it from START."""
-    held: dict[str, frozenset[Literal]] = {START: frozenset()}
+def _held(a: _Analysis) -> dict[str, _Facts]:
+    """For each vertex, what the checks said on every way to it from START."""
+    held: dict[str, _Facts] = {START: frozenset()}
     work = [START]
     while work:
         source = work.pop()
@@ -710,9 +799,25 @@ def _held(a: _Analysis) -> dict[str, frozenset[Literal]]:
     return held
 
 
-def _then(held: frozenset[Literal], edge: Edge) -> frozenset[Literal]:
-    """What is known once ``edge`` is taken: its guard replaces what it contradicts."""
-    return (held - {lit.negate() for lit in edge.guard}) | frozenset(edge.guard)
+def _then(held: _Facts, edge: Edge) -> _Facts:
+    """What is known once ``edge`` is taken: its checks replace what was known of them."""
+    checked = _checked(edge)
+    kept = {fact for fact in held if fact[0] not in checked}
+    return frozenset(kept | {(key, lit.positive) for key, lit in checked.items()})
+
+
+def _opposite(lit: Literal) -> tuple[str, bool]:
+    return lit.condition.key, not lit.positive
+
+
+def _checked(edge: Edge) -> dict[str, Literal]:
+    """The last check of each condition on the way an edge of the walk stands for.
+
+    A condition read again after a blackboard write is another check
+    (a later epoch): the later answer is the one the way ends with.
+    """
+    in_order = sorted(edge.guard.literals, key=lambda lit: lit.condition.epoch)
+    return {lit.condition.key: lit for lit in in_order}
 
 
 def _sideways(a: _Analysis, source: str, target: str) -> bool:
@@ -733,7 +838,7 @@ def _entries(a: _Analysis, target: str, but: set[str]) -> list[Edge]:
     """The nominal ways into ``target``, leaving out the sources in ``but``."""
     return [
         e
-        for e in a.graph.edges
+        for e in a.edges
         if e.target == target
         and e.outcome is not Outcome.FAILURE
         and (e.source == START or e.source in a.nominal)
@@ -767,6 +872,10 @@ def _nodes(node: Node, at: TreePath) -> Iterator[tuple[Node, TreePath]]:
     yield node, at
     for index, child in enumerate(node.children):
         yield from _nodes(child, (*at, index))
+
+
+def _step(edge: Edge) -> _Step:
+    return edge.source, edge.outcome, edge.target
 
 
 def _under(path: str, ancestor: str) -> bool:

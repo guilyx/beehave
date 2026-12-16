@@ -138,6 +138,7 @@ def _parser() -> argparse.ArgumentParser:
         "lint", help="report gaps: unhandled failures, dead branches, fall-throughs"
     )
     _common(lint)
+    _raw_guards(lint)
     lint.set_defaults(parser=lint)
     lint.add_argument(
         "-f",
