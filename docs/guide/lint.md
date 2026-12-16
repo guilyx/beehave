@@ -72,7 +72,9 @@ The rules read them this way:
   one is reachable.
 - **An edge back is a retry.** A failure that leads back to the action, or
   to an earlier one of its loop, is "tried again": neither a fall-through nor
-  an unhandled failure, also when the last attempt ends the tree. A tree
+  an unhandled failure, also when the last attempt ends the tree (a
+  [safety action](#unhandled-safety-failure) is held to more: a retry is not
+  a second line of defence). A tree
   that can go round a loop with no count for ever (`Repeat` with `-1`,
   `KeepRunningUntilFailure`) is written to run forever, and is not told that
   it never ends with `SUCCESS`; a loop with a count does not excuse it.
@@ -305,6 +307,21 @@ the failure.
 
 For a safety action, every failure edge goes straight to `FAILURE`: when it
 does not work, the tree has no second line of defence.
+
+A retry is not a second line of defence. `RetryUntilSuccessful` over a safety
+action tries the same thing again, and when the last attempt fails the tree
+ends all the same, so the action is reported with both edges as witnesses:
+
+```text
+warning: safety action Stop has no second line of defence: it is only tried again, and when it keeps failing the tree ends with FAILURE [unhandled-safety-failure BH206]
+    edge: Stop --[failure and fewer than 3 attempts failed]--> Stop
+    edge: Stop --[failure and 3 attempts failed]--> FAILURE
+```
+
+This is where the rule differs from [`unhandled-failure`](#unhandled-failure),
+which takes a retried action as "something else was tried". A safety action
+retried with no limit (`num_attempts="-1"`) never ends the tree and is not
+reported.
 
 ## Safety actions
 

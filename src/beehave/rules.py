@@ -141,7 +141,8 @@ UNHANDLED_SAFETY_FAILURE = Rule(
     "The failure of a safety action ends the tree with nothing else tried.",
     "For an action tagged under 'safety' in beehave.yaml, every failure edge goes "
     "straight to the FAILURE end: when the safety action does not work, the tree has "
-    "no second line of defence.",
+    "no second line of defence. Trying the same action again (a retry) is not one: "
+    "the rule looks at what happens when the last attempt fails.",
 )
 
 RULES: Mapping[str, Rule] = {

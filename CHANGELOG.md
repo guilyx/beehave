@@ -21,6 +21,12 @@ listed here under **Changed** or **Removed**.
   `safety-fall-through`: the region goes on "as if it had worked"). A tree
   with a `Parallel` can get findings it did not get before; none of the
   public trees or the examples does.
+- `beehave lint`: `unhandled-safety-failure` is no longer silenced by a plain
+  retry. A `RetryUntilSuccessful` over a safety action tries the same action
+  again; when the last attempt fails the tree still ends with `FAILURE`, and
+  the action is reported ("it is only tried again…") with the edge back and
+  the exit as witnesses. `unhandled-failure` is unchanged: there a retried
+  action still counts as handled.
 
 ## [0.11.0] - 2026-12-16
 

@@ -221,7 +221,10 @@ written for a graph without them, and were read again one by one:
   edge end the tree, and an edge back does not: a retried action is not
   listed, also when its last attempt ends the tree. That removes actions from
   the list that were on it while retries were a note. `fall-through` already
-  left out failures that go back.
+  left out failures that go back. `unhandled-safety-failure` does not take a
+  retry for a second line of defence (0.11.0 did, by sharing the test above):
+  it leaves the edges back out and asks whether every failure that leaves the
+  loop ends the tree.
 - **A tree that goes round for ever.** `unreachable-end` was silent for a
   tree with an action that never finishes. It is now also silent for a tree
   that can go round a loop with no count: such a tree is written to run

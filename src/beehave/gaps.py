@@ -32,7 +32,9 @@ way:
 - a ``halted`` transition is not a failure and is not part of the nominal
   path: it is a way to reach an action, and nothing more;
 - an edge back of a loop is a failure that is tried again: it is neither an
-  unhandled failure nor a fall-through, and a tree that can go round a loop
+  unhandled failure nor a fall-through (for a safety action it is not a
+  second line of defence either: ``unhandled-safety-failure`` looks at the
+  failures that leave the loop), and a tree that can go round a loop
   with no count for ever is "written to run forever", like one with an action
   that never finishes;
 - a region and the two ends of its branches are not actions. A search goes
@@ -831,15 +833,24 @@ def _unhandled_failure(a: _Analysis) -> None:
         if (fails := a.failures(v)) and all(a.ends_the_tree(e) for e in fails)
     ]
     if a.enabled(UNHANDLED_SAFETY_FAILURE):
-        for vertex, fails in unhandled:
-            if a.is_safety(vertex):
-                a.report(
-                    UNHANDLED_SAFETY_FAILURE,
-                    f"safety action {a.names[vertex.id]} has no second line of defence: "
-                    "when it fails, the tree ends with FAILURE",
-                    _where(vertex),
-                    fails,
-                )
+        for vertex in filter(a.is_safety, actions):
+            fails = a.failures(vertex)
+            # Trying the same thing again is not a second line of defence: only
+            # the failures that leave the loop say what the tree does about it.
+            last = [e for e in fails if e.target != vertex.id and not a.goes_round(e)]
+            if not last or not all(a.ends_the_tree(e) for e in last):
+                continue
+            then = (
+                "when it fails, the tree ends with FAILURE"
+                if len(last) == len(fails)
+                else "it is only tried again, and when it keeps failing the tree ends with FAILURE"
+            )
+            a.report(
+                UNHANDLED_SAFETY_FAILURE,
+                f"safety action {a.names[vertex.id]} has no second line of defence: {then}",
+                _where(vertex),
+                fails,
+            )
     # Under a custom node of unknown behaviour, a failure may well be handled:
     # those actions are left out instead of being counted under approximation.
     if not a.enabled(UNHANDLED_FAILURE):

@@ -1502,7 +1502,12 @@ def test_a_safety_action_that_is_tried_again_does_not_fall_through() -> None:
     report = lint(RETRIED, config=config)
 
     assert found(report, "safety-fall-through") == []
-    assert found(report, "unhandled-safety-failure") == []
+    # Tried again, and nothing else: a retry is not a second line of defence.
+    again = "it is only tried again, and when it keeps failing the tree ends with FAILURE"
+    assert found(report, "unhandled-safety-failure") == [
+        f"safety action Arm has no second line of defence: {again}",
+        f"safety action Go has no second line of defence: {again}",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -1799,3 +1804,55 @@ def test_a_region_that_is_tried_again_is_not_a_fall_through() -> None:
 
     assert found(report, "fall-through") == []
     assert found(report, "safety-fall-through") == []
+
+
+def test_a_retry_is_not_a_second_line_of_defence_for_a_safety_action() -> None:
+    config = Config(safety=frozenset({"Stop"}))
+
+    retried = lint(
+        '<RetryUntilSuccessful num_attempts="3"><Stop/></RetryUntilSuccessful>', config=config
+    )
+    plain = lint("<Sequence><Stop/></Sequence>", config=config)
+    recovered = lint(
+        '<Fallback><RetryUntilSuccessful num_attempts="3"><Stop/></RetryUntilSuccessful>'
+        "<Land/></Fallback>",
+        config=config,
+    )
+
+    none = "safety action Stop has no second line of defence"
+    assert found(plain, "unhandled-safety-failure") == [
+        f"{none}: when it fails, the tree ends with FAILURE"
+    ]
+    # Trying the same action again is not something else tried.
+    assert found(retried, "unhandled-safety-failure") == [
+        f"{none}: it is only tried again, and when it keeps failing the tree ends with FAILURE"
+    ]
+    assert edges(retried, "unhandled-safety-failure") == [
+        "Stop --[failure and fewer than 3 attempts failed]--> Stop",
+        "Stop --[failure and 3 attempts failed]--> FAILURE",
+    ]
+    # The plain rule still takes a retry for "something else tried".
+    assert found(retried, "unhandled-failure") == []
+    assert found(recovered, "unhandled-safety-failure") == []
+
+
+def test_a_retry_of_the_steps_before_a_safety_action_is_not_a_second_line_either() -> None:
+    report = lint(
+        '<RetryUntilSuccessful num_attempts="2"><Sequence><Arm/><Stop/></Sequence>'
+        "</RetryUntilSuccessful>",
+        config=Config(safety=frozenset({"Stop"})),
+    )
+
+    assert edges(report, "unhandled-safety-failure") == [
+        "Stop --[failure and fewer than 2 attempts failed]--> Arm",
+        "Stop --[failure and 2 attempts failed]--> FAILURE",
+    ]
+
+
+def test_a_safety_action_retried_for_ever_never_ends_the_tree() -> None:
+    report = lint(
+        '<RetryUntilSuccessful num_attempts="-1"><Stop/></RetryUntilSuccessful>',
+        config=Config(safety=frozenset({"Stop"})),
+    )
+
+    assert found(report, "unhandled-safety-failure") == []
