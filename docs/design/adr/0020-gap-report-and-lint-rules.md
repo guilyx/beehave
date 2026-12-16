@@ -233,6 +233,14 @@ written for a graph without them, and were read again one by one:
   fails the region (`Region.failure == 1`) and the region's failure ends the
   tree. `masked-failure` counts a region and its branch ends as inside the
   decorator, and does not give the `Inverter` advice for a region.
+- **Failures are followed through regions** (added after 0.11.0, where the
+  fall-through rules stopped at a region's boundary and reported nothing
+  there). A failure edge into a region vertex enters a branch of the nominal
+  path like one into an action. A failure that ends a branch of a region with
+  `Region.failure == 1` is followed along the region's own failure edges, and
+  is judged by where those lead. With `Region.failure > 1` the region goes on:
+  the failure is tolerated, which is the tree's stated intent for an ordinary
+  action and a `safety-fall-through` for a safety action.
 - **Not done:** the rules do not hold a region's thresholds against what its
   branches can do, so an action in a branch that can never start (an earlier
   branch always ends the region first) is not reported as unreachable.

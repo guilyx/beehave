@@ -83,6 +83,22 @@ The rules read them this way:
   then reads `Go --[failure]--> Parallel: branch failed`. An `Inverter` over
   a `Parallel` is not reported: "list it under `conditions`" is advice for an
   action.
+- **A failure is followed through a region.** `fall-through` and
+  `safety-fall-through` see three things at a region's boundary:
+    - a failure that *enters* a region is a fall-through like one that enters
+      an action: `when Stop fails, Parallel runs next, although it otherwise
+      starts only when not IsLow`;
+    - a failure that ends a branch of a region that one failed branch fails
+      leads where the region's failure leads. If that is the nominal path,
+      the finding names the action, and its witness edges are the two steps:
+      `Go --[failure]--> Parallel: branch failed`, then
+      `Parallel --[failure]--> Arm`;
+    - a region that needs more than one failed branch to fail *tolerates* the
+      failure of one. That is what its threshold says, so it is not a finding
+      for an ordinary action. For a [safety action](#safety-actions) it is a
+      `safety-fall-through`: `when safety action Go fails, Parallel goes on
+      with its other branches as if it had worked: it fails only when 2
+      branches fail`.
 - The rules do not count a region's thresholds against what its branches can
   do. A branch that can never start because an earlier one always ends the
   region first is not found.
@@ -280,7 +296,10 @@ For an action tagged as a [safety action](#safety-actions), a failure must
 lead to another attempt, to a recovery or to `FAILURE`. This rule reports a
 failed safety action followed by an action of the nominal path, with or
 without a bypassed guard, and a tree that ends with `SUCCESS` although the
-safety action failed (a `ForceSuccess` over it).
+safety action failed (a `ForceSuccess` over it). A `Parallel` that goes on
+with its other branches after the safety action failed, because it needs
+more than one failed branch to fail, is reported as well: nothing reacts to
+the failure.
 
 ### unhandled-safety-failure
 

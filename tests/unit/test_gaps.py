@@ -1647,3 +1647,155 @@ def test_the_report_of_a_graph_with_regions_renders_in_every_format() -> None:
     assert "edge `Go --[failure]--> Parallel: branch failed`" in report.to_markdown()
     edge = json.loads(report.to_json())["findings"][0]["edges"][0]
     assert edge["to"] == {"id": "r1_failure", "label": "branch failed"}
+
+
+# ------------------------------------------- failures at region boundaries ---
+
+STRICT = REGION.format(succeed=2, fail=1)
+LENIENT = REGION.format(succeed=1, fail=2)
+INTO = (
+    "<Fallback><Sequence><IsLow/><Stop/></Sequence><Sequence>{entered}<Land/></Sequence></Fallback>"
+)
+INTO_REGION = (
+    "when safety action Stop fails, Parallel runs next: the tree carries on with the nominal path"
+)
+TOLERATED = (
+    "when safety action Go fails, {region} goes on with its other branches as if it had "
+    "worked: it fails only when 2 branches fail"
+)
+OUT_OF = "<Fallback><Sequence><IsLow/>{left}</Sequence><Sequence><Arm/><Fly/></Sequence></Fallback>"
+
+
+def test_a_failure_that_falls_into_a_region_is_a_fall_through() -> None:
+    region = lint(INTO.format(entered=STRICT))
+    control = lint(INTO.format(entered="<Sequence><Go/><Watch/></Sequence>"))
+
+    # The same gap as with a plain action: Stop fails, and the other branch starts.
+    assert found(control, "fall-through") == [
+        "when Stop fails, Go runs next, although it otherwise starts only when not IsLow"
+    ]
+    assert found(region, "fall-through") == [
+        "when Stop fails, Parallel runs next, although it otherwise starts only when not IsLow"
+    ]
+    assert edges(region, "fall-through") == [
+        "Stop --[failure]--> Parallel",
+        "START --[not IsLow]--> Parallel",
+    ]
+
+
+def test_a_safety_failure_that_falls_into_a_region_is_an_error() -> None:
+    config = Config(conditions=CONFIG.conditions, safety=frozenset({"Stop"}))
+
+    region = lint(INTO.format(entered=STRICT), config=config)
+    control = lint(INTO.format(entered="<Sequence><Go/><Watch/></Sequence>"), config=config)
+
+    assert found(control, "safety-fall-through") == [
+        "when safety action Stop fails, Go runs next: the tree carries on with the nominal path"
+    ]
+    assert found(region, "safety-fall-through") == [INTO_REGION]
+    assert found(region, "fall-through") == []
+
+
+def test_a_failure_that_fails_its_region_onto_the_nominal_path_is_a_fall_through() -> None:
+    region = lint(OUT_OF.format(left=STRICT))
+    control = lint(OUT_OF.format(left="<Go/>"))
+
+    assert found(control, "fall-through") == [
+        "when Go fails, Arm runs next, although it otherwise starts only when not IsLow"
+    ]
+    # Go fails, one failed branch fails the region, and the region's failure starts Arm.
+    assert found(region, "fall-through") == [
+        "when Go or Watch fails, Arm runs next, although it otherwise starts only when not IsLow"
+    ]
+    assert edges(region, "fall-through") == [
+        "Go --[failure]--> Parallel: branch failed",
+        "Parallel --[failure]--> Arm",
+        "Watch --[failure]--> Parallel: branch failed",
+        "START --[not IsLow]--> Arm",
+    ]
+
+
+def test_a_safety_failure_that_fails_its_region_onto_the_nominal_path_is_an_error() -> None:
+    config = Config(conditions=CONFIG.conditions, safety=frozenset({"Go"}))
+
+    region = lint(OUT_OF.format(left=STRICT), config=config)
+    control = lint(OUT_OF.format(left="<Go/>"), config=config)
+
+    message = (
+        "when safety action Go fails, Arm runs next: the tree carries on with the nominal path"
+    )
+    assert found(control, "safety-fall-through") == [message]
+    assert found(region, "safety-fall-through") == [message]
+    assert edges(region, "safety-fall-through") == [
+        "Go --[failure]--> Parallel: branch failed",
+        "Parallel --[failure]--> Arm",
+        "START --[not IsLow]--> Arm",
+    ]
+    # Watch is not a safety action: its failure is the plain rule's.
+    assert found(region, "fall-through") == [
+        "when Watch fails, Arm runs next, although it otherwise starts only when not IsLow"
+    ]
+
+
+def test_a_region_that_tolerates_a_failed_branch_does_not_fall_out_of_it() -> None:
+    # Two failed branches fail the region: one failure alone starts nothing.
+    report = lint(OUT_OF.format(left=LENIENT))
+
+    assert found(report, "fall-through") == []
+
+
+def test_a_safety_failure_a_region_tolerates_is_an_error() -> None:
+    config = Config(safety=frozenset({"Go"}))
+
+    tolerated = lint(LENIENT, config=config)
+    strict = lint(STRICT, config=config)
+    control = lint("<ForceSuccess><Go/></ForceSuccess>", config=config)
+
+    assert found(control, "safety-fall-through") == [
+        "the tree ends with SUCCESS although safety action Go failed"
+    ]
+    # One success is enough: the region, and the tree, succeed although Go failed.
+    assert found(tolerated, "safety-fall-through") == [TOLERATED.format(region="Parallel")]
+    assert edges(tolerated, "safety-fall-through") == [
+        "Go --[failure]--> Parallel: branch failed",
+        "Parallel --[success]--> SUCCESS",
+    ]
+    assert tolerated.findings[0].severity is Severity.ERROR
+    # One failed branch fails the region, and the tree: that is the other safety rule.
+    assert found(strict, "safety-fall-through") == []
+    assert found(strict, "unhandled-safety-failure") == [
+        "safety action Go has no second line of defence: when it fails, the tree ends with FAILURE"
+    ]
+
+
+def test_a_tolerated_failure_is_only_reported_for_a_safety_action() -> None:
+    report = lint(LENIENT)
+
+    assert [f.rule.name for f in report.findings] == []
+
+
+def test_a_safety_failure_is_followed_through_nested_regions() -> None:
+    inner = '<Parallel success_threshold="2" failure_threshold="1"><Go/><Watch/></Parallel>'
+    outer = f'<Parallel success_threshold="1" failure_threshold="2">{inner}<Scan/></Parallel>'
+
+    report = lint(outer, config=Config(safety=frozenset({"Go"})))
+
+    # Go fails the inner region; the outer one tolerates that.
+    assert found(report, "safety-fall-through") == [TOLERATED.format(region="Parallel#1")]
+    (finding,) = (f for f in report.findings if f.rule.name == "safety-fall-through")
+    assert [(e.source, e.target) for e in finding.edges] == [
+        ("a1", "r2_failure"),
+        ("r2", "r1_failure"),
+        ("r1", "success"),
+    ]
+
+
+def test_a_region_that_is_tried_again_is_not_a_fall_through() -> None:
+    report = lint(
+        f'<Sequence><Arm/><RetryUntilSuccessful num_attempts="3">{STRICT}</RetryUntilSuccessful>'
+        "</Sequence>",
+        config=Config(safety=frozenset({"Go"})),
+    )
+
+    assert found(report, "fall-through") == []
+    assert found(report, "safety-fall-through") == []

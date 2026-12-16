@@ -10,6 +10,18 @@ listed here under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Fixed
+
+- `beehave lint`: `fall-through` and `safety-fall-through` see through
+  parallel regions. In 0.11.0 they stopped at a region's boundary, so three
+  gaps were not reported: a failure that enters a region
+  (`Stop --[failure]--> Parallel`), a failed branch whose region then fails
+  onto the nominal path, and a safety action whose failure the region
+  tolerates because it needs more than one failed branch to fail (now a
+  `safety-fall-through`: the region goes on "as if it had worked"). A tree
+  with a `Parallel` can get findings it did not get before; none of the
+  public trees or the examples does.
+
 ## [0.11.0] - 2026-12-16
 
 ### Added

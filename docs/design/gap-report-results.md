@@ -147,6 +147,27 @@ leaves its `ForceSuccess`.
   missed on other trees: an action in a branch that can never start because
   an earlier branch always ends the region first.
 
+### Failures at the boundary of a region
+
+0.11.0 stopped the fall-through rules at a region: a failure that entered
+one, one that failed its region onto the nominal path, and a safety action
+whose failure a region tolerated were not reported. The rules now follow a
+failure through the region
+([lint guide](../guide/lint.md#loops-halted-transitions-and-parallel-regions)).
+The 61 pinned reports and the example trees were run again: **none changed**.
+Four of the 50 BT.CPP trees have regions, and what the rules now look at
+there was read:
+
+| Tree | What a failure does at a region | Verdict |
+| --- | --- | --- |
+| LiteBT `a3-parallel`, first `Parallel` | Three actions end a branch of a region that needs three failed branches. | Tolerated, and none is a safety action: no finding. |
+| LiteBT `a3-parallel`, second `Parallel` | Two failures fail the region and the tree. | `unhandled-failure`, as before. |
+| LiteBT `a3-parallel` (third, fourth) and `tier-a-controls` | Nine failures fail a region under an `Inverter`, and the tree goes on with what follows. | Not a fall-through: the failure skips ahead on its own branch, it does not change branch. |
+
+No failure in these trees enters a region. The three shapes are pinned by
+unit tests with their controls (the same tree with a `Sequence` or a single
+action in place of the `Parallel`).
+
 ## What tuning changed
 
 Counts are findings on the 61 public trees and the 9 example trees.
