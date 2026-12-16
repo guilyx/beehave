@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
 
 import pytest
 
 import beehave
+from beehave.cli import main
 from beehave.config import Bookkeeping, Config
 from beehave.diagnostics import Severity
 from beehave.flatten import FlatTree, flatten
@@ -28,8 +30,13 @@ from beehave.parsers import parse_string
 from beehave.render._common import display_names, edge_label
 from beehave.rules import RULES
 from beehave.walk import build_graph
+from tests.conftest import EXAMPLES
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 CONFIG = Config(conditions=frozenset({"IsReady", "IsClear", "IsLow"}))
+DRONE = str(EXAMPLES / "aerial" / "drone_mission.xml")
 
 
 def lint(body: str, *, config: Config = CONFIG, v4: bool = False, extra: str = "") -> GapReport:
@@ -947,3 +954,88 @@ def test_findings_without_a_tree_node_still_render() -> None:
         "path": None,
         "location": None,
     }
+
+
+# ------------------------------------------------------------------- CLI ---
+
+
+def test_the_drone_example_reports_the_land_now_gap(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["lint", DRONE, "-q"]) == 0
+
+    out = capsys.readouterr().out
+    assert (
+        "warning (under approximation): when LandNow fails, Arm runs next, although it "
+        "otherwise starts only when not IsBatteryCritical [fall-through BH204]\n"
+        "    node: mission_with_failsafe/failsafe/LandNow\n"
+        "    edge: LandNow --[failure]--> Arm\n"
+        "    edge: START --[not IsBatteryCritical]--> Arm\n"
+    ) in out
+    assert out.endswith("3 findings: 1 warning, 2 info\n")
+
+
+def test_cli_lint_prints_diagnostics_unless_quiet(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["lint", DRONE]) == 0
+
+    assert "beehave: " in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("fmt", "marker"), [("markdown", "### Gap report: `DroneMission`"), ("json", '"schema"')]
+)
+def test_cli_lint_formats(fmt: str, marker: str, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["lint", DRONE, "-q", "-f", fmt]) == 0
+
+    assert marker in capsys.readouterr().out
+
+
+def test_cli_lint_exit_code_and_output_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "gaps.md"
+
+    assert main(["lint", DRONE, "-q", "--exit-code", "-f", "markdown", "-o", str(out)]) == 3
+
+    assert out.read_text(encoding="utf-8").startswith("### Gap report: `DroneMission`")
+    assert capsys.readouterr().out == ""
+
+
+def test_cli_lint_fails_on_the_severity_asked_for(tmp_path: Path) -> None:
+    tree = tmp_path / "tree.xml"
+    tree.write_text(
+        "<root><BehaviorTree ID='T'><Sequence><A/><B/></Sequence></BehaviorTree></root>"
+    )
+    args = ["lint", str(tree), "-q", "-o", str(tmp_path / "out.txt"), "--exit-code"]
+
+    assert main(args) == 0  # only an info finding
+    assert main([*args, "--fail-on", "info"]) == 3
+    assert main([*args, "--fail-on", "error"]) == 0
+
+
+def test_cli_lint_uses_the_config(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    config = tmp_path / "beehave.yaml"
+    config.write_text(
+        "safety:\n  actions: [LandNow]\nlint:\n  unhandled-failure: off\n  BH101: off\n"
+    )
+
+    assert main(["lint", DRONE, "-q", "-c", str(config), "--exit-code", "--fail-on", "error"]) == 3
+
+    out = capsys.readouterr().out
+    assert "error (under approximation): when safety action LandNow fails, Arm runs next" in out
+    assert "[safety-fall-through BH205]" in out
+    assert out.endswith("1 finding: 1 error\n")
+
+
+def test_cli_lint_reads_py_trees(capsys: pytest.CaptureFixture[str]) -> None:
+    pytest.importorskip("py_trees")
+    spec = f"{EXAMPLES / 'aerial' / 'drone_mission.py'}:create_root"
+    config = str(EXAMPLES / "beehave.yaml")
+
+    assert main(["lint", "--py-trees", spec, "-c", config, "-q", "--exit-code"]) == 3
+
+    assert "when LandNow fails, Arm runs next" in capsys.readouterr().out
+
+
+def test_cli_lint_reports_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["lint", str(tmp_path / "missing.xml")]) == 1
+
+    assert "beehave: error:" in capsys.readouterr().err

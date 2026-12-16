@@ -8,6 +8,7 @@ Examples::
     beehave trees mission.xml                 # list the trees in the files
     beehave ids mission.xml                   # runtime ids and paths of every node
     beehave diff old/mission.xml mission.xml  # what changed in the action graph
+    beehave lint mission.xml                  # gaps: unhandled failures, dead branches...
     beehave graph --py-trees robot.trees:create_root   # a py_trees tree (runs that code)
     beehave graph behavior_trees/ -t NavigateToPose     # every tree in a folder
 """
@@ -24,8 +25,10 @@ from typing import TYPE_CHECKING
 from beehave import __version__
 from beehave.api import analyze, analyze_py_trees
 from beehave.config import Config, find_config, load_config
+from beehave.diagnostics import Severity
 from beehave.diff import diff_graphs
 from beehave.errors import BeehaveError
+from beehave.gaps import find_gaps
 from beehave.hashing import graph_hash, tree_hash
 from beehave.ids import IdScheme, runtime_ids
 from beehave.parsers import parse_file
@@ -45,7 +48,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run the command line and return the exit code.
 
     Exit codes: 0 on success, 1 when the input cannot be analysed, 2 on a usage error,
-    3 when ``beehave diff --exit-code`` finds a change.
+    3 when ``beehave diff --exit-code`` finds a change or ``beehave lint --exit-code``
+    a finding.
     """
     args = _parser().parse_args(argv)
     args.check(args)
@@ -125,6 +129,32 @@ def _parser() -> argparse.ArgumentParser:
     )
     diff.add_argument("-q", "--quiet", action="store_true", help="do not print warnings")
     diff.set_defaults(run=_diff, parser=diff, check=_check_packages)
+
+    lint = commands.add_parser(
+        "lint", help="report gaps: unhandled failures, dead branches, fall-throughs"
+    )
+    _common(lint)
+    lint.set_defaults(parser=lint)
+    lint.add_argument(
+        "-f",
+        "--format",
+        choices=["text", "markdown", "json"],
+        default="text",
+        help="output format (default: text)",
+    )
+    lint.add_argument("-o", "--output", type=Path, help="write to a file instead of stdout")
+    lint.add_argument(
+        "--exit-code",
+        action="store_true",
+        help="exit with 3 when a finding is at least as severe as --fail-on",
+    )
+    lint.add_argument(
+        "--fail-on",
+        choices=[severity.value for severity in Severity],
+        default=Severity.WARNING.value,
+        help="the lowest severity --exit-code fails on (default: warning)",
+    )
+    lint.set_defaults(run=_lint)
 
     trees = commands.add_parser("trees", help="list the trees defined in the files")
     _inputs(trees)
@@ -211,11 +241,12 @@ def _config(args: argparse.Namespace) -> Config:
     return replace(config, packages=packages)
 
 
-def _analysis(args: argparse.Namespace) -> Analysis:
+def _analysis(args: argparse.Namespace, config: Config | None = None) -> Analysis:
+    config = config or _config(args)
     if args.py_trees:
         tree = load_py_trees(args.py_trees, **(args.kwargs or {}))
-        return analyze_py_trees(tree, config=_config(args))
-    return analyze(*args.files, tree=args.tree, config=_config(args))
+        return analyze_py_trees(tree, config=config)
+    return analyze(*args.files, tree=args.tree, config=config)
 
 
 def _document(args: argparse.Namespace) -> Document:
@@ -312,6 +343,20 @@ def _diff(args: argparse.Namespace) -> int:
     else:
         sys.stdout.write(output)
     return 3 if args.exit_code and result.changed else 0
+
+
+def _lint(args: argparse.Namespace) -> int:
+    config = _config(args)
+    result = _analysis(args, config)
+    _warn(result.graph.diagnostics, quiet=args.quiet)
+    report = find_gaps(result.graph, result.tree, config=config)
+    renderers = {"text": report.to_text, "markdown": report.to_markdown, "json": report.to_json}
+    output = renderers[args.format]()
+    if args.output:
+        args.output.write_text(output, encoding="utf-8")
+    else:
+        sys.stdout.write(output)
+    return 3 if args.exit_code and report.count(Severity(args.fail_on)) else 0
 
 
 def _trees(args: argparse.Namespace) -> int:
