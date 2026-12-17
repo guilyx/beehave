@@ -3,7 +3,9 @@
 #   prek run --all-files
 # Revisions are pinned to commits. Update them with `prek auto-update --freeze`
 # (Dependabot also proposes updates weekly). Keep ruff-pre-commit on the same
-# version as ruff in uv.lock so the hook and CI agree.
+# version as ruff in uv.lock so the hook and CI agree: a test checks it
+# (tests/unit/test_tooling.py), so the two Dependabot updates of ruff go in
+# together, in one pull request.
 
 # Bytes matter here: third-party trees, syrupy snapshots and golden files.
 exclude: ^tests/(fixtures/public|golden)/|/__snapshots__/

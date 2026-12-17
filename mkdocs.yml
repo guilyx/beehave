@@ -33,7 +33,8 @@ nav:
   - Design:
       - design/index.md
       - Architecture: design/architecture.md
-      - Phase 1 specification: design/phase-1.md
+      - The walk and node support: design/walk.md
+      - Phase 1 specification (historical): design/phase-1.md
       - Phase 1 results: design/phase-1-results.md
       - Gap report results: design/gap-report-results.md
       - Roadmap: design/roadmap.md

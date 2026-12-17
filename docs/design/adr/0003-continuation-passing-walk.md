@@ -20,7 +20,7 @@ outgoing edges are their continuations. Conditions become branch points. In a
 last step, branch points are expanded into guards on the edges, dropping
 contradictory paths.
 
-The full rule table is in the [Phase 1 specification](../phase-1.md#the-walk).
+The full rule table is in [The walk and node support](../walk.md#the-walk).
 
 ## Consequences
 

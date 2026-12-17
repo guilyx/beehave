@@ -197,8 +197,13 @@ listed here under **Changed** or **Removed**.
 - Python: `Diagnostic.path`, the stable path of the node a diagnostic of the
   walk is about. It is not in the JSON output.
 
-The graph hash, graph equality and `beehave diff` ignore operator labels, so
-none of them changes when a config gains an ontology.
+### Changed
+
+- Nothing released before changes incompatibly. One commit of this release is
+  marked as a breaking change: `NextAction.guard` and
+  `NextAction.operator_guard` are the formula as text instead of a tuple of
+  terms, also in `NextAction.to_dict()`. It reshaped `beehave.live` while it
+  was being written, and 0.9.0 is the first release that has `beehave.live`.
 
 ## [0.8.0] - 2026-12-16
 
@@ -254,8 +259,15 @@ none of them changes when a config gains an ontology.
   `PhaseEdge`, `View` and `to_html`; `Analysis.phase_view` and
   `ActionGraph.phases`.
 
-The graph hash, graph equality and `beehave diff` ignore operator labels and
-phases, so none of them changes when a config gains an ontology.
+### Changed
+
+- Nothing released before changes incompatibly. Two commits of this release
+  are marked as breaking changes: `PhaseEdge.guard` became a `beehave.Guard`
+  (and `PhaseEdge.exact` now says whether that guard is the whole condition),
+  and `beehave schema`, `beehave.json_schema()` and the schema's `$id` give
+  `action-graph-2.json` instead of a draft `action-graph-1.json`. Both
+  reshaped the phase view and the schema while they were being written, and
+  0.8.0 is the first release that has either.
 
 ## [0.7.0] - 2026-12-16
 
@@ -360,11 +372,6 @@ none of them changes when a config gains an ontology.
 
 ### Added
 
-- Bookkeeping actions: `bookkeeping:` in `beehave.yaml` lists actions that do
-  not act on the world (logging, blackboard helpers). They are left out of the
-  graph and the edges through them are joined up, so the next action named on
-  an edge is a real one. When one may fail, its result is a guard on those
-  edges (`LogMessage succeeded`); `never_fails: true` drops the guard.
 - Graph diff: `beehave diff OLD NEW` and `beehave.diff_graphs(old, new)`
   compare two action graphs, matching actions by stable path: actions added,
   removed, moved or changed, transitions added and removed, changed guards,
