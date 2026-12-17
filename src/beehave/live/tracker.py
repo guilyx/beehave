@@ -81,7 +81,16 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any
 
 from beehave.diagnostics import INEXACT, approximations
-from beehave.graph import FAILURE, SKIPPED, START, SUCCESS, ActionGraph, Outcome, VertexKind
+from beehave.graph import (
+    BRANCH_END_OUTCOMES,
+    FAILURE,
+    SKIPPED,
+    START,
+    SUCCESS,
+    ActionGraph,
+    Outcome,
+    VertexKind,
+)
 from beehave.ids import is_under, walk_nodes
 from beehave.model import NodeKind, Semantics
 from beehave.render._common import Labels, display_names, guard_label, outcome_label
@@ -91,7 +100,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from beehave.flatten import FlatTree
-    from beehave.graph import Edge, Literal
+    from beehave.graph import Edge, Literal, Step
     from beehave.ids import NodeRef
     from beehave.model import Node
 
@@ -369,7 +378,7 @@ def next_actions(graph: ActionGraph, vertex_id: str) -> tuple[NextAction, ...]:
             continue
         target = graph.vertex(edge.target)
         # The end of a branch is named after its region, which may have a label.
-        ends_branch = target.kind in _BRANCH_ENDS and target.region is not None
+        ends_branch = target.kind.is_branch_end and target.region is not None
         named = graph.vertex(target.region or "") if ends_branch else target
         labelled = named.operator is not None and named.operator.label is not None
         hints.append(
@@ -416,7 +425,6 @@ MAX_DEVIATIONS = 10_000
 :attr:`Tracker.deviation_count` counts them all."""
 
 _INTERRUPTIONS = (Reason.HALTED, Reason.CONCURRENT, Reason.STILL_RUNNING)
-_BRANCH_ENDS = (VertexKind.BRANCH_SUCCESS, VertexKind.BRANCH_FAILURE)
 _TERMINALS = {Status.SUCCESS: SUCCESS, Status.FAILURE: FAILURE, Status.SKIPPED: SKIPPED}
 _ACTIVE = (Status.RUNNING, Status.SUCCESS, Status.FAILURE)
 _RESULTS = (Status.SUCCESS, Status.FAILURE)
@@ -866,7 +874,7 @@ class Tracker:
         (end,) = ends
         region = self._thresholds.get(self._region_of.get(end) or "")
         kind = self._kinds[end]
-        if region is None or region.waits_for_all or kind not in _BRANCH_ENDS:
+        if region is None or region.waits_for_all or not kind.is_branch_end:
             return []
         needed = region.success if kind is VertexKind.BRANCH_SUCCESS else region.failure
         return [region.id] if needed == 1 else []
@@ -1065,11 +1073,11 @@ class Tracker:
                 if onward.branch is not None:
                     for hops in self._onward(onward, target, passed | {reached}, live):
                         yield (hop, *hops)
-        elif kind in _BRANCH_ENDS:
+        elif kind.is_branch_end:
             region = self._region_of[reached]
             if region is None or self._runs_in(region, live):
                 return
-            ends_as = Outcome.SUCCESS if kind is VertexKind.BRANCH_SUCCESS else Outcome.FAILURE
+            ends_as = BRANCH_END_OUTCOMES[kind]
             for onward in self._out.get(region, ()):
                 if onward.outcome is ends_as and onward.branch is None:
                     for hops in self._onward(onward, target, passed | {reached}, live):
@@ -1087,7 +1095,7 @@ class Tracker:
         if route.closes is not None:
             self._leave(route.closes)
         for hop in route.hops:
-            if hop.source in self._kinds and self._kinds[hop.source] in _BRANCH_ENDS:
+            if hop.source in self._kinds and self._kinds[hop.source].is_branch_end:
                 continue  # pragma: no cover - a branch end has no edges of its own
             if hop.branch is not None:
                 self._active.setdefault(hop.source, set()).add(hop.branch)
@@ -1095,7 +1103,7 @@ class Tracker:
             if reached is VertexKind.PARALLEL and hop.target != target:
                 self._leave(hop.target)  # entered anew: no branch has started
                 self._active[hop.target] = set()
-            elif reached in _BRANCH_ENDS and hop is not route.hops[-1]:
+            elif reached.is_branch_end and hop is not route.hops[-1]:
                 region = self._region_of[hop.target]
                 if region is not None:
                     self._leave(region)  # the region ended with this branch
@@ -1212,14 +1220,13 @@ class Tracker:
 
 def _hops(graph: ActionGraph) -> dict[str, tuple[_Hop, ...]]:
     """The edges of a graph, grouped by source, outcome, branch and target."""
-    grouped: dict[str, dict[tuple[Outcome | None, int | None, str], list[Edge]]] = {}
+    grouped: dict[str, dict[Step, list[Edge]]] = {}
     for edge in graph.edges:
-        key = (edge.outcome, edge.branch, edge.target)
-        grouped.setdefault(edge.source, {}).setdefault(key, []).append(edge)
+        grouped.setdefault(edge.source, {}).setdefault(edge.step, []).append(edge)
     return {
         source: tuple(
             _Hop(source, outcome, branch, target, tuple(edges))
-            for (outcome, branch, target), edges in hops.items()
+            for (_, outcome, branch, target), edges in hops.items()
         )
         for source, hops in grouped.items()
     }

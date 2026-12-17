@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from beehave._escape import code_span, text_lines
-from beehave.graph import START, VertexKind
+from beehave.graph import OUTCOME_ORDER, START, VertexKind
 from beehave.hashing import graph_hash
 
 if TYPE_CHECKING:
@@ -39,12 +39,7 @@ if TYPE_CHECKING:
 
     from beehave.graph import ActionGraph, Edge, Literal, Vertex
 
-_TERMINALS = {
-    VertexKind.START: "START",
-    VertexKind.SUCCESS: "SUCCESS",
-    VertexKind.FAILURE: "FAILURE",
-    VertexKind.SKIPPED: "SKIPPED",
-}
+# How the diff names the two ends of a region's branches.
 _BRANCH_ENDS = {
     VertexKind.BRANCH_SUCCESS: "branch succeeded",
     VertexKind.BRANCH_FAILURE: "branch failed",
@@ -54,7 +49,9 @@ _HASH_NOTE = (
     "the graph hashes differ: the hash also reads the order of the actions, of the "
     "transitions and of the checks in a guard, which this diff does not compare"
 )
-_OUTCOMES = {None: 0, "success": 1, "failure": 2, "halted": 3}
+_OUTCOMES = {
+    outcome.value if outcome else None: position for position, outcome in enumerate(OUTCOME_ORDER)
+}
 
 
 @dataclass(frozen=True, order=True)
@@ -570,9 +567,9 @@ def _vertices(graph: ActionGraph) -> dict[VertexKey, Vertex]:
     vertices: dict[VertexKey, Vertex] = {}
     by_id: dict[str, VertexKey] = {}
     for vertex in graph.vertices:
-        if vertex.kind in _TERMINALS:
-            key = VertexKey(terminal=_TERMINALS[vertex.kind])
-        elif vertex.kind in _BRANCH_ENDS and vertex.region in by_id:
+        if vertex.kind.is_terminal:
+            key = VertexKey(terminal=vertex.kind.name)
+        elif vertex.kind.is_branch_end and vertex.region in by_id:
             key = VertexKey(terminal=_BRANCH_ENDS[vertex.kind], path=by_id[vertex.region].path)
         else:
             # Every action records its node; the display ID is a last resort.
@@ -681,7 +678,7 @@ def _reachable(transitions: Iterable[Transition]) -> set[VertexKey]:
     successors: dict[VertexKey, set[VertexKey]] = defaultdict(set)
     for transition in transitions:
         successors[transition.source].add(transition.target)
-    start = VertexKey(terminal=_TERMINALS[VertexKind.START])
+    start = VertexKey(terminal=VertexKind.START.name)
     seen = {start}
     stack = [start]
     while stack:

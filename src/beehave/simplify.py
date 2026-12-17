@@ -25,11 +25,13 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from beehave.diagnostics import Diagnostic, Severity
-from beehave.graph import ActionGraph, Condition, Edge, Guard, Literal, Outcome
+from beehave.graph import ActionGraph, Condition, Edge, Guard, Literal
 from beehave.logic import minimise
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
+
+    from beehave.graph import Step
 
 DEFAULT_MAX_GUARD_ATOMS = 16
 
@@ -56,10 +58,9 @@ def simplify_guards(graph: ActionGraph, *, max_atoms: int = DEFAULT_MAX_GUARD_AT
     # Edges are only merged when they say the same thing apart from the guard:
     # a halted edge is never merged with a success or a failure edge, nor the
     # starts of two branches of a parallel region with each other.
-    groups: dict[tuple[str, Outcome | None, int | None, str], list[Edge]] = {}
+    groups: dict[Step, list[Edge]] = {}
     for edge in graph.edges:
-        key = (edge.source, edge.outcome, edge.branch, edge.target)
-        groups.setdefault(key, []).append(edge)
+        groups.setdefault(edge.step, []).append(edge)
 
     edges: list[Edge] = []
     diagnostics: list[Diagnostic] = []

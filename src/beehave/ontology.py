@@ -60,9 +60,6 @@ _FIELDS = ("label", "negated", "phase", "kind", "target")
 # {{ and }} are literal braces; {port} and {port|fallback} are port values.
 _TOKEN = re.compile(r"\{\{|\}\}|\{([A-Za-z_][\w.\-]*)(?:\|([^{}]*))?\}")
 _MAX_LISTED = 10
-# What an ``actions:`` entry can label: an action, and a parallel region (by
-# the type of its node, usually a preset's).
-_LABELLED = (VertexKind.ACTION, VertexKind.PARALLEL)
 
 
 @dataclass(frozen=True)
@@ -436,7 +433,9 @@ class _Labeller:
 
     def vertex(self, vertex: Vertex) -> Vertex:
         entry = self.ontology.actions.get(vertex.type or "")
-        if vertex.kind not in _LABELLED or entry is None or vertex.node is None:
+        # An ``actions:`` entry labels an action, or a parallel region (by the
+        # type of its node, usually a preset's).
+        if not vertex.kind.is_node or entry is None or vertex.node is None:
             return vertex
         entry = entry.resolve(vertex.subtrees)
         node = self.placed[vertex.node.path].node
@@ -489,7 +488,7 @@ class _Labeller:
         kinds: dict[str, set[NodeKind]] = {}
         for found in self.placed.values():
             kinds.setdefault(found.node.type, set()).add(found.node.kind)
-        drawn = {v.type for v in vertices if v.kind in _LABELLED}
+        drawn = {v.type for v in vertices if v.kind.is_node}
         diagnostics: list[Diagnostic] = []
         unused: list[str] = []
         for name in self.ontology.actions:

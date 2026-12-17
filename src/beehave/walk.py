@@ -55,6 +55,7 @@ from typing import TYPE_CHECKING
 from beehave.diagnostics import Diagnostic, Severity
 from beehave.errors import BeehaveError
 from beehave.graph import (
+    BRANCH_END_OUTCOMES,
     FAILURE,
     SKIPPED,
     START,
@@ -289,10 +290,6 @@ _LOOP_COUNTS: dict[Semantics, tuple[str, str]] = {
     Semantics.REPEAT: ("fewer than {n} cycles done", "{n} cycles done"),
 }
 # Pre-conditions, innermost first: the first one BT.CPP checks wraps the others.
-_BRANCH_END_OUTCOMES = {
-    VertexKind.BRANCH_SUCCESS: Outcome.SUCCESS,
-    VertexKind.BRANCH_FAILURE: Outcome.FAILURE,
-}
 _PRE_CONDITIONS = ("_while", "_skipIf", "_successIf", "_failureIf")
 
 
@@ -1468,12 +1465,12 @@ def _idle_rounds(
                 starts = [e.target for e in out.get(region, ()) if e.branch == branch]
                 ends = {
                     kinds[v] for start in starts for v in reached(start) if inside[v] == region
-                } & set(_BRANCH_END_OUTCOMES)
+                } & set(BRANCH_END_OUTCOMES)
                 if not ends:
                     every = False
                     break  # this branch starts an action: the later ones wait for it
                 for kind in ends:
-                    outcome = _BRANCH_END_OUTCOMES[kind]
+                    outcome = BRANCH_END_OUTCOMES[kind]
                     counts[outcome] += 1
                     if counts[outcome] >= needed[outcome] and not info.waits_for_all:
                         found.add(outcome)

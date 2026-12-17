@@ -51,6 +51,21 @@ class VertexKind(str, Enum):
     BRANCH_FAILURE = "branch_failure"
     """Where a branch of a parallel region ends when it fails."""
 
+    @property
+    def is_terminal(self) -> bool:
+        """Whether this is ``START`` or one of the ends of the tree."""
+        return self in _TERMINAL_KINDS
+
+    @property
+    def is_branch_end(self) -> bool:
+        """Whether this is one of the two vertices where a branch of a region ends."""
+        return self in BRANCH_END_OUTCOMES
+
+    @property
+    def is_node(self) -> bool:
+        """Whether the vertex is a node of the tree: an action or a parallel region."""
+        return self in _NODE_KINDS
+
 
 class Outcome(str, Enum):
     """How an action, or a parallel region, ended.
@@ -69,6 +84,21 @@ START = "start"
 SUCCESS = "success"
 FAILURE = "failure"
 SKIPPED = "skipped"
+
+_TERMINAL_KINDS = frozenset(
+    {VertexKind.START, VertexKind.SUCCESS, VertexKind.FAILURE, VertexKind.SKIPPED}
+)
+_NODE_KINDS = frozenset({VertexKind.ACTION, VertexKind.PARALLEL})
+BRANCH_END_OUTCOMES: Mapping[VertexKind, Outcome] = {
+    VertexKind.BRANCH_SUCCESS: Outcome.SUCCESS,
+    VertexKind.BRANCH_FAILURE: Outcome.FAILURE,
+}
+"""How a branch of a parallel region ended, for each of the two vertices where one ends."""
+OUTCOME_ORDER: tuple[Outcome | None, ...] = (None, Outcome.SUCCESS, Outcome.FAILURE, Outcome.HALTED)
+"""The order of a vertex's outgoing edges: no outcome (from ``START``, and
+the starts of a region's branches), then success, failure and halted."""
+Step = tuple[str, Outcome | None, int | None, str]
+"""What an edge says apart from its guard: source, outcome, branch, target."""
 
 
 @dataclass(frozen=True)
@@ -287,6 +317,15 @@ class Edge:
     outcome: Outcome | None
     guard: Guard = Guard()
     branch: int | None = None
+
+    @property
+    def step(self) -> Step:
+        """The edge without its guard: ``(source, outcome, branch, target)``.
+
+        Two edges with the same step differ only in their guard; simplifying
+        merges them into one.
+        """
+        return self.source, self.outcome, self.branch, self.target
 
 
 @dataclass(frozen=True)

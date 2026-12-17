@@ -51,7 +51,7 @@ from typing import TYPE_CHECKING
 
 from beehave.diagnostics import Diagnostic, Severity
 from beehave.errors import BeehaveError
-from beehave.graph import Guard, Outcome, VertexKind
+from beehave.graph import OUTCOME_ORDER, Guard, Outcome, VertexKind
 from beehave.simplify import DEFAULT_MAX_GUARD_ATOMS, any_of, check_order
 
 if TYPE_CHECKING:
@@ -60,9 +60,6 @@ if TYPE_CHECKING:
     from beehave.graph import ActionGraph
 
 _MAX_LISTED = 10
-_ENDS = (VertexKind.START, VertexKind.SUCCESS, VertexKind.FAILURE, VertexKind.SKIPPED)
-_BRANCH_ENDS = (VertexKind.BRANCH_SUCCESS, VertexKind.BRANCH_FAILURE)
-_OUTCOMES = (None, Outcome.SUCCESS, Outcome.FAILURE, Outcome.HALTED)
 
 
 @dataclass(frozen=True)
@@ -247,7 +244,7 @@ def phase_view(graph: ActionGraph) -> PhaseView:
     # A region in a phase keeps the two ends of its branches with it, also
     # the one no branch can reach.
     for vertex in graph.vertices:
-        if vertex.kind in _BRANCH_ENDS and vertex.id in name_of and vertex.region is not None:
+        if vertex.kind.is_branch_end and vertex.id in name_of and vertex.region is not None:
             first, second = sorted((find(vertex.region), find(vertex.id)), key=position.__getitem__)
             leader[second] = first
     members: dict[str, list[str]] = {}
@@ -283,20 +280,20 @@ def phase_view(graph: ActionGraph) -> PhaseView:
     after: dict[str | None, list[str]] = {}
     previous: str | None = None
     for vertex in graph.vertices:
-        if vertex.kind in _ENDS:
+        if vertex.kind.is_terminal:
             continue
         if vertex.id in box:
             previous = box[vertex.id]
             continue
         anchor = previous
-        if vertex.kind in _BRANCH_ENDS and vertex.region is not None:
+        if vertex.kind.is_branch_end and vertex.region is not None:
             last = max((drawn[box[a]] for a in inside[vertex.region] if a in box), default=None)
             anchor = phases[last].id if last is not None else previous
         after.setdefault(anchor, []).append(vertex.id)
     boxes = [v.id for v in graph.vertices if v.kind is VertexKind.START] + after.get(None, [])
     for phase in phases:
         boxes += [phase.id, *after.get(phase.id, [])]
-    boxes += [v.id for v in graph.vertices if v.kind in _ENDS and v.kind is not VertexKind.START]
+    boxes += [v.id for v in graph.vertices if v.kind.is_terminal and v.kind is not VertexKind.START]
 
     return PhaseView(
         tree=graph.tree,
@@ -339,7 +336,7 @@ def _with_regions(
             continue
         name_of[region.id] = name
         for vertex in graph.members(region.id):
-            if vertex.kind in _BRANCH_ENDS:
+            if vertex.kind.is_branch_end:
                 name_of[vertex.id] = name
     return name_of, split, inside
 
@@ -376,7 +373,9 @@ def _edges(graph: ActionGraph, box: dict[str, str], boxes: list[str]) -> tuple[P
     # Grouped by source box, success before failure before halted, like the
     # graph's own edges. The sort is stable, so the graph's order decides the rest.
     return tuple(
-        sorted(edges, key=lambda edge: (boxes.index(edge.source), _OUTCOMES.index(edge.outcome)))
+        sorted(
+            edges, key=lambda edge: (boxes.index(edge.source), OUTCOME_ORDER.index(edge.outcome))
+        )
     )
 
 

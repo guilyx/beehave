@@ -17,10 +17,6 @@ if TYPE_CHECKING:
     from beehave.phases import PhaseView
 
 
-_NAMED = (VertexKind.ACTION, VertexKind.PARALLEL)
-_BRANCH_ENDS = (VertexKind.BRANCH_SUCCESS, VertexKind.BRANCH_FAILURE)
-
-
 class Labels(str, Enum):
     """Which names a renderer shows."""
 
@@ -192,10 +188,10 @@ def display_names(graph: ActionGraph, labels: Labels | str = Labels.NODE) -> dic
     names: dict[str, str] = {}
     for vertex in graph.vertices:
         label = shown[vertex.id]
-        if vertex.kind in _NAMED and counts[label] > 1:
+        if vertex.kind.is_node and counts[label] > 1:
             seen[label] += 1
             names[vertex.id] = f"{label}#{seen[label]}"
-        elif vertex.kind in _BRANCH_ENDS and vertex.region is not None:
+        elif vertex.kind.is_branch_end and vertex.region is not None:
             names[vertex.id] = f"{names[vertex.region]}: {label}"
         else:
             names[vertex.id] = label

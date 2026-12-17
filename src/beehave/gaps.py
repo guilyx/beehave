@@ -57,7 +57,7 @@ from typing import TYPE_CHECKING, Any
 from beehave._escape import code_span, markdown_text, text_lines
 from beehave.config import Config
 from beehave.diagnostics import TRUNCATED, UNKNOWN_NODES, Severity, approximated_paths
-from beehave.graph import FAILURE, START, SUCCESS, Outcome, VertexKind
+from beehave.graph import BRANCH_END_OUTCOMES, FAILURE, START, SUCCESS, Outcome, VertexKind
 from beehave.hashing import graph_hash
 from beehave.ids import is_under, walk_nodes
 from beehave.model import NodeKind, Semantics
@@ -80,7 +80,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
 
     from beehave.flatten import FlatTree
-    from beehave.graph import ActionGraph, Edge, Literal, Region, Vertex
+    from beehave.graph import ActionGraph, Edge, Literal, Region, Step, Vertex
     from beehave.ids import TreePath
     from beehave.model import Node, SourceLocation
     from beehave.rules import Rule
@@ -111,15 +111,7 @@ _CHECKS = frozenset({Semantics.CUSTOM, Semantics.BLACKBOARD_CONDITION, Semantics
 _Known = frozenset[tuple[object, bool]]
 """What earlier checks decided: condition identities, and whether they hold."""
 _NOTHING: _Known = frozenset()
-_Step = tuple[str, "Outcome | None", "int | None", str]
-"""Where an edge goes: its source, its outcome, the branch it starts and its target."""
-_BRANCH_ENDS = {
-    VertexKind.BRANCH_SUCCESS: Outcome.SUCCESS,
-    VertexKind.BRANCH_FAILURE: Outcome.FAILURE,
-}
 _LOOPS = (Semantics.RETRY, Semantics.REPEAT)
-# What a failure can fall into: an action, or a parallel region as a whole.
-_ENTERED = frozenset({VertexKind.ACTION, VertexKind.PARALLEL})
 _Facts = frozenset[tuple[str, bool]]
 """What the checks on the way said: condition keys, and whether they held."""
 _Where = tuple["str | None", "SourceLocation | None"]
@@ -409,7 +401,7 @@ def find_gaps(
     # One edge of the walk is one way through the tree: one alternative at most.
     merged = graph.simplified or any(len(e.guard.alternatives) > 1 for e in graph.edges)
     walked = build_graph(tree, max_paths=max_paths, max_steps=max_steps) if merged else graph
-    if {_step(e) for e in walked.edges} != {_step(e) for e in graph.edges}:
+    if {e.step for e in walked.edges} != {e.step for e in graph.edges}:
         raise ValueError(
             f"the graph of '{graph.tree}' does not match the walk of the tree it is checked "
             "with: pass the tree it was built from, and the same max_paths"
@@ -444,9 +436,9 @@ class _Analysis:
     ) -> None:
         self.graph = graph
         self.edges = walked.edges
-        self.shown: dict[_Step, list[Edge]] = defaultdict(list)
+        self.shown: dict[Step, list[Edge]] = defaultdict(list)
         for edge in graph.edges:
-            self.shown[_step(edge)].append(edge)
+            self.shown[edge.step].append(edge)
         self.config = config
         self.severities = severities
         self.findings: list[Finding] = []
@@ -508,7 +500,7 @@ class _Analysis:
         The end of a branch has no edges of its own: the region may end with
         it, and then the region's transitions for that outcome follow.
         """
-        ends_as = _BRANCH_ENDS.get(self.kinds.get(vertex, VertexKind.ACTION))
+        ends_as = BRANCH_END_OUTCOMES.get(self.kinds.get(vertex, VertexKind.ACTION))
         region = self.region_of.get(vertex)
         if ends_as is None or region is None:
             return self.outgoing[vertex]
@@ -614,7 +606,7 @@ class _Analysis:
         That is the edge itself, or the one edge its step was merged into. The
         graph's own edge is the one returned: it carries the operator labels.
         """
-        shown = self.shown[_step(edge)]
+        shown = self.shown[edge.step]
         return [same for same in shown if same == edge] or shown
 
     def report(
@@ -913,7 +905,7 @@ def _fall_through(a: _Analysis) -> None:
             # One a region tolerates is meant too: that is what its threshold says.
             if fall.tolerated or meant.intersection(fall.edges):
                 continue
-            if a.kinds[fall.target] in _ENTERED and _sideways(a, vertex.id, fall.target):
+            if a.kinds[fall.target].is_node and _sideways(a, vertex.id, fall.target):
                 into[fall.target].append(fall)
     held = _held(a)
     for target, falls in into.items():
@@ -976,7 +968,7 @@ def _safety_fall_through(a: _Analysis, vertex: Vertex) -> None:
             edges += [e for e in a.outgoing[region.id] if e.outcome is Outcome.SUCCESS]
         elif target == SUCCESS:
             message = f"the tree ends with SUCCESS although safety action {name} failed"
-        elif a.kinds[target] in _ENTERED and _sideways(a, vertex.id, target):
+        elif a.kinds[target].is_node and _sideways(a, vertex.id, target):
             message = (
                 f"when safety action {name} fails, {a.names[target]} runs next: "
                 "the tree carries on with the nominal path"
@@ -1076,10 +1068,6 @@ _GRAPH_CHECKS: tuple[Callable[[_Analysis], None], ...] = (
 
 
 # --------------------------------------------------------------- helpers ---
-
-
-def _step(edge: Edge) -> _Step:
-    return edge.source, edge.outcome, edge.branch, edge.target
 
 
 def _label(node: Node) -> str:
