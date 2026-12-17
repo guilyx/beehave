@@ -18,7 +18,7 @@ from beehave.hashing import canonical_xml, graph_hash, tree_hash
 from beehave.parsers import parse_string
 from beehave.simplify import simplify_guards
 from beehave.walk import build_graph
-from tests.conftest import EXAMPLES, ROOT
+from tests.helpers import EXAMPLES, ROOT
 
 if TYPE_CHECKING:
     from pathlib import Path

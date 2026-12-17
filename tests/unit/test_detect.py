@@ -9,7 +9,7 @@ import pytest
 from beehave.config import Config
 from beehave.errors import ParseError
 from beehave.parsers import detect_version
-from tests.conftest import FIXTURES
+from tests.helpers import FIXTURES
 
 if TYPE_CHECKING:
     from pathlib import Path

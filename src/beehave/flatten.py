@@ -40,14 +40,13 @@ from typing import TYPE_CHECKING
 
 from beehave.diagnostics import Diagnostic
 from beehave.errors import FlattenError, TreeSelectionError
-from beehave.model import Document, Node, NodeKind, Semantics
+from beehave.model import Document, Node, NodeKind, Semantics, SourceFormat
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
 DEFAULT_MAX_NODES = 100_000
 _TRUE = frozenset({"true", "1"})
-_V4 = "btcpp-v4"
 # Ports that hold BT.CPP v4 scripts rather than values.
 _SCRIPT_PORTS = {
     Semantics.SCRIPT: "code",
@@ -154,7 +153,7 @@ class _Flattener:
 
     @property
     def v4(self) -> bool:
-        return self.document.format == _V4
+        return self.document.format == SourceFormat.BTCPP_V4
 
     def inline(self, node: Node, scope: _Scope, stack: tuple[str, ...]) -> Node:
         self.nodes += 1

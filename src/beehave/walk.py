@@ -52,9 +52,11 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
+from beehave.conditions import WRITES, plain_condition, writes_blackboard
 from beehave.diagnostics import Diagnostic, Severity
 from beehave.errors import BeehaveError
 from beehave.graph import (
+    BRANCH_END_OUTCOMES,
     FAILURE,
     SKIPPED,
     START,
@@ -71,7 +73,7 @@ from beehave.graph import (
 )
 from beehave.hashing import tree_hash
 from beehave.ids import node_refs
-from beehave.model import Node, NodeKind, Semantics
+from beehave.model import Node, NodeKind, Semantics, SourceFormat, display_value
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -199,8 +201,9 @@ _APPROXIMATIONS: dict[Semantics, str] = {
         "stopping at the first that succeeds"
     ),
 }
-_REACTIVE = frozenset({Semantics.REACTIVE_SEQUENCE, Semantics.REACTIVE_FALLBACK})
-_PARALLELS = frozenset({Semantics.PARALLEL, Semantics.PARALLEL_ALL})
+# The parallel nodes that are drawn as a region. (``Semantics.is_parallel`` has
+# one more, which is approximated: PARALLEL_FIRST_SUCCESS.)
+_REGIONS = frozenset({Semantics.PARALLEL, Semantics.PARALLEL_ALL})
 _PARALLEL_FALLBACK = "children are shown as if they ran one after another"
 _FOREVER = -1
 _STALE = (
@@ -248,7 +251,10 @@ _MEMORY = (
     "child that failed; the edges back into it are drawn to its first child"
 )
 
-_SEQUENCES = frozenset(
+# How the walk compiles each control: these two sets are not "the sequences"
+# and "the fallbacks". A node is in one when its children are chained the way
+# a Sequence's (or a Fallback's) are, exactly or as the reported approximation.
+_WALKED_AS_SEQUENCE = frozenset(
     {
         Semantics.SEQUENCE,
         Semantics.SEQUENCE_WITH_MEMORY,
@@ -258,7 +264,7 @@ _SEQUENCES = frozenset(
         Semantics.PIPELINE_SEQUENCE,
     }
 )
-_FALLBACKS = frozenset(
+_WALKED_AS_FALLBACK = frozenset(
     {
         Semantics.FALLBACK,
         Semantics.REACTIVE_FALLBACK,
@@ -275,7 +281,6 @@ _TRANSPARENT = frozenset(
         Semantics.RUN_ONCE,
     }
 )
-_WRITES = frozenset({Semantics.SET_BLACKBOARD, Semantics.SCRIPT})
 _NEVER_FAIL = frozenset({Semantics.ALWAYS_RUNNING, Semantics.WAIT})
 # The note word, then the count port of each format (BT.CPP first, then py_trees).
 _LOOP_NOTES: dict[Semantics, tuple[str, tuple[str, ...]]] = {
@@ -289,10 +294,6 @@ _LOOP_COUNTS: dict[Semantics, tuple[str, str]] = {
     Semantics.REPEAT: ("fewer than {n} cycles done", "{n} cycles done"),
 }
 # Pre-conditions, innermost first: the first one BT.CPP checks wraps the others.
-_BRANCH_END_OUTCOMES = {
-    VertexKind.BRANCH_SUCCESS: Outcome.SUCCESS,
-    VertexKind.BRANCH_FAILURE: Outcome.FAILURE,
-}
 _PRE_CONDITIONS = ("_while", "_skipIf", "_successIf", "_failureIf")
 
 
@@ -320,7 +321,9 @@ def build_graph(
         beehave.BeehaveError: If the tree is nested too deeply for Python's stack.
     """
     try:
-        walker = _Walker(node_refs(flat), memory=flat.format != "py_trees", format=flat.format)
+        walker = _Walker(
+            node_refs(flat), memory=flat.format != SourceFormat.PY_TREES, format=flat.format
+        )
         walker.name_nested_counts(flat.root)
         entry = walker.compile(flat.root, (), SUCCESS, FAILURE, SKIPPED, _Ctx())
         return walker.finish(flat, entry, max_paths, max_steps)
@@ -498,19 +501,19 @@ class _Walker:
             self._report(node, path, "approximated", _APPROXIMATIONS[sem])
         if sem in _LOOP_NOTES and not ctx.probe:
             self._note_loop(node, path)
-        if sem in (Semantics.RETRY, Semantics.REPEAT):
+        if sem.is_counted_loop:
             return self._counted_loop(node, path, s, f, k, ctx)
-        if sem in _REACTIVE:
+        if sem.is_reactive:
             return self._reactive(node, path, s, f, k, ctx)
-        if sem in _PARALLELS:
+        if sem in _REGIONS:
             return self._parallel(node, path, s, f, k, ctx)
         if sem is Semantics.SEQUENCE_WITH_MEMORY:
             self._check_memory(node, path, ctx)
-        if sem in _SEQUENCES:
+        if sem in _WALKED_AS_SEQUENCE:
             return self._sequence(
                 node, path, s, f, k, ctx, all_skipped=self._all_skipped(node, s, k)
             )
-        if sem in _FALLBACKS:
+        if sem in _WALKED_AS_FALLBACK:
             return self._fallback(node, path, s, f, k, ctx)
         if sem in (Semantics.IF_THEN_ELSE, Semantics.WHILE_DO_ELSE):
             return self._if_then_else(node, path, s, f, k, ctx)
@@ -557,7 +560,7 @@ class _Walker:
     def _action(self, node: Node, path: _Path, s: _Target, f: _Target, ctx: _Ctx) -> _Target:
         if node.semantics is Semantics.ALWAYS_SUCCESS:
             return s
-        if node.semantics in _WRITES:
+        if node.semantics in WRITES:
             return _Effect(s)
         if node.semantics is Semantics.BOOKKEEPING:
             # Not a box: its edges are joined up. Beehave does not know what it
@@ -565,7 +568,7 @@ class _Walker:
             if node.options.get("never_fails") == "true" or s == f:
                 return _Effect(s)
             succeeded = Condition(
-                f"{node.type}@{self.refs[path].path}",
+                Condition.node_key(node.type, self.refs[path].path),
                 f"{node.label} succeeded",
                 f"{node.label} failed",
                 node=self.refs[path],
@@ -690,7 +693,7 @@ class _Walker:
         took time (and v3 always does); py_trees and the other loops return
         RUNNING first, so the nodes above are ticked again in between.
         """
-        return self.format == "py_trees" or node.semantics in _YIELDING
+        return self.format == SourceFormat.PY_TREES or node.semantics in _YIELDING
 
     def _back(self, entry: _Ref, ctx: _Ctx) -> _Target:
         """The way back into a loop: past the reactive nodes above when it yields first."""
@@ -734,7 +737,7 @@ class _Walker:
         value = next((node.ports[p] for p in ports if p in node.ports), None)
         if value is None:
             # py_trees' FailureIsRunning is a Retry with no count.
-            forever = node.semantics is Semantics.RETRY and self.format == "py_trees"
+            forever = node.semantics is Semantics.RETRY and self.format == SourceFormat.PY_TREES
             return _FOREVER if forever else None
         try:
             return int(value)
@@ -745,9 +748,8 @@ class _Walker:
         """The check a bounded loop makes before it goes round again."""
         whose = f"{self.whose[path]}: " if path in self.whose else ""
         goes_on, is_over = (whose + text.format(n=bound) for text in _LOOP_COUNTS[node.semantics])
-        return Condition(
-            f"{node.type}@{self.refs[path].path}#{bound}", goes_on, is_over, node=self.refs[path]
-        )
+        key = Condition.node_key(node.type, self.refs[path].path, bound)
+        return Condition(key, goes_on, is_over, node=self.refs[path])
 
     # ----------------------------------------------------- reactive nodes ---
 
@@ -926,7 +928,7 @@ class _Walker:
     def _policy(self, node: Node) -> _Policy | str:
         """When the node ends, or why that cannot be drawn."""
         count = len(node.children)
-        if self.format == "py_trees":
+        if self.format == SourceFormat.PY_TREES:
             return "py_trees parallel policies are not drawn as a region yet"
         if all(self._may_skip(child) for child in node.children):
             return "every child may be skipped, and then the node is skipped or succeeds"
@@ -936,7 +938,7 @@ class _Walker:
             if most is None:
                 return "max_failures is not a number between 1 and its number of children"
             return _Policy(count - most + 1, most, waits_for_all=True)
-        default = "-1" if self.format == "btcpp-v4" else None
+        default = "-1" if self.format == SourceFormat.BTCPP_V4 else None
         wanted = ports.get("success_count", ports.get("success_threshold", default))
         if wanted is None:
             return "it has no success_threshold, which BT.CPP 3.8 requires"
@@ -1140,7 +1142,7 @@ class _Walker:
                 else ("the loop is" if loops else "those edges are")
             )
             self._report(node, path, "approximated", f"{'; '.join(notes)}; {hidden} not shown yet")
-        # Phase 1 walks "tick it again" as if the child's own result went through.
+        # "Tick it again" is walked as if the child's own result went through.
         targets = {"SUCCESS": s, "FAILURE": f}
         return self._child(
             node, path, targets.get(on_success, s), targets.get(on_failure, f), k, ctx
@@ -1184,14 +1186,13 @@ class _Walker:
         k: _Target,
         ctx: _Ctx,
     ) -> _Target:
-        # Phase 1 folds the loop: after the child, the queue is taken as empty.
+        # The loop is folded: after the child, the queue is taken as empty.
         otherwise = node.ports.get("if_empty", "SUCCESS").strip().upper()
         empty = {"SUCCESS": s, "FAILURE": f, "SKIPPED": k}.get(otherwise, s)
         child = self._child(node, path, empty, f, empty, ctx)
-        queue = _display(node.ports.get("queue", "queue"))
-        has_items = Condition(
-            f"{node.type}@{self.refs[path].path}", f"{queue} has items", node=self.refs[path]
-        )
+        queue = display_value(node.ports.get("queue", "queue"))
+        key = Condition.node_key(node.type, self.refs[path].path)
+        has_items = Condition(key, f"{queue} has items", node=self.refs[path])
         return _Branch(has_items, child, empty)
 
     def _loop_until_flag(
@@ -1204,7 +1205,7 @@ class _Walker:
             self._error(node, path, f"no port '{port}' holds the flag; it is never set")
             flag: Condition | None = None
         else:
-            flag = self._at(_script(_display(value)), path)
+            flag = self._at(_script(display_value(value)), path)
         done = s if node.options.get("exit", "success") == "success" else f
         # The flag is checked before each tick of the child: when the child
         # starts, on every tick while it runs, and before each new pass.
@@ -1468,12 +1469,12 @@ def _idle_rounds(
                 starts = [e.target for e in out.get(region, ()) if e.branch == branch]
                 ends = {
                     kinds[v] for start in starts for v in reached(start) if inside[v] == region
-                } & set(_BRANCH_END_OUTCOMES)
+                } & set(BRANCH_END_OUTCOMES)
                 if not ends:
                     every = False
                     break  # this branch starts an action: the later ones wait for it
                 for kind in ends:
-                    outcome = _BRANCH_END_OUTCOMES[kind]
+                    outcome = BRANCH_END_OUTCOMES[kind]
                     counts[outcome] += 1
                     if counts[outcome] >= needed[outcome] and not info.waits_for_all:
                         found.add(outcome)
@@ -1661,34 +1662,9 @@ def _runs_actions(node: Node) -> bool:
     return any(
         n.kind is NodeKind.ACTION
         and n.semantics
-        not in (Semantics.ALWAYS_SUCCESS, Semantics.ALWAYS_FAILURE, Semantics.BOOKKEEPING, *_WRITES)
+        not in (Semantics.ALWAYS_SUCCESS, Semantics.ALWAYS_FAILURE, Semantics.BOOKKEEPING, *WRITES)
         for n in node.walk()
     )
-
-
-def writes_blackboard(node: Node) -> bool:
-    """Whether the walk counts a run of ``node`` as a blackboard write.
-
-    A script, ``SetBlackboard`` and every bookkeeping action do: the checks
-    after one are in the next epoch (see :class:`beehave.graph.Condition`).
-    """
-    return node.kind is NodeKind.ACTION and (
-        node.semantics in _WRITES or node.semantics is Semantics.BOOKKEEPING
-    )
-
-
-def plain_condition(node: Node) -> Condition:
-    """Return the check a condition node makes, as a guard condition."""
-    if node.semantics is Semantics.BLACKBOARD_CONDITION:
-        expression = node.ports.get("expression", node.label)
-        return Condition(expression, expression)
-    ports = ", ".join(f"{k}={v}" for k, v in node.ports.items())
-    key = f"{node.type}({', '.join(f'{k}={v}' for k, v in sorted(node.ports.items()))})"
-    if node.name:
-        # The name is part of the identity: in py_trees it is often the only
-        # thing that tells two instances of one class apart.
-        return Condition(f'{key} "{node.name}"', node.name)
-    return Condition(key, f"{node.type}({ports})" if ports else node.type)
 
 
 _NAME = re.compile(r"!?[A-Za-z_@][\w@/#]*")
@@ -1711,20 +1687,13 @@ def _script(code: str) -> Condition:
 def _updated(node: Node, path: str) -> Condition:
     # Each node remembers the version of the entry it saw last, so the check
     # belongs to the node: two nodes watching one entry are two conditions.
-    entry = _display(node.ports.get("entry", "entry"))
-    return Condition(f"{node.type}@{path}", f"{entry} updated")
+    entry = display_value(node.ports.get("entry", "entry"))
+    return Condition(Condition.node_key(node.type, path), f"{entry} updated")
 
 
 def _equals(left: str, right: str) -> Condition:
-    a, b = _display(left), _display(right)
+    a, b = display_value(left), display_value(right)
     return Condition(f"{left} == {right}", f"{a} == {b}", f"{a} != {b}")
-
-
-def _display(value: str) -> str:
-    value = value.strip()
-    if len(value) > 2 and value[0] == "{" and value[-1] == "}":
-        return value[1:-1]
-    return value
 
 
 def _positive(value: str | None) -> bool:

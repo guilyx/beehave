@@ -13,7 +13,7 @@ import pytest
 
 from beehave import __version__
 from beehave.cli import main
-from tests.conftest import EXAMPLES
+from tests.helpers import EXAMPLES
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import random
-from itertools import product
 from typing import TYPE_CHECKING
+
+from beehave import logic
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -15,8 +16,7 @@ if TYPE_CHECKING:
 def assignments(atoms: Sequence[Condition]) -> Iterator[dict[Condition, bool]]:
     """Every assignment of a few atoms; a fixed random sample of them for many."""
     if len(atoms) <= 10:
-        for values in product([False, True], repeat=len(atoms)):
-            yield dict(zip(atoms, values, strict=True))
+        yield from logic.assignments(atoms)
         return
     rng = random.Random(len(atoms))  # noqa: S311 - a reproducible sample, not a secret
     for _ in range(512):

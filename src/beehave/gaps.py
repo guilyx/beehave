@@ -57,11 +57,11 @@ from typing import TYPE_CHECKING, Any
 from beehave._escape import code_span, markdown_text, text_lines
 from beehave.config import Config
 from beehave.diagnostics import TRUNCATED, UNKNOWN_NODES, Severity, approximated_paths
-from beehave.graph import FAILURE, START, SUCCESS, Outcome, VertexKind
+from beehave.graph import BRANCH_END_OUTCOMES, FAILURE, START, SUCCESS, Outcome, VertexKind
 from beehave.hashing import graph_hash
-from beehave.ids import node_refs
+from beehave.ids import is_under, walk_nodes
 from beehave.model import NodeKind, Semantics
-from beehave.render._common import Labels, display_names, edge_label
+from beehave.render.labels import Labels, display_names, edge_label
 from beehave.rules import (
     DEAD_BRANCH,
     FALL_THROUGH,
@@ -80,7 +80,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
 
     from beehave.flatten import FlatTree
-    from beehave.graph import ActionGraph, Edge, Literal, Region, Vertex
+    from beehave.graph import ActionGraph, Edge, Literal, Region, Step, Vertex
     from beehave.ids import TreePath
     from beehave.model import Node, SourceLocation
     from beehave.rules import Rule
@@ -111,15 +111,6 @@ _CHECKS = frozenset({Semantics.CUSTOM, Semantics.BLACKBOARD_CONDITION, Semantics
 _Known = frozenset[tuple[object, bool]]
 """What earlier checks decided: condition identities, and whether they hold."""
 _NOTHING: _Known = frozenset()
-_Step = tuple[str, "Outcome | None", "int | None", str]
-"""Where an edge goes: its source, its outcome, the branch it starts and its target."""
-_BRANCH_ENDS = {
-    VertexKind.BRANCH_SUCCESS: Outcome.SUCCESS,
-    VertexKind.BRANCH_FAILURE: Outcome.FAILURE,
-}
-_LOOPS = (Semantics.RETRY, Semantics.REPEAT)
-# What a failure can fall into: an action, or a parallel region as a whole.
-_ENTERED = frozenset({VertexKind.ACTION, VertexKind.PARALLEL})
 _Facts = frozenset[tuple[str, bool]]
 """What the checks on the way said: condition keys, and whether they held."""
 _Where = tuple["str | None", "SourceLocation | None"]
@@ -244,7 +235,7 @@ class GapReport:
                     "approximate": f.approximate,
                     "approximated_by": list(f.approximated_by),
                     "path": f.path,
-                    "location": _location(f.location),
+                    "location": f.location.to_dict() if f.location else None,
                     "edges": [self._edge(e) for e in f.edges],
                 }
                 for f in self.findings
@@ -356,7 +347,7 @@ class GapReport:
         data: dict[str, Any] = {"id": vertex.id, "label": vertex.label}
         if vertex.kind is VertexKind.ACTION:
             data["path"] = vertex.node.path if vertex.node else None
-            data["location"] = _location(vertex.location)
+            data["location"] = vertex.location.to_dict() if vertex.location else None
             data["operator_label"] = vertex.operator.label if vertex.operator else None
         return data
 
@@ -409,7 +400,7 @@ def find_gaps(
     # One edge of the walk is one way through the tree: one alternative at most.
     merged = graph.simplified or any(len(e.guard.alternatives) > 1 for e in graph.edges)
     walked = build_graph(tree, max_paths=max_paths, max_steps=max_steps) if merged else graph
-    if {_step(e) for e in walked.edges} != {_step(e) for e in graph.edges}:
+    if {e.step for e in walked.edges} != {e.step for e in graph.edges}:
         raise ValueError(
             f"the graph of '{graph.tree}' does not match the walk of the tree it is checked "
             "with: pass the tree it was built from, and the same max_paths"
@@ -444,16 +435,15 @@ class _Analysis:
     ) -> None:
         self.graph = graph
         self.edges = walked.edges
-        self.shown: dict[_Step, list[Edge]] = defaultdict(list)
+        self.shown: dict[Step, list[Edge]] = defaultdict(list)
         for edge in graph.edges:
-            self.shown[_step(edge)].append(edge)
+            self.shown[edge.step].append(edge)
         self.config = config
         self.severities = severities
         self.findings: list[Finding] = []
         self.notes: list[str] = []
         self.dead: list[str] = []
-        refs = node_refs(tree)
-        self.nodes = [(node, at, refs[at].path) for node, at in _nodes(tree.root, ())]
+        self.nodes = [(node, at, ref.path) for node, at, ref in walk_nodes(tree)]
         self.paths = {at: path for _, at, path in self.nodes}
         # The nodes the graph is not exact around: one definition, shared with
         # `beehave stats` and the live tracker (beehave.diagnostics).
@@ -469,7 +459,7 @@ class _Analysis:
         self.region_of = {vertex.id: vertex.region for vertex in graph.vertices}
         self.regions = {region.id: region for region in graph.regions}
         # The loops whose count is a check of the graph (ADR 0021), by path.
-        self.counted = {path for node, _, path in self.nodes if node.semantics in _LOOPS}
+        self.counted = {path for node, _, path in self.nodes if node.semantics.is_counted_loop}
         self.names = display_names(graph)
         self._after: dict[str, set[str]] = {}
         self.reachable = self.reach(START)
@@ -509,7 +499,7 @@ class _Analysis:
         The end of a branch has no edges of its own: the region may end with
         it, and then the region's transitions for that outcome follow.
         """
-        ends_as = _BRANCH_ENDS.get(self.kinds.get(vertex, VertexKind.ACTION))
+        ends_as = BRANCH_END_OUTCOMES.get(self.kinds.get(vertex, VertexKind.ACTION))
         region = self.region_of.get(vertex)
         if ends_as is None or region is None:
             return self.outgoing[vertex]
@@ -599,7 +589,7 @@ class _Analysis:
     def guessed(self, vertex: Vertex) -> bool:
         """Whether the action sits under a custom node of unknown behaviour."""
         path = _path(vertex)
-        return path is not None and any(_under(path, unknown) for unknown in self.unknown)
+        return path is not None and any(is_under(path, unknown) for unknown in self.unknown)
 
     def is_safety(self, vertex: Vertex) -> bool:
         return bool({vertex.type, vertex.label} & self.config.safety)
@@ -615,7 +605,7 @@ class _Analysis:
         That is the edge itself, or the one edge its step was merged into. The
         graph's own edge is the one returned: it carries the operator labels.
         """
-        shown = self.shown[_step(edge)]
+        shown = self.shown[edge.step]
         return [same for same in shown if same == edge] or shown
 
     def report(
@@ -636,7 +626,7 @@ class _Analysis:
         if whole_tree or self.truncated:
             rests_on = list(self.approximated)
         else:
-            rests_on = [a for a in self.approximated if any(_under(p, a) for p in involved)]
+            rests_on = [a for a in self.approximated if any(is_under(p, a) for p in involved)]
         if self.truncated:
             rests_on.append("(too many paths: some transitions are not shown)")
         self.findings.append(
@@ -675,7 +665,7 @@ def _masks(a: _Analysis) -> list[tuple[Node, str, list[Edge]]]:
         if forced:
             # Actions, and regions with the ends of their branches: a failure
             # that only ends a branch has not left the decorator.
-            inside = {v.id for v in a.graph.vertices if v.node and _under(v.node.path, path)}
+            inside = {v.id for v in a.graph.vertices if v.node and is_under(v.node.path, path)}
             inside |= {v.id for v in a.graph.vertices if v.region in inside}
         elif node.semantics is Semantics.INVERTER:
             # Directly over an action: a parallel region is not one.
@@ -708,7 +698,7 @@ def _dead_branch(a: _Analysis) -> None:
             needs, verb = 1, "fail"
         else:
             continue
-        if node.kind is not NodeKind.CONTROL or any(_under(a.paths[at], d) for d in a.dead):
+        if node.kind is not NodeKind.CONTROL or any(is_under(a.paths[at], d) for d in a.dead):
             continue
         blocker = next((i for i, c in enumerate(node.children) if not _outcomes(c)[needs]), None)
         if blocker is None or blocker == len(node.children) - 1:
@@ -876,7 +866,7 @@ def _unreachable(a: _Analysis) -> None:
     if a.enabled(UNREACHABLE_ACTION):
         for vertex in a.graph.actions:
             path = _path(vertex)
-            if vertex.id in a.reachable or (path and any(_under(path, d) for d in a.dead)):
+            if vertex.id in a.reachable or (path and any(is_under(path, d) for d in a.dead)):
                 continue
             a.report(
                 UNREACHABLE_ACTION,
@@ -914,7 +904,7 @@ def _fall_through(a: _Analysis) -> None:
             # One a region tolerates is meant too: that is what its threshold says.
             if fall.tolerated or meant.intersection(fall.edges):
                 continue
-            if a.kinds[fall.target] in _ENTERED and _sideways(a, vertex.id, fall.target):
+            if a.kinds[fall.target].is_node and _sideways(a, vertex.id, fall.target):
                 into[fall.target].append(fall)
     held = _held(a)
     for target, falls in into.items():
@@ -977,7 +967,7 @@ def _safety_fall_through(a: _Analysis, vertex: Vertex) -> None:
             edges += [e for e in a.outgoing[region.id] if e.outcome is Outcome.SUCCESS]
         elif target == SUCCESS:
             message = f"the tree ends with SUCCESS although safety action {name} failed"
-        elif a.kinds[target] in _ENTERED and _sideways(a, vertex.id, target):
+        elif a.kinds[target].is_node and _sideways(a, vertex.id, target):
             message = (
                 f"when safety action {name} fails, {a.names[target]} runs next: "
                 "the tree carries on with the nominal path"
@@ -1079,21 +1069,6 @@ _GRAPH_CHECKS: tuple[Callable[[_Analysis], None], ...] = (
 # --------------------------------------------------------------- helpers ---
 
 
-def _nodes(node: Node, at: TreePath) -> Iterator[tuple[Node, TreePath]]:
-    yield node, at
-    for index, child in enumerate(node.children):
-        yield from _nodes(child, (*at, index))
-
-
-def _step(edge: Edge) -> _Step:
-    return edge.source, edge.outcome, edge.branch, edge.target
-
-
-def _under(path: str, ancestor: str) -> bool:
-    """Whether ``path`` is ``ancestor`` or a node below it."""
-    return path == ancestor or path.startswith(ancestor + "/")
-
-
 def _label(node: Node) -> str:
     kind = node.ref if node.kind is NodeKind.SUBTREE and node.ref else node.type
     return f'{kind} "{node.name}"' if node.name and node.name != kind else kind
@@ -1126,12 +1101,6 @@ def _arrow(edge: Edge, names: dict[str, str], labels: Labels | str = Labels.NODE
 
 def _text(level: Severity | str) -> str:
     return level.value if isinstance(level, Severity) else level
-
-
-def _location(location: SourceLocation | None) -> dict[str, Any] | None:
-    if location is None:
-        return None
-    return {"file": location.file, "line": location.line}
 
 
 __all__ = ["Finding", "GapReport", "find_gaps"]

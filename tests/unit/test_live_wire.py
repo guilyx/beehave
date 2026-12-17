@@ -26,7 +26,7 @@ from beehave.live import (
     decode_frames,
     encode_frame,
 )
-from tests.conftest import EXAMPLES
+from tests.helpers import EXAMPLES
 
 DRONE = beehave.analyze(EXAMPLES / "aerial" / "drone_mission.xml").graph  # 10 actions
 MOBILE = beehave.analyze(EXAMPLES / "mobile" / "navigate_to_goal.xml").graph  # 11 actions

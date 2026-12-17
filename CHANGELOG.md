@@ -10,6 +10,17 @@ listed here under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Added
+
+- Python API: `beehave` now exports the types its functions already return
+  (`Diagnostic`, `Document`, `Tree`, `Node`, `NodeKind`, `Semantics`,
+  `SourceLocation`, and `ActionChange`, `GuardChange`, `Transition`,
+  `TransitionScore`, `VertexKey` and `Term` of a `GraphDiff`), plus
+  `config_from_dict` and `SourceFormat`, which names the three source
+  formats. The functions that write a vertex, a guard or a transition the
+  way the renderers do are public in `beehave.render.labels`. Vertices and
+  action graphs can be hashed.
+
 ## [0.11.2] - 2026-12-17
 
 ### Changed

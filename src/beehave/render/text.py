@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from beehave._escape import text_lines
 from beehave.phases import require_phase_view
-from beehave.render._common import (
+from beehave.render.labels import (
     Labels,
     View,
     box_names,

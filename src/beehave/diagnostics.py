@@ -13,14 +13,13 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING
 
-from beehave.ids import node_refs
+from beehave.ids import walk_nodes
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterator
+    from collections.abc import Collection, Sequence
 
     from beehave.flatten import FlatTree
     from beehave.graph import ActionGraph
-    from beehave.ids import TreePath
     from beehave.model import Node, SourceLocation
 
 UNKNOWN_NODES = frozenset({"unknown-control", "unknown-decorator"})
@@ -32,6 +31,8 @@ TRUNCATED = "too-many-paths"
 """The code for edges that were dropped: it is about no node in particular."""
 INEXACT = APPROXIMATING | {TRUNCATED}
 """Every code that says the graph may be missing an edge, or have a wrong one."""
+MAX_LISTED = 10
+"""How many names a message lists before it says "and N more"."""
 
 
 class Severity(str, Enum):
@@ -101,8 +102,7 @@ def approximations(
             paths = []
         else:
             if nodes is None:
-                refs = node_refs(tree)
-                nodes = [(refs[at].path, node) for node, at in _nodes(tree.root, ())]
+                nodes = [(ref.path, node) for node, _, ref in walk_nodes(tree)]
             paths = [
                 path
                 for path, node in nodes
@@ -116,6 +116,12 @@ def approximations(
     return {path: tuple(about) for path, about in by_path.items()}, tuple(unplaced)
 
 
+def listed(names: Sequence[str], limit: int = MAX_LISTED) -> str:
+    """Return the first ``limit`` names, comma-separated, then ``and N more`` for the rest."""
+    text = ", ".join(names[:limit])
+    return f"{text} and {len(names) - limit} more" if len(names) > limit else text
+
+
 def approximated_paths(
     graph: ActionGraph, tree: FlatTree | None, codes: Collection[str] = APPROXIMATING
 ) -> tuple[str, ...]:
@@ -124,9 +130,3 @@ def approximated_paths(
     See :func:`approximations` for how a diagnostic is matched to nodes.
     """
     return tuple(sorted(approximations(graph, tree, codes)[0]))
-
-
-def _nodes(node: Node, at: TreePath) -> Iterator[tuple[Node, TreePath]]:
-    yield node, at
-    for index, child in enumerate(node.children):
-        yield from _nodes(child, (*at, index))

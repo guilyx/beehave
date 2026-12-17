@@ -80,18 +80,28 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
+from beehave.conditions import plain_condition, writes_blackboard
 from beehave.diagnostics import INEXACT, approximations
-from beehave.graph import FAILURE, SKIPPED, START, SUCCESS, ActionGraph, Outcome, VertexKind
-from beehave.ids import node_refs
+from beehave.graph import (
+    BRANCH_END_OUTCOMES,
+    FAILURE,
+    SKIPPED,
+    START,
+    SUCCESS,
+    ActionGraph,
+    Condition,
+    Outcome,
+    VertexKind,
+)
+from beehave.ids import is_under, walk_nodes
 from beehave.model import NodeKind, Semantics
-from beehave.render._common import Labels, display_names, guard_label, outcome_label
-from beehave.walk import plain_condition, writes_blackboard
+from beehave.render.labels import Labels, display_names, guard_label, outcome_label
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from beehave.flatten import FlatTree
-    from beehave.graph import Edge, Literal
+    from beehave.graph import Edge, Literal, Step
     from beehave.ids import NodeRef
     from beehave.model import Node
 
@@ -369,7 +379,7 @@ def next_actions(graph: ActionGraph, vertex_id: str) -> tuple[NextAction, ...]:
             continue
         target = graph.vertex(edge.target)
         # The end of a branch is named after its region, which may have a label.
-        ends_branch = target.kind in _BRANCH_ENDS and target.region is not None
+        ends_branch = target.kind.is_branch_end and target.region is not None
         named = graph.vertex(target.region or "") if ends_branch else target
         labelled = named.operator is not None and named.operator.label is not None
         hints.append(
@@ -385,27 +395,10 @@ def next_actions(graph: ActionGraph, vertex_id: str) -> tuple[NextAction, ...]:
     return tuple(hints)
 
 
-_INTERRUPTING = frozenset(
-    {
-        Semantics.REACTIVE_SEQUENCE,
-        Semantics.REACTIVE_FALLBACK,
-        Semantics.WHILE_DO_ELSE,
-        Semantics.PIPELINE_SEQUENCE,
-        Semantics.TIMEOUT,
-    }
-)
-_CONCURRENT = frozenset(
-    {Semantics.PARALLEL, Semantics.PARALLEL_ALL, Semantics.PARALLEL_FIRST_SUCCESS}
-)
-_LOOPING = frozenset(
-    {
-        Semantics.RETRY,
-        Semantics.REPEAT,
-        Semantics.LOOP_QUEUE,
-        Semantics.KEEP_RUNNING_UNTIL_FAILURE,
-        Semantics.UNTIL_SUCCESS,
-        Semantics.LOOP_UNTIL_FLAG,
-    }
+# What can halt its children while they run, besides the reactive and the
+# parallel nodes.
+_ALSO_INTERRUPTING = frozenset(
+    {Semantics.WHILE_DO_ELSE, Semantics.PIPELINE_SEQUENCE, Semantics.TIMEOUT}
 )
 MAX_UNKNOWN = 1_000
 """How many distinct ids that are not in the tree a tracker lists in
@@ -416,7 +409,6 @@ MAX_DEVIATIONS = 10_000
 :attr:`Tracker.deviation_count` counts them all."""
 
 _INTERRUPTIONS = (Reason.HALTED, Reason.CONCURRENT, Reason.STILL_RUNNING)
-_BRANCH_ENDS = (VertexKind.BRANCH_SUCCESS, VertexKind.BRANCH_FAILURE)
 _TERMINALS = {Status.SUCCESS: SUCCESS, Status.FAILURE: FAILURE, Status.SKIPPED: SKIPPED}
 _ACTIVE = (Status.RUNNING, Status.SUCCESS, Status.FAILURE)
 _RESULTS = (Status.SUCCESS, Status.FAILURE)
@@ -645,7 +637,7 @@ class Tracker:
         a region inside another one is listed under both.
         """
         return {
-            region: tuple(v for v in self._running if region in self._around(v))
+            region: tuple(v for v in self._running if region in self.graph.regions_around(v))
             for region in self._active
         }
 
@@ -842,7 +834,7 @@ class Tracker:
             self._emit(events, t, vertex, new, step)
         elif previous is Status.RUNNING:  # halted: it stops without a result
             self._running.remove(vertex)
-            halted_with = self._over.intersection(self._around(vertex))
+            halted_with = self._over.intersection(self.graph.regions_around(vertex))
             if self._doomed.pop(vertex, None) is None and not halted_with:
                 # What starts next follows a halted edge. The checks that
                 # halted it were made just before: they are kept. Not so when
@@ -866,7 +858,7 @@ class Tracker:
         (end,) = ends
         region = self._thresholds.get(self._region_of.get(end) or "")
         kind = self._kinds[end]
-        if region is None or region.waits_for_all or kind not in _BRANCH_ENDS:
+        if region is None or region.waits_for_all or not kind.is_branch_end:
             return []
         needed = region.success if kind is VertexKind.BRANCH_SUCCESS else region.failure
         return [region.id] if needed == 1 else []
@@ -1002,15 +994,6 @@ class Tracker:
 
     # ------------------------------------------------- routes in the graph ---
 
-    def _around(self, vertex: str) -> tuple[str, ...]:
-        """The parallel regions a vertex is in, innermost first."""
-        regions = []
-        region = self._region_of.get(vertex)
-        while region is not None:
-            regions.append(region)
-            region = self._region_of.get(region)
-        return tuple(regions)
-
     def _routes(self, target: str, live: list[str], *, terminal: bool) -> Iterator[_Route]:
         """Every way the graph gives from where the run is to ``target``, likeliest first."""
         # 1. From something that ended: its edges for that outcome. An action
@@ -1019,7 +1002,9 @@ class Tracker:
         for end in reversed(self._ends):
             sources = [end.vertex]
             if end.outcome is Outcome.HALTED:
-                sources += [r for r in self._around(end.vertex) if not self._runs_in(r, live)]
+                sources += [
+                    r for r in self.graph.regions_around(end.vertex) if not self._runs_in(r, live)
+                ]
             for index, source in enumerate(sources):
                 for hop in self._out.get(source, ()):
                     if hop.outcome is end.outcome and hop.branch is None:
@@ -1037,8 +1022,12 @@ class Tracker:
         # 3. A halted edge of an action that still runs, or of a region around
         #    it: a reactive node starts the next action, then halts the old one.
         for vertex in live:
-            for index, source in enumerate((vertex, *self._around(vertex))):
-                doomed = [v for v in live if v == vertex or (index and source in self._around(v))]
+            for index, source in enumerate((vertex, *self.graph.regions_around(vertex))):
+                doomed = [
+                    v
+                    for v in live
+                    if v == vertex or (index and source in self.graph.regions_around(v))
+                ]
                 rest = [v for v in live if v not in doomed]
                 for hop in self._out.get(source, ()):
                     if hop.outcome is Outcome.HALTED and hop.branch is None:
@@ -1068,18 +1057,18 @@ class Tracker:
                 if onward.branch is not None:
                     for hops in self._onward(onward, target, passed | {reached}, live):
                         yield (hop, *hops)
-        elif kind in _BRANCH_ENDS:
+        elif kind.is_branch_end:
             region = self._region_of[reached]
             if region is None or self._runs_in(region, live):
                 return
-            ends_as = Outcome.SUCCESS if kind is VertexKind.BRANCH_SUCCESS else Outcome.FAILURE
+            ends_as = BRANCH_END_OUTCOMES[kind]
             for onward in self._out.get(region, ()):
                 if onward.outcome is ends_as and onward.branch is None:
                     for hops in self._onward(onward, target, passed | {reached}, live):
                         yield (hop, *hops)
 
     def _runs_in(self, region: str, live: list[str]) -> bool:
-        return any(region in self._around(vertex) for vertex in live)
+        return any(region in self.graph.regions_around(vertex) for vertex in live)
 
     def _take(self, route: _Route, target: str) -> None:
         """Move the run along a route: loose ends, regions and halts follow."""
@@ -1090,7 +1079,7 @@ class Tracker:
         if route.closes is not None:
             self._leave(route.closes)
         for hop in route.hops:
-            if hop.source in self._kinds and self._kinds[hop.source] in _BRANCH_ENDS:
+            if hop.source in self._kinds and self._kinds[hop.source].is_branch_end:
                 continue  # pragma: no cover - a branch end has no edges of its own
             if hop.branch is not None:
                 self._active.setdefault(hop.source, set()).add(hop.branch)
@@ -1098,7 +1087,7 @@ class Tracker:
             if reached is VertexKind.PARALLEL and hop.target != target:
                 self._leave(hop.target)  # entered anew: no branch has started
                 self._active[hop.target] = set()
-            elif reached in _BRANCH_ENDS and hop is not route.hops[-1]:
+            elif reached.is_branch_end and hop is not route.hops[-1]:
                 region = self._region_of[hop.target]
                 if region is not None:
                     self._leave(region)  # the region ended with this branch
@@ -1106,12 +1095,16 @@ class Tracker:
     def _leave(self, region: str) -> None:
         """The run left a region: its branches and what ended in them are done with."""
         for active in list(self._active):
-            if active == region or region in self._around(active):
+            if active == region or region in self.graph.regions_around(active):
                 del self._active[active]
         self._over = {
-            over for over in self._over if over != region and region not in self._around(over)
+            over
+            for over in self._over
+            if over != region and region not in self.graph.regions_around(over)
         }
-        self._ends = [end for end in self._ends if region not in self._around(end.vertex)]
+        self._ends = [
+            end for end in self._ends if region not in self.graph.regions_around(end.vertex)
+        ]
 
     # ---------------------------------------------------------------- guards ---
 
@@ -1211,14 +1204,13 @@ class Tracker:
 
 def _hops(graph: ActionGraph) -> dict[str, tuple[_Hop, ...]]:
     """The edges of a graph, grouped by source, outcome, branch and target."""
-    grouped: dict[str, dict[tuple[Outcome | None, int | None, str], list[Edge]]] = {}
+    grouped: dict[str, dict[Step, list[Edge]]] = {}
     for edge in graph.edges:
-        key = (edge.outcome, edge.branch, edge.target)
-        grouped.setdefault(edge.source, {}).setdefault(key, []).append(edge)
+        grouped.setdefault(edge.source, {}).setdefault(edge.step, []).append(edge)
     return {
         source: tuple(
             _Hop(source, outcome, branch, target, tuple(edges))
-            for (outcome, branch, target), edges in hops.items()
+            for (_, outcome, branch, target), edges in hops.items()
         )
         for source, hops in grouped.items()
     }
@@ -1252,7 +1244,7 @@ def _index(graph: ActionGraph, tree: FlatTree | None) -> _Index:
         return index
 
     index.complete = True
-    for ref, node in _placed(tree):
+    for node, _, ref in walk_nodes(tree):
         root = ref.uid == 1
         tracked = _Tracked(
             ref.path,
@@ -1285,7 +1277,7 @@ def _own_check(node: Node, ref: NodeRef) -> str | None:
     if node.scripts:
         return None
     if node.semantics is Semantics.BOOKKEEPING:
-        return f"{node.type}@{ref.path}"
+        return Condition.node_key(node.type, ref.path)
     if node.kind is NodeKind.CONDITION and node.semantics not in (
         Semantics.SCRIPT_CONDITION,
         Semantics.ENTRY_UPDATED,
@@ -1295,7 +1287,7 @@ def _own_check(node: Node, ref: NodeRef) -> str | None:
 
 
 def _inside(path: str | None, region: str) -> bool:
-    return path is not None and (path == region or path.startswith(region + "/"))
+    return path is not None and is_under(path, region)
 
 
 def _approximated(
@@ -1309,7 +1301,7 @@ def _approximated(
     # Which diagnostics count, and which nodes they are about, is defined once
     # (beehave.diagnostics); what each node accounts for is the tracker's own.
     by_path, unplaced = approximations(graph, tree, INEXACT)
-    placed = {} if tree is None else {ref.path: node for ref, node in _placed(tree)}
+    placed = {} if tree is None else {ref.path: node for node, _, ref in walk_nodes(tree)}
     regions: dict[str, frozenset[str]] = {}
     for path, diagnostics in by_path.items():
         node = placed.get(path)
@@ -1325,25 +1317,12 @@ def _approximated(
 def _kinds(node: Node) -> set[str]:
     """What an approximated node of the tree accounts for (see ``Tracker._explained``)."""
     kinds: set[str] = set()
-    if "_while" in node.scripts or node.semantics in _INTERRUPTING | _CONCURRENT:
+    sem = node.semantics
+    if "_while" in node.scripts or sem.is_reactive or sem.is_parallel or sem in _ALSO_INTERRUPTING:
         kinds.add("interrupts")
-    if node.semantics in _LOOPING | _CONCURRENT:
+    if sem.is_loop or sem.is_parallel:
         kinds.add("between")
     return kinds or {"any"}
-
-
-def _placed(tree: FlatTree) -> list[tuple[NodeRef, Node]]:
-    """Every node of the tree with its identifiers, in pre-order."""
-    refs = node_refs(tree)
-    nodes: list[tuple[NodeRef, Node]] = []
-
-    def visit(node: Node, at: tuple[int, ...]) -> None:
-        nodes.append((refs[at], node))
-        for position, child in enumerate(node.children):
-            visit(child, (*at, position))
-
-    visit(tree.root, ())
-    return nodes
 
 
 __all__ = [

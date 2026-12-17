@@ -23,8 +23,8 @@ from beehave.config import config_from_dict, load_config
 from beehave.render.json import SCHEMA, VERSION, to_dict
 from beehave.schema import SCHEMA_VERSIONS, SCHEMAS, schema_text
 from tests import schema_check
-from tests.conftest import EXAMPLES, FIXTURES, ROOT, tree_xml
-from tests.integration.test_public_trees import NAV2_MODELS, V3_TREES, V4_TREES
+from tests.helpers import EXAMPLES, FIXTURES, ROOT, tree_xml
+from tests.trees import HARD_MODEL, HARD_TREES, NAV2_MODELS, V3_TREES, V4_TREES
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -384,44 +384,6 @@ def test_a_tree_read_from_a_string_matches_the_schema(simplify: bool) -> None:
 
 # ------------------------------- loops, halted transitions and regions ---
 
-HARD_MODEL = (
-    "<TreeNodesModel>"
-    + "".join(f'<Condition ID="{name}"/>' for name in ("BatteryCritical", "Ready", "Seen"))
-    + "</TreeNodesModel>"
-)
-HARD_TREES = {
-    "failsafe-retry-region": (
-        '<ReactiveFallback name="failsafe">'
-        "<ReactiveSequence><BatteryCritical/><LandNow/></ReactiveSequence>"
-        "<Sequence>"
-        '<RetryUntilSuccessful num_attempts="3"><TakeOff/></RetryUntilSuccessful>'
-        '<Parallel name="search" success_threshold="1" failure_threshold="2">'
-        "<Scan/>"
-        "<Sequence><Seen/><Track/></Sequence>"
-        "</Parallel>"
-        '<Timeout msec="100"><Land/></Timeout>'
-        "</Sequence>"
-        "</ReactiveFallback>"
-    ),
-    "nested-regions": (
-        '<Parallel name="outer" success_threshold="2" failure_threshold="1">'
-        '<Parallel name="inner" success_threshold="2" failure_threshold="1">'
-        "<Scan/><Track/></Parallel>"
-        '<Repeat num_cycles="2"><Sequence><TakeOff/><Land/></Sequence></Repeat>'
-        "</Parallel>"
-    ),
-    "loop-without-exit": (
-        "<Sequence><TakeOff/>"
-        '<KeepRunningUntilFailure><ReactiveSequence name="watch"><Ready/><Scan/>'
-        "</ReactiveSequence></KeepRunningUntilFailure>"
-        "<Land/></Sequence>"
-    ),
-    "memory-sequence-under-retry": (
-        '<RetryUntilSuccessful num_attempts="-1">'
-        "<SequenceStar><TakeOff/><Scan/><Land/></SequenceStar>"
-        "</RetryUntilSuccessful>"
-    ),
-}
 HARD_ONTOLOGY = {
     "phases": ["Takeoff", "Search", "Land"],
     "actions": {

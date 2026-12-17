@@ -17,9 +17,18 @@ from importlib.metadata import PackageNotFoundError, version
 
 from beehave import live
 from beehave.api import Analysis, analyze, analyze_py_trees
-from beehave.config import Bookkeeping, Config, load_config
-from beehave.diagnostics import Severity
-from beehave.diff import GraphDiff, diff_graphs
+from beehave.config import Bookkeeping, Config, config_from_dict, load_config
+from beehave.diagnostics import Diagnostic, Severity
+from beehave.diff import (
+    ActionChange,
+    GraphDiff,
+    GuardChange,
+    Term,
+    Transition,
+    TransitionScore,
+    VertexKey,
+    diff_graphs,
+)
 from beehave.errors import (
     BeehaveError,
     ConfigError,
@@ -44,6 +53,7 @@ from beehave.graph import (
 )
 from beehave.hashing import canonical_xml, graph_hash, tree_hash
 from beehave.ids import IdScheme, NodeRef, RuntimeNode, node_refs, runtime_ids
+from beehave.model import Document, Node, NodeKind, Semantics, SourceFormat, SourceLocation, Tree
 from beehave.ontology import Ontology, OntologyCoverage, OntologyEntry, apply_ontology
 from beehave.parsers import parse_file, parse_string
 from beehave.parsers.pytrees import from_py_trees, load_py_trees
@@ -64,6 +74,7 @@ except PackageNotFoundError:  # pragma: no cover - running from a source tree
 __all__ = [
     "PRESETS",
     "RULES",
+    "ActionChange",
     "ActionGraph",
     "Analysis",
     "BeehaveError",
@@ -71,6 +82,8 @@ __all__ = [
     "Condition",
     "Config",
     "ConfigError",
+    "Diagnostic",
+    "Document",
     "Edge",
     "Finding",
     "FlatTree",
@@ -78,9 +91,12 @@ __all__ = [
     "GapReport",
     "GraphDiff",
     "Guard",
+    "GuardChange",
     "IdScheme",
     "Labels",
     "Literal",
+    "Node",
+    "NodeKind",
     "NodePreset",
     "NodeRef",
     "Ontology",
@@ -95,11 +111,19 @@ __all__ = [
     "Region",
     "Rule",
     "RuntimeNode",
+    "Semantics",
     "Severity",
+    "SourceFormat",
+    "SourceLocation",
     "Stats",
+    "Term",
+    "Transition",
+    "TransitionScore",
+    "Tree",
     "TreeSelectionError",
     "UnsupportedFormatError",
     "Vertex",
+    "VertexKey",
     "VertexKind",
     "View",
     "__version__",
@@ -109,6 +133,7 @@ __all__ = [
     "build_graph",
     "canonical_xml",
     "compute_stats",
+    "config_from_dict",
     "diff_graphs",
     "find_gaps",
     "flatten",

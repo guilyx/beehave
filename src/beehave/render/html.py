@@ -24,8 +24,8 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from beehave.phases import require_phase_view
-from beehave.render._common import Labels, View
 from beehave.render.json import to_dict
+from beehave.render.labels import Labels, View
 
 if TYPE_CHECKING:
     from beehave.graph import ActionGraph

@@ -9,12 +9,25 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
 
     from beehave.diagnostics import Diagnostic
+
+
+class SourceFormat(str, Enum):
+    """The formats Beehave reads. A member equals its value, such as ``"btcpp-v3"``.
+
+    :attr:`Document.format`, :attr:`beehave.FlatTree.format` and
+    :attr:`beehave.ActionGraph.format` hold the value, a plain string, so
+    compare them with a member: ``graph.format == SourceFormat.PY_TREES``.
+    """
+
+    BTCPP_V3 = "btcpp-v3"
+    BTCPP_V4 = "btcpp-v4"
+    PY_TREES = "py_trees"
 
 
 class NodeKind(str, Enum):
@@ -118,6 +131,39 @@ class Semantics(str, Enum):
     SUBTREE_PLUS = "subtree_plus"
     SUBTREE_V4 = "subtree_v4"
 
+    @property
+    def is_loop(self) -> bool:
+        """Whether the node ticks its child again after it ended (``Retry``, ``Loop``…)."""
+        return self in _LOOPS
+
+    @property
+    def is_counted_loop(self) -> bool:
+        """Whether the node is a loop with a count: ``Retry`` or ``Repeat``."""
+        return self in _COUNTED_LOOPS
+
+    @property
+    def is_reactive(self) -> bool:
+        """Whether the node checks its earlier children again on every tick, and halts the rest."""
+        return self in _REACTIVE
+
+    @property
+    def is_parallel(self) -> bool:
+        """Whether the node runs its children at the same time."""
+        return self in _PARALLEL
+
+
+_COUNTED_LOOPS = frozenset({Semantics.RETRY, Semantics.REPEAT})
+_LOOPS = _COUNTED_LOOPS | {
+    Semantics.LOOP_QUEUE,
+    Semantics.KEEP_RUNNING_UNTIL_FAILURE,
+    Semantics.UNTIL_SUCCESS,
+    Semantics.LOOP_UNTIL_FLAG,
+}
+_REACTIVE = frozenset({Semantics.REACTIVE_SEQUENCE, Semantics.REACTIVE_FALLBACK})
+_PARALLEL = frozenset(
+    {Semantics.PARALLEL, Semantics.PARALLEL_ALL, Semantics.PARALLEL_FIRST_SUCCESS}
+)
+
 
 @dataclass(frozen=True)
 class SourceLocation:
@@ -129,6 +175,10 @@ class SourceLocation:
     def __str__(self) -> str:
         file = self.file or "<string>"
         return f"{file}:{self.line}" if self.line is not None else file
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the location as JSON data: ``{"file": ..., "line": ...}``."""
+        return {"file": self.file, "line": self.line}
 
 
 @dataclass(frozen=True)
@@ -173,6 +223,14 @@ class Node:
         yield self
         for child in self.children:
             yield from child.walk()
+
+
+def display_value(value: str) -> str:
+    """Return a port value as it reads to a person: ``{key}`` as ``key``, the rest as written."""
+    value = value.strip()
+    if len(value) > 2 and value[0] == "{" and value[-1] == "}":
+        return value[1:-1]
+    return value
 
 
 @dataclass(frozen=True)

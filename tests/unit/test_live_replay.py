@@ -23,7 +23,7 @@ from beehave.live import (
     parse_trace,
     replay,
 )
-from tests.conftest import EXAMPLES
+from tests.helpers import EXAMPLES
 from tests.tracing import (
     AERIAL,
     MOBILE,

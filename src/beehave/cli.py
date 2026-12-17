@@ -37,14 +37,13 @@ from beehave.diff import diff_graphs
 from beehave.errors import BeehaveError
 from beehave.gaps import find_gaps
 from beehave.hashing import graph_hash, tree_hash
-from beehave.ids import IdScheme, runtime_ids
+from beehave.ids import IdScheme, runtime_ids, runtime_ids_document
 from beehave.live import DEFAULT_SYNC_PERIOD, TraceError, load_trace, parse_trace, replay
 from beehave.parsers import parse_file
 from beehave.parsers.pytrees import from_py_trees, load_py_trees
 from beehave.phases import phase_view, require_phase_view
 from beehave.render import FORMATS, Labels, View, to_html
 from beehave.render.html import normalise_origin
-from beehave.render.json import node_ref
 from beehave.schema import SCHEMA_VERSIONS, SCHEMAS, schema_text
 
 if TYPE_CHECKING:
@@ -195,7 +194,7 @@ def _parser() -> argparse.ArgumentParser:
     schema.add_argument(
         "--document-version",
         type=int,
-        choices=sorted(SCHEMA_VERSIONS["action-graph"]),
+        choices=sorted({number for versions in SCHEMA_VERSIONS.values() for number in versions}),
         help="the `version` of the documents to describe (default: the one this Beehave writes)",
     )
     schema.add_argument("-o", "--output", type=Path, help="write to a file instead of stdout")
@@ -467,29 +466,7 @@ def _ids(args: argparse.Namespace) -> int:
     # An action or a parallel region; the two ends of a region's branches have no node.
     vertices = {v.node.path: v.id for v in result.graph.vertices if v.node}
     if args.json:
-        data = {
-            "schema": "beehave.runtime-ids",
-            "version": 1,
-            "tree": result.tree.id,
-            "source_format": result.tree.format,
-            "scheme": scheme.value,
-            "nodes": [
-                {
-                    "id": node.id,
-                    "parent": node.parent,
-                    "kind": node.kind.value,
-                    "type": node.type,
-                    "name": node.name,
-                    "subtree": node.subtree,
-                    "vertex": vertices.get(node.ref.path),
-                    **(node_ref(node.ref) or {}),
-                    "location": None
-                    if node.location is None
-                    else {"file": node.location.file, "line": node.location.line},
-                }
-                for node in nodes.values()
-            ],
-        }
+        data = runtime_ids_document(result.tree, scheme, vertices=vertices)
         sys.stdout.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
         return 0
     rows = [("ID", "KIND", "VERTEX", "RUNTIME PATH", "PATH")]

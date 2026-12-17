@@ -128,6 +128,10 @@ cycles. A reactive node gives the actions below it a third way to end,
 *halted*, and a `Parallel` is a region whose branches run at the same time
 ([ADR 0021](adr/0021-loops-halted-edges-and-parallel-regions.md)).
 
+What a condition node checks, and which nodes count as a blackboard write,
+is said once, in `beehave.conditions`: the ontology and the live tracker ask
+there too, so they name a check the way the walk does.
+
 Nodes the walk cannot model exactly are walked with a documented
 approximation and reported as diagnostics
 ([ADR 0004](adr/0004-approximate-and-report.md)).
@@ -169,6 +173,10 @@ and review the diff in a pull request.
 Failure edges are always dashed and halted edges thick, so the graph still
 reads in greyscale and for colour-blind readers. A parallel region is drawn as
 a frame around its actions.
+
+How a vertex, a guard and a transition are worded is in one module,
+`beehave.render.labels`, which is public: the gap report, the replay and the
+live tracker write with it too, so an edge reads the same everywhere.
 
 Text, Mermaid and DOT show the tree's names, or the operator labels of the
 project's ontology with `labels="operator"`. The labels are an annotation on

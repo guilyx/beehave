@@ -1,4 +1,4 @@
-"""Pilot metrics (size, reduction, breakage) and the high-level API."""
+"""Metrics (size, reduction, breakage) and the high-level API."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import pytest
 
 import beehave
 from beehave.config import Config
-from tests.conftest import EXAMPLES
+from tests.helpers import EXAMPLES
 
 if TYPE_CHECKING:
     from pathlib import Path

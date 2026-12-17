@@ -14,7 +14,7 @@ import pytest
 
 import beehave
 from beehave.config import load_config
-from tests.conftest import EXAMPLES, ROOT
+from tests.helpers import EXAMPLES, ROOT
 
 PAGES = [
     "README.md",

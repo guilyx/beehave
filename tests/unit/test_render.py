@@ -17,7 +17,7 @@ from beehave.parsers import parse_file, parse_string
 from beehave.render import to_dot, to_json, to_mermaid, to_text
 from beehave.simplify import simplify_guards
 from beehave.walk import build_graph
-from tests.conftest import EXAMPLES, tree_xml
+from tests.helpers import EXAMPLES, tree_xml
 
 if TYPE_CHECKING:
     from syrupy.assertion import SnapshotAssertion

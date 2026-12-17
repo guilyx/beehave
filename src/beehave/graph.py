@@ -23,7 +23,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING
+from functools import cached_property
+from typing import TYPE_CHECKING, Any
 
 from beehave.ids import IdScheme
 
@@ -50,6 +51,21 @@ class VertexKind(str, Enum):
     BRANCH_FAILURE = "branch_failure"
     """Where a branch of a parallel region ends when it fails."""
 
+    @property
+    def is_terminal(self) -> bool:
+        """Whether this is ``START`` or one of the ends of the tree."""
+        return self in _TERMINAL_KINDS
+
+    @property
+    def is_branch_end(self) -> bool:
+        """Whether this is one of the two vertices where a branch of a region ends."""
+        return self in BRANCH_END_OUTCOMES
+
+    @property
+    def is_node(self) -> bool:
+        """Whether the vertex is a node of the tree: an action or a parallel region."""
+        return self in _NODE_KINDS
+
 
 class Outcome(str, Enum):
     """How an action, or a parallel region, ended.
@@ -68,6 +84,21 @@ START = "start"
 SUCCESS = "success"
 FAILURE = "failure"
 SKIPPED = "skipped"
+
+_TERMINAL_KINDS = frozenset(
+    {VertexKind.START, VertexKind.SUCCESS, VertexKind.FAILURE, VertexKind.SKIPPED}
+)
+_NODE_KINDS = frozenset({VertexKind.ACTION, VertexKind.PARALLEL})
+BRANCH_END_OUTCOMES: Mapping[VertexKind, Outcome] = {
+    VertexKind.BRANCH_SUCCESS: Outcome.SUCCESS,
+    VertexKind.BRANCH_FAILURE: Outcome.FAILURE,
+}
+"""How a branch of a parallel region ended, for each of the two vertices where one ends."""
+OUTCOME_ORDER: tuple[Outcome | None, ...] = (None, Outcome.SUCCESS, Outcome.FAILURE, Outcome.HALTED)
+"""The order of a vertex's outgoing edges: no outcome (from ``START``, and
+the starts of a region's branches), then success, failure and halted."""
+Step = tuple[str, Outcome | None, int | None, str]
+"""What an edge says apart from its guard: source, outcome, branch, target."""
 
 
 @dataclass(frozen=True)
@@ -105,6 +136,29 @@ class Condition:
     epoch: int = 0
     operator_label: str | None = field(default=None, compare=False)
     operator_negated_label: str | None = field(default=None, compare=False)
+
+    @staticmethod
+    def node_key(node_type: str, path: str, bound: int | None = None) -> str:
+        """Return the key of a check that belongs to one node of the tree.
+
+        Such a check is not shared with any other node: the result of a
+        bookkeeping action, whether a queue has items, whether an entry was
+        updated. Its key is ``Type@path``, with the node's stable path
+        (:mod:`beehave.ids`). The count of a loop is ``Type@path#bound``:
+        "fewer than ``bound`` attempts failed".
+
+        The keys are part of the graph hash and of the JSON output.
+        """
+        key = f"{node_type}@{path}"
+        return key if bound is None else f"{key}#{bound}"
+
+    def key_moved(self, old_path: str, new_path: str) -> str:
+        """Return the key this check would have if its node moved from one stable path to another.
+
+        Only a key made by :meth:`node_key` for the node at ``old_path``
+        changes; any other is returned as it is.
+        """
+        return self.key.replace(f"@{old_path}", f"@{new_path}", 1)
 
 
 @dataclass(frozen=True)
@@ -232,6 +286,29 @@ class Operator:
     target: str | None = None
 
 
+class _FrozenPorts(dict[str, str]):
+    """Port values that cannot change, so that the vertex holding them can be hashed.
+
+    Still a ``dict``: it compares, prints and serialises like the one it was
+    made from.
+    """
+
+    __slots__ = ()
+
+    def __hash__(self) -> int:  # type: ignore[override]
+        return hash(frozenset(self.items()))
+
+    def _frozen(self, *args: object, **kwargs: object) -> Any:
+        msg = "the ports of a vertex cannot be changed"
+        raise TypeError(msg)
+
+    __setitem__ = __delitem__ = __ior__ = _frozen
+    clear = pop = popitem = setdefault = update = _frozen
+
+    def __reduce__(self) -> tuple[type[_FrozenPorts], tuple[dict[str, str]]]:
+        return type(self), (dict(self),)
+
+
 @dataclass(frozen=True)
 class Vertex:
     """A box in the action graph.
@@ -265,6 +342,11 @@ class Vertex:
     region: str | None = None
     operator: Operator | None = field(default=None, compare=False)
 
+    def __post_init__(self) -> None:
+        # A frozen vertex with a dict that can change would not be hashable.
+        if not isinstance(self.ports, _FrozenPorts):
+            object.__setattr__(self, "ports", _FrozenPorts(self.ports))
+
 
 @dataclass(frozen=True)
 class Edge:
@@ -286,6 +368,15 @@ class Edge:
     outcome: Outcome | None
     guard: Guard = Guard()
     branch: int | None = None
+
+    @property
+    def step(self) -> Step:
+        """The edge without its guard: ``(source, outcome, branch, target)``.
+
+        Two edges with the same step differ only in their guard; simplifying
+        merges them into one.
+        """
+        return self.source, self.outcome, self.branch, self.target
 
 
 @dataclass(frozen=True)
@@ -313,6 +404,27 @@ class Region:
     success: int
     failure: int
     waits_for_all: bool = False
+
+
+class _Index:
+    """Lookups over one graph, built once: its vertices and edges never change."""
+
+    def __init__(self, vertices: tuple[Vertex, ...], edges: tuple[Edge, ...]) -> None:
+        self.vertices: dict[str, Vertex] = {}
+        for vertex in vertices:
+            self.vertices.setdefault(vertex.id, vertex)
+        outgoing: dict[str, list[Edge]] = {}
+        for edge in edges:
+            outgoing.setdefault(edge.source, []).append(edge)
+        self.outgoing = {source: tuple(found) for source, found in outgoing.items()}
+        self.around: dict[str, tuple[str, ...]] = {}
+        for vertex in vertices:
+            regions = []
+            region = vertex.region
+            while region is not None and region not in regions:
+                regions.append(region)
+                region = self.vertices[region].region if region in self.vertices else None
+            self.around[vertex.id] = tuple(regions)
 
 
 @dataclass(frozen=True)
@@ -350,16 +462,23 @@ class ActionGraph:
     phases: tuple[str, ...] = field(default=(), compare=False)
     simplified: bool = False
 
+    @cached_property
+    def _index(self) -> _Index:
+        # Built on first use and kept on the instance, outside the fields: it
+        # takes no part in equality or hashing, and `__getstate__` leaves it out.
+        return _Index(self.vertices, self.edges)
+
+    def __getstate__(self) -> dict[str, Any]:
+        """Return the fields only: a copy or a pickle does not carry the index."""
+        return {name: value for name, value in self.__dict__.items() if name != "_index"}
+
     def vertex(self, vertex_id: str) -> Vertex:
         """Return the vertex with this ID.
 
         Raises:
             KeyError: If there is no such vertex.
         """
-        for vertex in self.vertices:
-            if vertex.id == vertex_id:
-                return vertex
-        raise KeyError(vertex_id)
+        return self._index.vertices[vertex_id]
 
     @property
     def actions(self) -> tuple[Vertex, ...]:
@@ -368,7 +487,15 @@ class ActionGraph:
 
     def outgoing(self, vertex_id: str) -> tuple[Edge, ...]:
         """Return the edges leaving a vertex."""
-        return tuple(e for e in self.edges if e.source == vertex_id)
+        return self._index.outgoing.get(vertex_id, ())
+
+    def regions_around(self, vertex_id: str) -> tuple[str, ...]:
+        """Return the IDs of the parallel regions a vertex is in, innermost first.
+
+        Empty for a vertex outside every region, and for an ID the graph does
+        not have.
+        """
+        return self._index.around.get(vertex_id, ())
 
     def members(self, region_id: str) -> tuple[Vertex, ...]:
         """Return the vertices directly inside a parallel region, in document order."""

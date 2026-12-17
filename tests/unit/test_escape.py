@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import re
-
 import pytest
 
 from beehave._escape import code_span, markdown_text, visible
+from tests.helpers import outside_code_spans
 
 
 @pytest.mark.parametrize(
@@ -77,36 +76,6 @@ def test_a_code_span_delimiter_is_longer_than_any_run_of_backticks_inside() -> N
 )
 def test_a_sentence_is_written_so_that_nothing_in_it_is_markdown(text: str, written: str) -> None:
     assert markdown_text(text) == written
-
-
-def outside_code_spans(line: str) -> str:
-    """Return what CommonMark reads as text in ``line``: everything but its code spans.
-
-    A backslash escape is read first, so an escaped backtick opens nothing.
-    """
-    out, position = [], 0
-    token = re.compile(r"\\.|`+")
-    while (opening := token.search(line, position)) is not None:
-        closing = None
-        if opening.group().startswith("`"):
-            closing = re.compile(rf"(?<!`){opening.group()}(?!`)").search(line, opening.end())
-        if closing is None:  # an escape, or a backtick string without its pair: literal
-            out.append(line[position : opening.end()])
-            position = opening.end()
-            continue
-        out.append(line[position : opening.start()])
-        position = closing.end()
-    return "".join(out) + line[position:]
-
-
-def assert_inert(markdown: str) -> None:
-    """Nothing a tree wrote is Markdown: no block starts, and markers only occur in code."""
-    for line in markdown.splitlines():
-        assert not line.startswith("#") or line.startswith("### "), line  # our own title
-        text = outside_code_spans(line).replace("](https://guilyx.github.io/beehave/", "")
-        text = re.sub(r"\\[\\`*_\[\]<&|~]", "", text)  # escaped: literal characters
-        for marker in ("](", "@", "<", "://", "[", "`", "*", "&"):
-            assert marker not in text.replace("**", "", 2).replace("[", "", 1), line
 
 
 def test_the_test_helper_reads_code_spans_like_commonmark() -> None:

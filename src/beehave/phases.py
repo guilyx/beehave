@@ -49,20 +49,15 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from beehave.diagnostics import Diagnostic, Severity
+from beehave.diagnostics import Diagnostic, Severity, listed
 from beehave.errors import BeehaveError
-from beehave.graph import Guard, Outcome, VertexKind
+from beehave.graph import OUTCOME_ORDER, Guard, Outcome, VertexKind
 from beehave.simplify import DEFAULT_MAX_GUARD_ATOMS, any_of, check_order
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from beehave.graph import ActionGraph
-
-_MAX_LISTED = 10
-_ENDS = (VertexKind.START, VertexKind.SUCCESS, VertexKind.FAILURE, VertexKind.SKIPPED)
-_BRANCH_ENDS = (VertexKind.BRANCH_SUCCESS, VertexKind.BRANCH_FAILURE)
-_OUTCOMES = (None, Outcome.SUCCESS, Outcome.FAILURE, Outcome.HALTED)
 
 
 @dataclass(frozen=True)
@@ -247,7 +242,7 @@ def phase_view(graph: ActionGraph) -> PhaseView:
     # A region in a phase keeps the two ends of its branches with it, also
     # the one no branch can reach.
     for vertex in graph.vertices:
-        if vertex.kind in _BRANCH_ENDS and vertex.id in name_of and vertex.region is not None:
+        if vertex.kind.is_branch_end and vertex.id in name_of and vertex.region is not None:
             first, second = sorted((find(vertex.region), find(vertex.id)), key=position.__getitem__)
             leader[second] = first
     members: dict[str, list[str]] = {}
@@ -283,20 +278,20 @@ def phase_view(graph: ActionGraph) -> PhaseView:
     after: dict[str | None, list[str]] = {}
     previous: str | None = None
     for vertex in graph.vertices:
-        if vertex.kind in _ENDS:
+        if vertex.kind.is_terminal:
             continue
         if vertex.id in box:
             previous = box[vertex.id]
             continue
         anchor = previous
-        if vertex.kind in _BRANCH_ENDS and vertex.region is not None:
+        if vertex.kind.is_branch_end and vertex.region is not None:
             last = max((drawn[box[a]] for a in inside[vertex.region] if a in box), default=None)
             anchor = phases[last].id if last is not None else previous
         after.setdefault(anchor, []).append(vertex.id)
     boxes = [v.id for v in graph.vertices if v.kind is VertexKind.START] + after.get(None, [])
     for phase in phases:
         boxes += [phase.id, *after.get(phase.id, [])]
-    boxes += [v.id for v in graph.vertices if v.kind in _ENDS and v.kind is not VertexKind.START]
+    boxes += [v.id for v in graph.vertices if v.kind.is_terminal and v.kind is not VertexKind.START]
 
     return PhaseView(
         tree=graph.tree,
@@ -322,13 +317,10 @@ def _with_regions(
         actions inside each region.
     """
     name_of = dict(of_action)
-    outer = {vertex.id: vertex.region for vertex in graph.vertices}
     inside: dict[str, list[str]] = {region.id: [] for region in graph.regions}
     for vertex in graph.actions:
-        around = vertex.region
-        while around is not None:  # an action is in every region around it
+        for around in graph.regions_around(vertex.id):  # an action is in every region around it
             inside[around].append(vertex.id)
-            around = outer[around]
     split = []
     for region in graph.regions:  # in document order: a region before those inside it
         names = {of_action.get(action) for action in inside[region.id]}
@@ -336,13 +328,13 @@ def _with_regions(
         if not names:
             # A region that runs no action (its branches only wait) goes
             # with the region around it.
-            name = name_of.get(outer[region.id] or "")
+            name = name_of.get(graph.vertex(region.id).region or "")
         if name is None:
             split.append(region.id)
             continue
         name_of[region.id] = name
         for vertex in graph.members(region.id):
-            if vertex.kind in _BRANCH_ENDS:
+            if vertex.kind.is_branch_end:
                 name_of[vertex.id] = name
     return name_of, split, inside
 
@@ -379,7 +371,9 @@ def _edges(graph: ActionGraph, box: dict[str, str], boxes: list[str]) -> tuple[P
     # Grouped by source box, success before failure before halted, like the
     # graph's own edges. The sort is stable, so the graph's order decides the rest.
     return tuple(
-        sorted(edges, key=lambda edge: (boxes.index(edge.source), _OUTCOMES.index(edge.outcome)))
+        sorted(
+            edges, key=lambda edge: (boxes.index(edge.source), OUTCOME_ORDER.index(edge.outcome))
+        )
     )
 
 
@@ -418,14 +412,11 @@ def _diagnostics(
     diagnostics = []
     if unphased:
         types = sorted({graph.vertex(vertex_id).type or vertex_id for vertex_id in unphased})
-        listed = ", ".join(types[:_MAX_LISTED])
-        if len(types) > _MAX_LISTED:
-            listed += f" and {len(types) - _MAX_LISTED} more"
         one = len(unphased) == 1
         own = "has no phase and stays on its own" if one else "have no phase and stay on their own"
         message = (
             f"phase view: {len(unphased)} of {len(graph.actions)} actions {own}"
-            f": {listed}; give {'it' if one else 'them'} a `phase` in the ontology"
+            f": {listed(types)}; give {'it' if one else 'them'} a `phase` in the ontology"
         )
         diagnostics.append(Diagnostic("phase-unphased", message, Severity.WARNING))
     for region_id in split:
@@ -434,7 +425,7 @@ def _diagnostics(
             dict.fromkeys(
                 of_action.get(vertex.id, "none")
                 for vertex in graph.actions
-                if _is_inside(graph, vertex.region, region_id)
+                if region_id in graph.regions_around(vertex.id)
             )
         )
         what = (
@@ -456,14 +447,6 @@ def _diagnostics(
             )
         )
     return tuple(diagnostics)
-
-
-def _is_inside(graph: ActionGraph, region: str | None, outer: str) -> bool:
-    while region is not None:
-        if region == outer:
-            return True
-        region = graph.vertex(region).region
-    return False
 
 
 __all__ = ["Phase", "PhaseEdge", "PhaseView", "phase_view", "require_phase_view"]

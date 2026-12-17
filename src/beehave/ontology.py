@@ -35,18 +35,19 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
-from beehave.diagnostics import Diagnostic, Severity
+from beehave.conditions import plain_condition
+from beehave.diagnostics import Diagnostic, Severity, listed
 from beehave.errors import ConfigError
 from beehave.graph import Guard, Literal, Operator, Vertex, VertexKind
-from beehave.ids import node_refs
-from beehave.model import NodeKind, Semantics
-from beehave.walk import plain_condition
+from beehave.ids import walk_nodes
+from beehave.model import NodeKind, Semantics, display_value
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping, Sequence
 
     from beehave.flatten import FlatTree
     from beehave.graph import ActionGraph, Condition
+    from beehave.ids import TreePath
     from beehave.model import Node
 
 _SECTIONS = frozenset({"actions", "conditions", "phases"})
@@ -58,10 +59,6 @@ _TEMPLATES = ("label", "negated", "target")
 _FIELDS = ("label", "negated", "phase", "kind", "target")
 # {{ and }} are literal braces; {port} and {port|fallback} are port values.
 _TOKEN = re.compile(r"\{\{|\}\}|\{([A-Za-z_][\w.\-]*)(?:\|([^{}]*))?\}")
-_MAX_LISTED = 10
-# What an ``actions:`` entry can label: an action, and a parallel region (by
-# the type of its node, usually a preset's).
-_LABELLED = (VertexKind.ACTION, VertexKind.PARALLEL)
 
 
 @dataclass(frozen=True)
@@ -327,7 +324,7 @@ def render_template(template: str, ports: Mapping[str, str]) -> tuple[str, tuple
         if port is None:
             return match.group(0)[0]
         if port in ports:
-            return _display(ports[port])
+            return display_value(ports[port])
         if fallback is None:
             missing.append(port)
             return match.group(0)
@@ -399,17 +396,13 @@ class _Placed:
 
 def _placed(flat: FlatTree) -> dict[str, _Placed]:
     """Every node of the flattened tree with the subtrees it is in, by stable path."""
-    refs = node_refs(flat)
     placed: dict[str, _Placed] = {}
-
-    def visit(node: Node, at: tuple[int, ...], subtrees: tuple[str, ...]) -> None:
-        placed[refs[at].path] = _Placed(node, subtrees)
-        if node.kind is NodeKind.SUBTREE:
-            subtrees = (*subtrees, node.ref or "")
-        for index, child in enumerate(node.children):
-            visit(child, (*at, index), subtrees)
-
-    visit(flat.root, (), ())
+    # The subtrees the children of each node are in, by tree path.
+    below: dict[TreePath, tuple[str, ...]] = {}
+    for node, at, ref in walk_nodes(flat):
+        subtrees = below[at[:-1]] if at else ()
+        placed[ref.path] = _Placed(node, subtrees)
+        below[at] = (*subtrees, node.ref or "") if node.kind is NodeKind.SUBTREE else subtrees
     return placed
 
 
@@ -439,7 +432,9 @@ class _Labeller:
 
     def vertex(self, vertex: Vertex) -> Vertex:
         entry = self.ontology.actions.get(vertex.type or "")
-        if vertex.kind not in _LABELLED or entry is None or vertex.node is None:
+        # An ``actions:`` entry labels an action, or a parallel region (by the
+        # type of its node, usually a preset's).
+        if not vertex.kind.is_node or entry is None or vertex.node is None:
             return vertex
         entry = entry.resolve(vertex.subtrees)
         node = self.placed[vertex.node.path].node
@@ -492,7 +487,7 @@ class _Labeller:
         kinds: dict[str, set[NodeKind]] = {}
         for found in self.placed.values():
             kinds.setdefault(found.node.type, set()).add(found.node.kind)
-        drawn = {v.type for v in vertices if v.kind in _LABELLED}
+        drawn = {v.type for v in vertices if v.kind.is_node}
         diagnostics: list[Diagnostic] = []
         unused: list[str] = []
         for name in self.ontology.actions:
@@ -511,9 +506,7 @@ class _Labeller:
                 continue
             diagnostics.append(_mismatch(name, "conditions", "not a condition"))
         if unused:
-            names = ", ".join(sorted(unused)[:_MAX_LISTED])
-            if len(unused) > _MAX_LISTED:
-                names += f" and {len(unused) - _MAX_LISTED} more"
+            names = listed(sorted(unused))
             entries = "entry matches" if len(unused) == 1 else "entries match"
             message = f"ontology: {len(unused)} {entries} no node in this tree: {names}"
             diagnostics.append(Diagnostic("ontology-unused", message, Severity.INFO))
@@ -579,13 +572,6 @@ def _mismatch(name: str, section: str, what: str) -> Diagnostic:
         "its entry is not used"
     )
     return Diagnostic("ontology-kind-mismatch", message, node_type=name)
-
-
-def _display(value: str) -> str:
-    value = value.strip()
-    if len(value) > 2 and value[0] == "{" and value[-1] == "}":
-        return value[1:-1]
-    return value
 
 
 __all__ = [

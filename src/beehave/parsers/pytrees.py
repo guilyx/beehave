@@ -29,13 +29,13 @@ from typing import TYPE_CHECKING, Any
 from beehave.config import Bookkeeping, Config
 from beehave.diagnostics import Diagnostic
 from beehave.errors import BeehaveError, ParseError, UnsupportedFormatError
-from beehave.model import Document, Node, NodeKind, Semantics, Tree
+from beehave.model import Document, Node, NodeKind, Semantics, SourceFormat, Tree
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from types import ModuleType
 
-FORMAT = "py_trees"
+FORMAT = SourceFormat.PY_TREES.value
 MIN_VERSION = (2, 2)
 _INSTALL = "pip install 'beehave-bt[py-trees]'"
 

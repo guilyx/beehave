@@ -15,7 +15,7 @@ from beehave.graph import ActionGraph, Outcome, VertexKind
 from beehave.model import Node, NodeKind, Semantics
 from beehave.parsers import parse_string
 from beehave.walk import build_graph
-from tests.conftest import tree_xml
+from tests.helpers import act, edges, tree_xml
 
 CONDITIONS = Config(conditions=frozenset({"C", "D"}))
 
@@ -23,16 +23,6 @@ CONDITIONS = Config(conditions=frozenset({"C", "D"}))
 def graph(body: str, *, extra: str = "", max_paths: int = 1024) -> ActionGraph:
     doc = parse_string(tree_xml(body, extra=extra), config=CONDITIONS)
     return build_graph(flatten(doc), max_paths=max_paths)
-
-
-def edges(g: ActionGraph) -> list[str]:
-    out = []
-    for e in g.edges:
-        src, dst = g.vertex(e.source).label, g.vertex(e.target).label
-        arrow = f"-{e.outcome.value}->" if e.outcome else "->"
-        guard = f" [{e.guard}]" if e.guard else ""
-        out.append(f"{src} {arrow} {dst}{guard}")
-    return out
 
 
 def test_single_action() -> None:
@@ -342,10 +332,6 @@ def test_conditions_of_one_type_with_different_names_are_different_conditions() 
 
 def model_graph(root: Node) -> ActionGraph:
     return build_graph(FlatTree("Main", root, "test", ()))
-
-
-def act(name: str) -> Node:
-    return Node(NodeKind.ACTION, name)
 
 
 def seq(*children: Node) -> Node:

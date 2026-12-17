@@ -21,10 +21,10 @@ They also take ``view``: ``"actions"`` (the default) is the action graph,
 
 from __future__ import annotations
 
-from beehave.render._common import Labels, View
 from beehave.render.dot import to_dot
 from beehave.render.html import to_html
 from beehave.render.json import to_json
+from beehave.render.labels import Labels, View
 from beehave.render.mermaid import to_mermaid
 from beehave.render.text import to_text
 

@@ -22,8 +22,8 @@ import pytest
 
 import beehave
 from beehave.config import load_config
-from tests.conftest import EXAMPLES, FIXTURES
-from tests.unit.test_schema import HARD_TREES
+from tests.helpers import EXAMPLES, FIXTURES
+from tests.trees import HARD_TREES
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

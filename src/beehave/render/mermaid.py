@@ -14,14 +14,13 @@ from beehave._escape import visible
 from beehave.graph import Outcome, VertexKind
 from beehave.phases import require_phase_view
 from beehave.render import theme
-from beehave.render._common import (
+from beehave.render._common import header, nested
+from beehave.render.labels import (
     Labels,
     View,
     box_names,
     display_names,
     edge_label,
-    header,
-    nested,
     phase_arrows,
     vertex_label,
 )

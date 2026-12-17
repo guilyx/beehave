@@ -1,8 +1,7 @@
-"""Pilot metrics for one tree.
+"""Metrics for one tree.
 
-These are the Phase 1 numbers from the design plan: how much smaller the graph
-is than the tree (size, reduction), how long the guards get, and which
-nodes Phase 1 could only approximate (breakage).
+How much smaller the graph is than the tree (size, reduction), how long the
+guards get, and which nodes the walk could only approximate (breakage).
 """
 
 from __future__ import annotations
@@ -13,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from beehave._escape import text_lines
 from beehave.diagnostics import approximations
-from beehave.ids import node_refs
+from beehave.ids import walk_nodes
 from beehave.model import NodeKind
 from beehave.ontology import OntologyCoverage, ontology_coverage
 
@@ -22,8 +21,6 @@ if TYPE_CHECKING:
 
     from beehave.flatten import FlatTree
     from beehave.graph import ActionGraph
-    from beehave.ids import NodeRef
-    from beehave.model import Node
     from beehave.ontology import Ontology
 
 
@@ -109,7 +106,7 @@ class Stats:
 
 
 def compute_stats(tree: FlatTree, graph: ActionGraph, *, ontology: Ontology | None = None) -> Stats:
-    """Compute the pilot metrics for a flattened tree and its graph.
+    """Compute the metrics for a flattened tree and its graph.
 
     Args:
         tree: The flattened tree.
@@ -121,7 +118,7 @@ def compute_stats(tree: FlatTree, graph: ActionGraph, *, ontology: Ontology | No
     nodes = sum(kinds.values())
     actions = len(graph.actions)
     by_path, _ = approximations(graph, tree)
-    types = {ref.path: node.type for node, ref in _placed(tree)}
+    types = {ref.path: node.type for node, _, ref in walk_nodes(tree)}
     breakage = Counter(types[path] for path in by_path if path in types)
     return Stats(
         tree=graph.tree,
@@ -136,14 +133,3 @@ def compute_stats(tree: FlatTree, graph: ActionGraph, *, ontology: Ontology | No
         simplified_guards=graph.simplified,
         ontology=ontology_coverage(tree, graph) if ontology else None,
     )
-
-
-def _placed(tree: FlatTree) -> list[tuple[Node, NodeRef]]:
-    refs = node_refs(tree)
-    placed = []
-    stack: list[tuple[Node, tuple[int, ...]]] = [(tree.root, ())]
-    while stack:
-        node, at = stack.pop()
-        placed.append((node, refs[at]))
-        stack += [(child, (*at, index)) for index, child in enumerate(node.children)]
-    return placed

@@ -1,6 +1,6 @@
 """Record traces without a robot: the reference interpreter, made to talk.
 
-The reference interpreter of ``tests/property`` (ADR 0007) is the executable
+The reference interpreter of ``tests/reference`` (ADR 0007) is the executable
 definition of what a tree does. Here it also reports every status change of
 every node, the way a runtime's status logger would: a control goes RUNNING,
 its children run, they are reset to IDLE, it takes its result. That gives
@@ -16,11 +16,11 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import beehave
-from beehave.ids import node_refs
+from beehave.ids import walk_nodes
 from beehave.live import Scheme, Status, Trace, Transition
 from beehave.model import Node, NodeKind, Semantics
-from tests.conftest import EXAMPLES, FIXTURES
-from tests.property.test_walk_matches_execution import Run, Run4, RunBookkeeping, RunWrites
+from tests.helpers import EXAMPLES, FIXTURES
+from tests.reference.interpreter import Run, Run4, RunBookkeeping, RunWrites
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -152,11 +152,10 @@ def preorder_of(flat: FlatTree) -> dict[int, int]:
 
 def to_trace(log: Log, flat: FlatTree, scheme: Scheme = Scheme.BTCPP_V4, **header: str) -> Trace:
     """Turn an interpreter log into a trace that names nodes in ``scheme``."""
-    refs = list(node_refs(flat).values())
-    nodes = list(flat.root.walk())
+    placed = list(walk_nodes(flat))
 
     def name(index: int) -> int | str:
-        ref = refs[index]
+        node, _, ref = placed[index]
         if scheme is Scheme.BTCPP_V4:
             return ref.uid
         if scheme is Scheme.PREORDER:
@@ -166,7 +165,7 @@ def to_trace(log: Log, flat: FlatTree, scheme: Scheme = Scheme.BTCPP_V4, **heade
         if scheme is Scheme.RUNTIME_PATH:
             assert ref.runtime_path is not None
             return ref.runtime_path
-        return nodes[index].label
+        return node.label
 
     transitions = tuple(Transition(name(index), status, t) for t, index, status in log)
     return Trace(transitions, scheme, **header)

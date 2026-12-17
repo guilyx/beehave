@@ -56,7 +56,9 @@ equal ([Guards](guards.md#what-counts-as-one-check)).
 
 Use `parse_string(xml)` to parse XML held in memory. Both detect whether the
 XML is BT.CPP v3 or v4; `document.format` says which (`"btcpp-v3"` or
-`"btcpp-v4"`).
+`"btcpp-v4"`). The format is a plain string; `beehave.SourceFormat` names the
+three values, and a member equals its string:
+`document.format == beehave.SourceFormat.BTCPP_V4`.
 
 ## py_trees trees
 
@@ -140,6 +142,21 @@ guards, and `simplify_guards` keeps the labels of a graph that already has
 them. One condition read before and after a blackboard write is two checks
 (two `epoch`s) with the same label.
 
+To write a vertex, a guard or a transition the way the renderers do, use
+`beehave.render.labels`:
+
+```python
+from beehave.render.labels import display_names, edge_label, guard_label
+
+names = display_names(graph, "operator")  # vertex id -> the name shown, `#n` for twins
+for edge in graph.edges:
+    print(names[edge.source], f"--[{edge_label(edge, 'operator')}]-->", names[edge.target])
+    guard_label(edge.guard)  # the guard alone, in the tree's names
+```
+
+`vertex_label`, `outcome_label`, and `box_names`, `phase_edge_labels` and
+`phase_arrows` for a phase view, are there too.
+
 An ontology can be built in Python too:
 `beehave.Ontology(actions={"Land": beehave.OntologyEntry(label="Landing", phase="Land")})`.
 The graph hash, equality between graphs and `diff_graphs` ignore operator
@@ -208,6 +225,10 @@ result.to_text(), result.to_markdown(), result.to_json()
 result.score.precision, result.score.recall, result.score.f1
 ```
 
+The fields of the `GraphDiff` are lists of `ActionChange`, `Transition` (a
+transition with its ends as `VertexKey`s and its guard as `Term`s) and
+`GuardChange`; `score` is a `TransitionScore`.
+
 See [Comparing two trees](diff.md).
 
 ## Finding gaps
@@ -225,6 +246,9 @@ report.count(beehave.Severity.WARNING)  # findings at least this severe
 report.to_text(), report.to_markdown(), report.to_json()
 report.to_text(labels="operator")  # witness edges in the operator's words
 ```
+
+`beehave.config_from_dict(data)` builds a `Config` from data that is already
+parsed, in the shape of `beehave.yaml`; `load_config(path)` reads the file.
 
 `Config.lint` maps a rule ID to a `beehave.Severity`, or to `None` to turn
 the rule off. `beehave.RULES` lists every rule. The findings are the same for
@@ -271,6 +295,9 @@ logger, visitor or receiver.
 | Type | What it is |
 | --- | --- |
 | `Document` | Every tree loaded from the files, plus load diagnostics. |
+| `Tree`, `Node` | One tree of a `Document`, and one node: `kind` (a `NodeKind`), `type`, `semantics` (a `Semantics`: what the node does, whatever its library calls it), `name`, `ports`, `children`, `location`. `FlatTree.root` is a `Node`. |
+| `SourceLocation` | Where something was read from: `file`, `line`; `str()` gives `file:line`. |
+| `SourceFormat` | The formats Beehave reads: `BTCPP_V3`, `BTCPP_V4`, `PY_TREES`. |
 | `FlatTree` | One tree with every subtree inlined. |
 | `ActionGraph` | Vertices (`START`, actions, parallel regions and the ends of their branches, `SUCCESS`, `FAILURE`, and `SKIPPED` for v4 trees that can skip), edges, `regions` and diagnostics. It can have cycles. |
 | `Vertex` | A box: `id`, `kind`, `label`, `type`, `ports`, `notes`, `subtrees`, `location`, `node` for actions and regions, `operator` for actions, and `region`, the parallel region it is in. |
@@ -288,7 +315,7 @@ logger, visitor or receiver.
 | `IdScheme` | `BTCPP_V4` (from 1) or `PREORDER` (from 0). |
 | `RuntimeNode` | One node as `runtime_ids()` lists it: `id`, `ref`, `parent`, `kind`, `type`, `name`, `subtree`, `location`. |
 | `Diagnostic` | A warning that travels with the graph: `code`, `message`, `severity`, `node_type`, `location`, and `path`, the stable path of the node when the walk reports it. |
-| `Stats` | The Phase 1 metrics; `to_text()` and `to_dict()`. `ontology` is an `OntologyCoverage` when the config has an ontology. |
+| `Stats` | The metrics of one tree; `to_text()` and `to_dict()`. `ontology` is an `OntologyCoverage` when the config has an ontology. |
 
 ## Errors
 
@@ -308,5 +335,6 @@ Each error has a `message` and, when known, a `location` (`file`, `line`).
 
 ## Stability
 
-Beehave is in alpha (0.x). The names above are the public API; anything not
-exported from `beehave` may change without notice.
+Beehave is in alpha (0.x). The names above are the public API: what
+`beehave`, `beehave.live` and `beehave.render.labels` export. Anything else
+may change without notice.

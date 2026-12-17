@@ -16,10 +16,10 @@ from tests.conftest import (
     EXAMPLE_SCALE,
     EXAMPLE_TIMEOUT,
     PROFILE_VARIABLE,
-    ROOT,
     TIMEOUT_VARIABLE,
     scaled_examples,
 )
+from tests.helpers import ROOT
 
 if TYPE_CHECKING:
     from pathlib import Path

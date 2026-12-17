@@ -21,10 +21,9 @@ from syrupy.extensions.single_file import SingleFileSnapshotExtension, WriteMode
 
 import beehave
 from beehave.config import load_config
-from tests.conftest import EXAMPLES
 from tests.guards import assignments
-from tests.integration.test_public_trees import NAV2_MODELS, PUBLIC, V3_TREES, V4_TREES
-from tests.integration.test_py_trees_demos import DEMOS
+from tests.helpers import EXAMPLES
+from tests.trees import DEMOS, NAV2_MODELS, PUBLIC, V3_TREES, V4_TREES
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
