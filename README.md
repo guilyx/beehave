@@ -102,7 +102,7 @@ BehaviorTree.CPP v3 and v4 XML (told apart automatically) and py_trees 2.2 or ne
 
 ## Status
 
-Beehave is alpha software. While the version is 0.x, a minor release may include breaking changes; the [changelog](https://github.com/guilyx/beehave/blob/main/CHANGELOG.md) lists each one. Custom nodes and the cases a static graph cannot draw are approximated, and each approximation is printed as a warning.
+Beehave is alpha software. While the version is 0.x, a minor release may include breaking changes; the [changelog](https://github.com/guilyx/beehave/blob/main/CHANGELOG.md) lists each one. Custom nodes and the cases a static graph cannot draw are approximated, and each approximation is printed as a warning; [node support](https://guilyx.github.io/beehave/design/walk/#node-support) lists what is exact.
 
 ## Learn more
 

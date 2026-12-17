@@ -84,6 +84,9 @@ examples/aerial/drone_mission.xml:14: warning: when LandNow fails, Arm runs next
 ...
 ```
 
+With `-c examples/beehave.yaml`, where `LandNow` is tagged as a safety action,
+the same gap is an error, `safety-fall-through` (`BH205`).
+
 ## A CI check that needs no robot
 
 No ROS install, no C++ build, no plugins. Beehave exits with an error when the
@@ -129,4 +132,4 @@ takes live status events from a ground-control UI
 - **Not exact everywhere.** Loops, reactive nodes and `Parallel` are drawn
   exactly where a static graph can; custom nodes and the cases it cannot draw
   are approximated, and every approximation is printed as a warning
-  ([node support](../design/phase-1.md#node-support)).
+  ([node support](../design/walk.md#node-support)).
