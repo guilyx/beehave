@@ -19,6 +19,7 @@ from beehave.parsers import detect_version, parse_file, parse_string
 from beehave.parsers.btcpp_v3 import parse_string as parse_v3
 from beehave.presets import PRESETS, NodePreset
 from beehave.walk import build_graph
+from tests.helpers import edges, messages
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -38,20 +39,6 @@ def graph(body: str, nodes: dict[str, Any] | None = None, *, v4: bool = False) -
     document = parse_string(xml, config=config(nodes or {}))
     g = build_graph(flatten(document))
     return replace(g, diagnostics=document.diagnostics + g.diagnostics)
-
-
-def edges(g: ActionGraph) -> list[str]:
-    out = []
-    for e in g.edges:
-        src, dst = g.vertex(e.source).label, g.vertex(e.target).label
-        arrow = f"-{e.outcome.value}->" if e.outcome else "->"
-        guard = f" [{e.guard}]" if e.guard else ""
-        out.append(f"{src} {arrow} {dst}{guard}")
-    return out
-
-
-def messages(g: ActionGraph) -> list[str]:
-    return [d.message for d in g.diagnostics]
 
 
 # ------------------------------------------------------------------ config ---

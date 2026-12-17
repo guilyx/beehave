@@ -18,6 +18,7 @@ from beehave.ids import runtime_ids
 from beehave.model import NodeKind, Semantics
 from beehave.parsers import parse_string
 from beehave.walk import build_graph
+from tests.helpers import edges
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -32,16 +33,6 @@ def graph(body: str, *, v4: bool = False, **extra: Any) -> ActionGraph:
     document = parse_string(xml, config=config)
     g = build_graph(flatten(document))
     return replace(g, diagnostics=document.diagnostics + g.diagnostics)
-
-
-def edges(g: ActionGraph) -> list[str]:
-    out = []
-    for e in g.edges:
-        src, dst = g.vertex(e.source).label, g.vertex(e.target).label
-        arrow = f"-{e.outcome.value}->" if e.outcome else "->"
-        guard = f" [{e.guard}]" if e.guard else ""
-        out.append(f"{src} {arrow} {dst}{guard}")
-    return out
 
 
 # ------------------------------------------------------------------ config ---

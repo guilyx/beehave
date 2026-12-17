@@ -12,7 +12,7 @@ from beehave.config import Config
 from beehave.errors import ParseError, UnsupportedFormatError
 from beehave.model import NodeKind, Semantics
 from beehave.parsers.btcpp_v3 import parse_file, parse_string, source_name
-from tests.conftest import EXAMPLES, tree_xml
+from tests.helpers import EXAMPLES, tree_xml
 
 if TYPE_CHECKING:
     from pathlib import Path

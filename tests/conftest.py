@@ -1,4 +1,6 @@
-"""Shared test helpers, the Hypothesis profiles the suite runs under, and ``--fail-on-skip``.
+"""The Hypothesis profiles the suite runs under, and ``--fail-on-skip``.
+
+What test modules import (paths, small helpers) is in ``tests/helpers.py``.
 
 Three profiles, picked with the ``HYPOTHESIS_PROFILE`` environment variable
 (or pytest's ``--hypothesis-profile``):
@@ -27,7 +29,6 @@ from __future__ import annotations
 import functools
 import os
 import signal
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hypothesis import settings
@@ -36,10 +37,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     import pytest
-
-ROOT = Path(__file__).resolve().parent.parent
-FIXTURES = ROOT / "tests" / "fixtures"
-EXAMPLES = ROOT / "examples"
 
 PROFILE_VARIABLE = "HYPOTHESIS_PROFILE"
 DEFAULT_PROFILE = "ci"
@@ -144,9 +141,3 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     if skipped:
         reporter.write_line(f"--fail-on-skip: {skipped} skipped, see the reasons above", red=True)
         session.exitstatus = 1
-
-
-def tree_xml(body: str, *, main: str | None = "Main", extra: str = "") -> str:
-    """Wrap a single tree body in a BT.CPP v3 document."""
-    main_attr = f' main_tree_to_execute="{main}"' if main else ""
-    return f'<root{main_attr}><BehaviorTree ID="Main">{body}</BehaviorTree>{extra}</root>'

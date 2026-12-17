@@ -34,8 +34,7 @@ from beehave.render.labels import display_names, edge_label
 from beehave.rules import RULES
 from beehave.simplify import simplify_guards
 from beehave.walk import build_graph
-from tests.conftest import EXAMPLES
-from tests.unit.test_escape import assert_inert
+from tests.helpers import EXAMPLES, assert_inert
 
 if TYPE_CHECKING:
     from pathlib import Path

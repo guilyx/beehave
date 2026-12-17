@@ -21,7 +21,7 @@ from beehave.model import Node, NodeKind, Semantics
 from beehave.parsers import parse_string
 from beehave.stats import compute_stats
 from beehave.walk import build_graph
-from tests.conftest import tree_xml
+from tests.helpers import tree_xml
 
 LOOP = config_from_dict(
     {"nodes": {"Loop": {"behaves_like": "loop_until_flag", "flag_port": "done"}}}

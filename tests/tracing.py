@@ -1,6 +1,6 @@
 """Record traces without a robot: the reference interpreter, made to talk.
 
-The reference interpreter of ``tests/property`` (ADR 0007) is the executable
+The reference interpreter of ``tests/reference`` (ADR 0007) is the executable
 definition of what a tree does. Here it also reports every status change of
 every node, the way a runtime's status logger would: a control goes RUNNING,
 its children run, they are reset to IDLE, it takes its result. That gives
@@ -19,8 +19,8 @@ import beehave
 from beehave.ids import walk_nodes
 from beehave.live import Scheme, Status, Trace, Transition
 from beehave.model import Node, NodeKind, Semantics
-from tests.conftest import EXAMPLES, FIXTURES
-from tests.property.test_walk_matches_execution import Run, Run4, RunBookkeeping, RunWrites
+from tests.helpers import EXAMPLES, FIXTURES
+from tests.reference.interpreter import Run, Run4, RunBookkeeping, RunWrites
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence

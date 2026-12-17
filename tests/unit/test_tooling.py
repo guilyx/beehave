@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from tests.conftest import ROOT
+from tests.helpers import ROOT
 
 
 def test_the_ruff_hook_is_the_ruff_of_the_lock_file() -> None:

@@ -23,6 +23,7 @@ from beehave.parsers import parse_string
 from beehave.parsers.btcpp_v4 import parse_string as parse_v4
 from beehave.simplify import DEFAULT_MAX_GUARD_ATOMS, any_of, check_order, simplify_guards
 from beehave.walk import build_graph
+from tests.helpers import edges
 
 CONFIG = config_from_dict(
     {
@@ -41,16 +42,6 @@ def raw(body: str, *, v4: bool = False) -> ActionGraph:
 
 def simplified(body: str, *, v4: bool = False, max_atoms: int = 16) -> ActionGraph:
     return simplify_guards(raw(body, v4=v4), max_atoms=max_atoms)
-
-
-def edges(g: ActionGraph) -> list[str]:
-    out = []
-    for e in g.edges:
-        src, dst = g.vertex(e.source).label, g.vertex(e.target).label
-        arrow = f"-{e.outcome.value}->" if e.outcome else "->"
-        guard = f" [{e.guard}]" if e.guard else ""
-        out.append(f"{src} {arrow} {dst}{guard}")
-    return out
 
 
 # ----------------------------------------------------------------- merging ---

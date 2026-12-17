@@ -15,7 +15,7 @@ from beehave.model import Node, NodeKind, Semantics
 from beehave.parsers import parse_string
 from beehave.parsers.btcpp_v4 import parse_string as parse_v4
 from beehave.walk import build_graph
-from tests.conftest import tree_xml
+from tests.helpers import act, messages, tree_xml
 
 CONDITIONS = Config(conditions=frozenset({"C", "D"}))
 
@@ -33,10 +33,6 @@ def graph_v4(body: str) -> ActionGraph:
 
 def py_trees_graph(root: Node) -> ActionGraph:
     return build_graph(FlatTree("T", root, "py_trees"))
-
-
-def act(name: str) -> Node:
-    return Node(NodeKind.ACTION, name)
 
 
 def check(name: str) -> Node:
@@ -58,10 +54,6 @@ def edges(g: ActionGraph) -> list[str]:
         guard = f" [{e.guard}]" if e.guard else ""
         out.append(f"{src} {arrow} {dst}{guard}")
     return out
-
-
-def messages(g: ActionGraph) -> list[str]:
-    return [d.message for d in g.diagnostics]
 
 
 # ------------------------------------------------------------------- loops ---

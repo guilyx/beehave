@@ -26,7 +26,7 @@ from beehave.config import load_config
 from beehave.render import theme
 from beehave.render.html import embed_json
 from beehave.render.json import to_dict
-from tests.conftest import EXAMPLES
+from tests.helpers import EXAMPLES
 
 if TYPE_CHECKING:
     from pathlib import Path

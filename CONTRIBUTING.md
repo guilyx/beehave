@@ -158,10 +158,13 @@ src/beehave/
 └── __main__.py       # python -m beehave
 
 tests/
-├── conftest.py       # shared helpers, the Hypothesis profiles, --fail-on-skip
+├── conftest.py       # the Hypothesis profiles, --fail-on-skip
+├── helpers.py        # what test modules share: paths, tree_xml, edges(), a few checks
+├── trees.py          # the lists of trees several test modules run on (public trees, py_trees demos)
 ├── unit/             # one file per step, small trees written inline
 │   └── __snapshots__/  # syrupy snapshots of the rendered output
 ├── property/         # Hypothesis tests against two reference interpreters
+├── reference/        # those interpreters, their graph followers and the tree strategies (no tests)
 ├── integration/      # Beehave on the public trees, pinned as snapshots; the viewer in a browser
 ├── experiments/      # tests of the spikes under experiments/
 ├── tracing.py        # the reference interpreter as a trace recorder; writes the example traces
@@ -272,7 +275,7 @@ function under test.
 
 `test_walk_matches_execution.py` generates random trees and random outcomes
 with [Hypothesis](https://hypothesis.readthedocs.io/), runs them in a small
-reference interpreter, and checks that following the action graph visits the
+reference interpreter (`tests/reference/`), and checks that following the action graph visits the
 same actions and ends with the same result, with exactly one matching edge at
 every step. The interpreter is the executable definition of "what the tree
 does", so keep it small and obviously correct.
@@ -349,8 +352,8 @@ four places, each driven by a failing test:
      explanation, so users get a diagnostic. Beehave never approximates
      silently ([ADR 0004](docs/design/adr/0004-approximate-and-report.md)).
    - If the rule is exact, teach the reference interpreter in
-     `tests/property/test_walk_matches_execution.py` about the node and add it
-     to the tree strategy. An exact rule is not done until the property test
+     `tests/reference/interpreter.py` about the node and add it to the tree
+     strategy in `tests/reference/strategies.py`. An exact rule is not done until the property test
      covers it.
 4. **Docs and changelog.** Add the node to the *Node support* table (and the
    walk rules table if it has a new rule) in `docs/design/walk.md`, and add

@@ -18,25 +18,12 @@ pytest.importorskip("py_trees")
 
 import py_trees
 
+from tests.trees import DEMOS
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from syrupy.assertion import SnapshotAssertion
-
-# (name, factory, keyword arguments)
-DEMOS: list[tuple[str, str, dict[str, Any]]] = [
-    ("sequence", "py_trees.demos.sequence:create_root", {}),
-    ("selector", "py_trees.demos.selector:create_root", {}),
-    ("eternal-guard", "py_trees.demos.eternal_guard:create_root", {}),
-    ("pick-up-where-you-left-off", "py_trees.demos.pick_up_where_you_left_off:create_root", {}),
-    ("either-or", "py_trees.demos.either_or:create_root", {}),
-    ("context-switching", "py_trees.demos.context_switching:create_root", {}),
-    ("blackboard", "py_trees.demos.blackboard:create_root", {}),
-    ("display-modes", "py_trees.demos.display_modes:create_root", {}),
-    ("logging", "py_trees.demos.logging:create_tree", {}),
-    ("stewardship", "py_trees.demos.stewardship:create_tree", {}),
-    ("dot-graphs", "py_trees.demos.dot_graphs:create_tree", {"level": "all"}),
-]
 
 
 class _TextSnapshot(SingleFileSnapshotExtension):

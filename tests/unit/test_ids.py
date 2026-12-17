@@ -17,7 +17,7 @@ from beehave.parsers import parse_string
 from beehave.parsers.btcpp_v4 import parse_string as parse_v4
 from beehave.render.json import node_ref
 from beehave.walk import build_graph
-from tests.conftest import EXAMPLES
+from tests.helpers import EXAMPLES
 
 if TYPE_CHECKING:
     from pathlib import Path

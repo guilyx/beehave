@@ -13,6 +13,7 @@ from beehave.flatten import flatten
 from beehave.graph import ActionGraph, VertexKind
 from beehave.parsers.btcpp_v4 import parse_string
 from beehave.walk import build_graph
+from tests.helpers import edges, messages
 
 MODELS = '<TreeNodesModel><Condition ID="C"/><Condition ID="D"/></TreeNodesModel>'
 
@@ -23,20 +24,6 @@ def graph(body: str) -> ActionGraph:
         f'<BehaviorTree ID="Main">{body}</BehaviorTree>{MODELS}</root>'
     )
     return build_graph(flatten(parse_string(xml)))
-
-
-def edges(g: ActionGraph) -> list[str]:
-    out = []
-    for e in g.edges:
-        src, dst = g.vertex(e.source).label, g.vertex(e.target).label
-        arrow = f"-{e.outcome.value}->" if e.outcome else "->"
-        guard = f" [{e.guard}]" if e.guard else ""
-        out.append(f"{src} {arrow} {dst}{guard}")
-    return out
-
-
-def messages(g: ActionGraph) -> list[str]:
-    return [d.message for d in g.diagnostics]
 
 
 # ----------------------------------------------------------------- SKIPPED ---

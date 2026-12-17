@@ -18,7 +18,7 @@ from beehave.parsers import parse_string
 from beehave.parsers.btcpp_v4 import parse_string as parse_v4
 from beehave.simplify import simplify_guards
 from beehave.walk import build_graph
-from tests.conftest import EXAMPLES, tree_xml
+from tests.helpers import EXAMPLES, tree_xml
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

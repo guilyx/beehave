@@ -50,7 +50,7 @@ from beehave.graph import (
     VertexKind,
 )
 from beehave.logic import assignments
-from tests.conftest import EXAMPLES, ROOT
+from tests.helpers import EXAMPLES, ROOT
 
 if TYPE_CHECKING:
     from pathlib import Path

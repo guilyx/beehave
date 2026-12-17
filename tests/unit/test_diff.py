@@ -16,8 +16,7 @@ from beehave.flatten import flatten
 from beehave.parsers import parse_string
 from beehave.simplify import simplify_guards
 from beehave.walk import build_graph
-from tests.conftest import EXAMPLES
-from tests.unit.test_escape import assert_inert
+from tests.helpers import EXAMPLES, assert_inert
 
 if TYPE_CHECKING:
     from pathlib import Path

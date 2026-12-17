@@ -7,7 +7,7 @@ import re
 
 from beehave.cli import _parser
 from beehave.parsers import btcpp_v3
-from tests.conftest import ROOT
+from tests.helpers import ROOT
 
 WALK = (ROOT / "docs" / "design" / "walk.md").read_text(encoding="utf-8")
 # The table writes two families of nodes in short.

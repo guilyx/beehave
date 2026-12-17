@@ -31,7 +31,12 @@ from beehave.model import Node, NodeKind
 from beehave.parsers import parse_string
 from beehave.parsers.btcpp_v4 import parse_string as parse_v4
 from beehave.simplify import simplify_guards
-from tests.property.test_hard_cases_match_execution import (
+from tests.reference.hard_strategies import TREES as HARD_TREES
+from tests.reference.hard_strategies import Spec as HardSpec
+from tests.reference.hard_strategies import flat_tree as hard_flat_tree
+from tests.reference.hard_strategies import worlds
+from tests.reference.interpreter import both
+from tests.reference.machine import (
     DONE,
     FAILED,
     LOOPS,
@@ -41,12 +46,8 @@ from tests.property.test_hard_cases_match_execution import (
     World,
     action_paths,
     graph_for,
-    worlds,
 )
-from tests.property.test_hard_cases_match_execution import TREES as HARD_TREES
-from tests.property.test_hard_cases_match_execution import Spec as HardSpec
-from tests.property.test_hard_cases_match_execution import flat_tree as hard_flat_tree
-from tests.property.test_walk_matches_execution import (
+from tests.reference.strategies import (
     BOOKKEEPING_CONFIG,
     BOOKKEEPING_TREES,
     CONDITIONS,
@@ -57,7 +58,6 @@ from tests.property.test_walk_matches_execution import (
     WRITE_TREES,
     Spec,
     Spec4,
-    both,
     to_xml,
     to_xml_v4,
 )
