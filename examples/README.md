@@ -33,7 +33,9 @@ What to look for:
 - **A gap:** `LandNow` fails over to `Arm`. If the emergency landing fails,
   the fallback moves on to the mission and the drone would start again. The
   XML hides this; the graph shows it as one arrow, and
-  [`beehave lint`](https://guilyx.github.io/beehave/guide/lint/) reports it (`fall-through`).
+  [`beehave lint`](https://guilyx.github.io/beehave/guide/lint/) reports it (`fall-through`; with the examples'
+  config, where `LandNow` is a safety action, `safety-fall-through`, an
+  error).
 - When `IsBatteryOK` does not hold, the drone skips the survey and flies home.
 - The failsafe is reactive: the thick `halted` arrows say that every mission
   action is stopped, and `LandNow` started, as soon as `IsBatteryCritical`
