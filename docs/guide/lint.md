@@ -368,6 +368,14 @@ What a name can still do is read like a sentence, inside its code span.
 `-t`, `--py-trees`, `--kwargs`, `-c`, `--package`, `--raw-guards` and `-q`
 work like in `beehave graph`.
 
+In a CI job that checks pull requests, pass `-c` with the config of the
+base branch (for example `git show origin/main:beehave.yaml > base.yaml`,
+then `-c base.yaml`: next to the original, so that relative package folders
+still resolve). Without `-c`, Beehave reads `./beehave.yaml` from
+the checkout, and that file is part of the pull request: it can turn a rule off
+(`lint: {unhandled-failure: off}`), call a failing action `bookkeeping`, or
+point a package at other files.
+
 ### Operator labels
 
 A finding is written for whoever maintains the tree, so it always names its

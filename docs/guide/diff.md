@@ -111,6 +111,15 @@ What a name can still do is read like a sentence, inside its code span.
 `beehave graph`: the config applies to both sides. Operator labels from the
 config's [ontology](configuration.md#operator-labels) are not compared: the
 diff is about what the tree does, and it names actions the way the tree does.
+
+In a CI job that checks pull requests, pass `-c` with the config of the
+base branch (for example `git show origin/main:beehave.yaml > base.yaml`,
+then `-c base.yaml`: next to the original, so that relative package folders
+still resolve). Without `-c`, Beehave reads `./beehave.yaml` from
+the checkout, and that file is part of the pull request: it can turn actions
+into conditions or into `bookkeeping`, so that a change of behaviour does not
+show in the graph, or point a package at other files.
+
 From Python:
 
 ```python
