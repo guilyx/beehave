@@ -111,7 +111,6 @@ _CHECKS = frozenset({Semantics.CUSTOM, Semantics.BLACKBOARD_CONDITION, Semantics
 _Known = frozenset[tuple[object, bool]]
 """What earlier checks decided: condition identities, and whether they hold."""
 _NOTHING: _Known = frozenset()
-_LOOPS = (Semantics.RETRY, Semantics.REPEAT)
 _Facts = frozenset[tuple[str, bool]]
 """What the checks on the way said: condition keys, and whether they held."""
 _Where = tuple["str | None", "SourceLocation | None"]
@@ -460,7 +459,7 @@ class _Analysis:
         self.region_of = {vertex.id: vertex.region for vertex in graph.vertices}
         self.regions = {region.id: region for region in graph.regions}
         # The loops whose count is a check of the graph (ADR 0021), by path.
-        self.counted = {path for node, _, path in self.nodes if node.semantics in _LOOPS}
+        self.counted = {path for node, _, path in self.nodes if node.semantics.is_counted_loop}
         self.names = display_names(graph)
         self._after: dict[str, set[str]] = {}
         self.reachable = self.reach(START)

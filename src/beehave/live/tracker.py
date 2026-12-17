@@ -394,27 +394,10 @@ def next_actions(graph: ActionGraph, vertex_id: str) -> tuple[NextAction, ...]:
     return tuple(hints)
 
 
-_INTERRUPTING = frozenset(
-    {
-        Semantics.REACTIVE_SEQUENCE,
-        Semantics.REACTIVE_FALLBACK,
-        Semantics.WHILE_DO_ELSE,
-        Semantics.PIPELINE_SEQUENCE,
-        Semantics.TIMEOUT,
-    }
-)
-_CONCURRENT = frozenset(
-    {Semantics.PARALLEL, Semantics.PARALLEL_ALL, Semantics.PARALLEL_FIRST_SUCCESS}
-)
-_LOOPING = frozenset(
-    {
-        Semantics.RETRY,
-        Semantics.REPEAT,
-        Semantics.LOOP_QUEUE,
-        Semantics.KEEP_RUNNING_UNTIL_FAILURE,
-        Semantics.UNTIL_SUCCESS,
-        Semantics.LOOP_UNTIL_FLAG,
-    }
+# What can halt its children while they run, besides the reactive and the
+# parallel nodes.
+_ALSO_INTERRUPTING = frozenset(
+    {Semantics.WHILE_DO_ELSE, Semantics.PIPELINE_SEQUENCE, Semantics.TIMEOUT}
 )
 MAX_UNKNOWN = 1_000
 """How many distinct ids that are not in the tree a tracker lists in
@@ -1333,9 +1316,10 @@ def _approximated(
 def _kinds(node: Node) -> set[str]:
     """What an approximated node of the tree accounts for (see ``Tracker._explained``)."""
     kinds: set[str] = set()
-    if "_while" in node.scripts or node.semantics in _INTERRUPTING | _CONCURRENT:
+    sem = node.semantics
+    if "_while" in node.scripts or sem.is_reactive or sem.is_parallel or sem in _ALSO_INTERRUPTING:
         kinds.add("interrupts")
-    if node.semantics in _LOOPING | _CONCURRENT:
+    if sem.is_loop or sem.is_parallel:
         kinds.add("between")
     return kinds or {"any"}
 

@@ -118,6 +118,39 @@ class Semantics(str, Enum):
     SUBTREE_PLUS = "subtree_plus"
     SUBTREE_V4 = "subtree_v4"
 
+    @property
+    def is_loop(self) -> bool:
+        """Whether the node ticks its child again after it ended (``Retry``, ``Loop``…)."""
+        return self in _LOOPS
+
+    @property
+    def is_counted_loop(self) -> bool:
+        """Whether the node is a loop with a count: ``Retry`` or ``Repeat``."""
+        return self in _COUNTED_LOOPS
+
+    @property
+    def is_reactive(self) -> bool:
+        """Whether the node checks its earlier children again on every tick, and halts the rest."""
+        return self in _REACTIVE
+
+    @property
+    def is_parallel(self) -> bool:
+        """Whether the node runs its children at the same time."""
+        return self in _PARALLEL
+
+
+_COUNTED_LOOPS = frozenset({Semantics.RETRY, Semantics.REPEAT})
+_LOOPS = _COUNTED_LOOPS | {
+    Semantics.LOOP_QUEUE,
+    Semantics.KEEP_RUNNING_UNTIL_FAILURE,
+    Semantics.UNTIL_SUCCESS,
+    Semantics.LOOP_UNTIL_FLAG,
+}
+_REACTIVE = frozenset({Semantics.REACTIVE_SEQUENCE, Semantics.REACTIVE_FALLBACK})
+_PARALLEL = frozenset(
+    {Semantics.PARALLEL, Semantics.PARALLEL_ALL, Semantics.PARALLEL_FIRST_SUCCESS}
+)
+
 
 @dataclass(frozen=True)
 class SourceLocation:

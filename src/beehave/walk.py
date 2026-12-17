@@ -200,8 +200,9 @@ _APPROXIMATIONS: dict[Semantics, str] = {
         "stopping at the first that succeeds"
     ),
 }
-_REACTIVE = frozenset({Semantics.REACTIVE_SEQUENCE, Semantics.REACTIVE_FALLBACK})
-_PARALLELS = frozenset({Semantics.PARALLEL, Semantics.PARALLEL_ALL})
+# The parallel nodes that are drawn as a region. (``Semantics.is_parallel`` has
+# one more, which is approximated: PARALLEL_FIRST_SUCCESS.)
+_REGIONS = frozenset({Semantics.PARALLEL, Semantics.PARALLEL_ALL})
 _PARALLEL_FALLBACK = "children are shown as if they ran one after another"
 _FOREVER = -1
 _STALE = (
@@ -249,7 +250,10 @@ _MEMORY = (
     "child that failed; the edges back into it are drawn to its first child"
 )
 
-_SEQUENCES = frozenset(
+# How the walk compiles each control: these two sets are not "the sequences"
+# and "the fallbacks". A node is in one when its children are chained the way
+# a Sequence's (or a Fallback's) are, exactly or as the reported approximation.
+_WALKED_AS_SEQUENCE = frozenset(
     {
         Semantics.SEQUENCE,
         Semantics.SEQUENCE_WITH_MEMORY,
@@ -259,7 +263,7 @@ _SEQUENCES = frozenset(
         Semantics.PIPELINE_SEQUENCE,
     }
 )
-_FALLBACKS = frozenset(
+_WALKED_AS_FALLBACK = frozenset(
     {
         Semantics.FALLBACK,
         Semantics.REACTIVE_FALLBACK,
@@ -495,19 +499,19 @@ class _Walker:
             self._report(node, path, "approximated", _APPROXIMATIONS[sem])
         if sem in _LOOP_NOTES and not ctx.probe:
             self._note_loop(node, path)
-        if sem in (Semantics.RETRY, Semantics.REPEAT):
+        if sem.is_counted_loop:
             return self._counted_loop(node, path, s, f, k, ctx)
-        if sem in _REACTIVE:
+        if sem.is_reactive:
             return self._reactive(node, path, s, f, k, ctx)
-        if sem in _PARALLELS:
+        if sem in _REGIONS:
             return self._parallel(node, path, s, f, k, ctx)
         if sem is Semantics.SEQUENCE_WITH_MEMORY:
             self._check_memory(node, path, ctx)
-        if sem in _SEQUENCES:
+        if sem in _WALKED_AS_SEQUENCE:
             return self._sequence(
                 node, path, s, f, k, ctx, all_skipped=self._all_skipped(node, s, k)
             )
-        if sem in _FALLBACKS:
+        if sem in _WALKED_AS_FALLBACK:
             return self._fallback(node, path, s, f, k, ctx)
         if sem in (Semantics.IF_THEN_ELSE, Semantics.WHILE_DO_ELSE):
             return self._if_then_else(node, path, s, f, k, ctx)
