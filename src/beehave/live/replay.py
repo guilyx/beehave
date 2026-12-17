@@ -113,21 +113,28 @@ class Replay:
         """
         names = display_names(self.graph, labels)
         runs: list[list[list[str]]] = [[]]  # per run: [arrow, name, word, vertex]
+        running: dict[str, list[str]] = {}  # the step of each action that is still running
         for event in self.events:
             arrow = _ARROWS[event.deviation.kind if event.deviation else None]
             steps = runs[-1]
             if event.action is None:
                 if event.terminal is None and not event.skipped:
                     runs.append([])
+                    running.clear()
                 else:
                     steps.append([arrow, event.terminal or "SKIPPED", "", ""])
                 continue
             word = _WORDS[event.status or "idle"]
-            opened = next((s for s in steps if s[3] == event.action and s[2] == "running"), None)
+            opened = running.get(event.action)
             if opened is not None:
                 opened[2] = word
             elif event.status != "idle":
-                steps.append([arrow, names[event.action], word, event.action])
+                opened = [arrow, names[event.action], word, event.action]
+                steps.append(opened)
+            if opened is not None and word == "running":
+                running[event.action] = opened
+            else:
+                running.pop(event.action, None)
         lines = []
         for steps in runs:
             shown = "".join(

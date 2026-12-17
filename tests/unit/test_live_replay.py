@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import TYPE_CHECKING
 
 import pytest
@@ -909,3 +910,17 @@ def test_a_trace_file_that_is_not_utf8_is_a_trace_error(tmp_path: Path) -> None:
 
     with pytest.raises(TraceError, match=r"cannot read the trace .*: it is not UTF-8"):
         load_trace(path)
+
+
+def test_the_timeline_of_a_long_run_is_written_in_one_pass() -> None:
+    # An action that starts and is halted 15,000 times in one run: looking for its
+    # open step among all the steps so far, each time, took 13 s.
+    graph = beehave.build_graph(beehave.flatten(beehave.parse_string(TWO_ACTIONS)))
+    lines = ['{"node": "Land", "status": "RUNNING"}', '{"node": "Land", "status": "IDLE"}'] * 15_000
+    run = replay(graph, None, parse_trace(NAMES + "\n".join(lines) + "\n"))
+    started = time.perf_counter()
+
+    timeline = run.timeline()
+
+    assert time.perf_counter() - started < 5.0
+    assert timeline.count(" !> Land halted") == 15_000

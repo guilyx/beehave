@@ -131,6 +131,10 @@ listed here under **Changed** or **Removed**.
   (`max_deviations`, `None` to keep all), and `Tracker.deviation_count`
   counts every one. `replay` keeps every deviation of its trace, so its
   report and its exit code are unchanged.
+- `beehave replay` writes the timeline of a long run in one pass. An action
+  that started and stopped 100,000 times in one run took minutes (each step
+  searched all the steps before it); it now takes seconds, with the same
+  text.
 - A transition whose guard is one way through thousands of checks is
   simplified without recursing once per check.
 - An error or warning that quotes several lines (a YAML syntax error) is
