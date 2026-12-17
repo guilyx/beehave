@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from beehave.diagnostics import INEXACT
 from beehave.graph import VertexKind
 from beehave.render._common import edge_label
 
@@ -23,7 +24,6 @@ VIOLATED = "violated"
 NOT_APPLICABLE = "not-applicable"
 UNSUPPORTED = "unsupported"
 
-_APPROXIMATION_CODES = frozenset({"approximated", "too-many-paths"})
 # The count of a loop is a guard term keyed ``Type@path#bound`` (ADR 0021).
 _COUNT = re.compile(r".+@.+#\d+$")
 
@@ -123,7 +123,7 @@ def assumptions(graph: ActionGraph) -> tuple[str, ...]:
 
     A verdict on the graph is a verdict on the tree only under these.
     """
-    return tuple(str(d) for d in graph.diagnostics if d.code in _APPROXIMATION_CODES)
+    return tuple(str(d) for d in graph.diagnostics if d.code in INEXACT)
 
 
 def satisfiable(guard: Guard) -> bool:

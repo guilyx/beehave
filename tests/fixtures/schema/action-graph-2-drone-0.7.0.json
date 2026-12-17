@@ -1,0 +1,541 @@
+{
+  "schema": "beehave.action-graph",
+  "version": 2,
+  "tree": "DroneMission",
+  "source_format": "btcpp-v3",
+  "graph_hash": "sha256:0686e09d2804a97157a5ea2d8e7de651218733624ede63ca3d6c8baa0acaf4cc",
+  "tree_hash": "sha256:a2a6aac5293fb84efadc5217879b2995bf29c8a1b2b9e33b0694a319d197d6dd",
+  "guards": "simplified",
+  "nodes": [
+    {
+      "id": "start",
+      "kind": "start",
+      "label": "START"
+    },
+    {
+      "id": "a1",
+      "kind": "action",
+      "label": "LandNow",
+      "type": "LandNow",
+      "ports": {},
+      "notes": [],
+      "subtrees": [],
+      "location": {
+        "file": "examples/aerial/drone_mission.xml",
+        "line": 14
+      },
+      "tree_node": {
+        "path": "mission_with_failsafe/failsafe/LandNow",
+        "uid": 4,
+        "index": 3,
+        "runtime_path": "LandNow::4"
+      },
+      "operator": {
+        "label": "Emergency landing",
+        "phase": "Land",
+        "kind": "safety",
+        "target": null
+      }
+    },
+    {
+      "id": "a2",
+      "kind": "action",
+      "label": "Arm",
+      "type": "Arm",
+      "ports": {},
+      "notes": [],
+      "subtrees": [],
+      "location": {
+        "file": "examples/aerial/drone_mission.xml",
+        "line": 17
+      },
+      "tree_node": {
+        "path": "mission_with_failsafe/mission/Arm",
+        "uid": 6,
+        "index": 5,
+        "runtime_path": "Arm::6"
+      },
+      "operator": {
+        "label": "Arming the motors",
+        "phase": "Takeoff",
+        "kind": null,
+        "target": null
+      }
+    },
+    {
+      "id": "a3",
+      "kind": "action",
+      "label": "TakeOff",
+      "type": "TakeOff",
+      "ports": {
+        "altitude": "{cruise_altitude}"
+      },
+      "notes": [],
+      "subtrees": [],
+      "location": {
+        "file": "examples/aerial/drone_mission.xml",
+        "line": 18
+      },
+      "tree_node": {
+        "path": "mission_with_failsafe/mission/TakeOff",
+        "uid": 7,
+        "index": 6,
+        "runtime_path": "TakeOff::7"
+      },
+      "operator": {
+        "label": "Taking off",
+        "phase": "Takeoff",
+        "kind": "motion",
+        "target": "cruise_altitude"
+      }
+    },
+    {
+      "id": "a4",
+      "kind": "action",
+      "label": "FlyToWaypoint",
+      "type": "FlyToWaypoint",
+      "ports": {
+        "waypoint": "{survey_point}"
+      },
+      "notes": [
+        "retry ×3"
+      ],
+      "subtrees": [],
+      "location": {
+        "file": "examples/aerial/drone_mission.xml",
+        "line": 23
+      },
+      "tree_node": {
+        "path": "mission_with_failsafe/mission/ForceSuccess/survey/RetryUntilSuccessful/FlyToWaypoint",
+        "uid": 12,
+        "index": 11,
+        "runtime_path": "FlyToWaypoint::12"
+      },
+      "operator": {
+        "label": "Flying to survey_point",
+        "phase": "Transit",
+        "kind": "motion",
+        "target": "survey_point"
+      }
+    },
+    {
+      "id": "a5",
+      "kind": "action",
+      "label": "CaptureImage",
+      "type": "CaptureImage",
+      "ports": {},
+      "notes": [],
+      "subtrees": [],
+      "location": {
+        "file": "examples/aerial/drone_mission.xml",
+        "line": 25
+      },
+      "tree_node": {
+        "path": "mission_with_failsafe/mission/ForceSuccess/survey/CaptureImage",
+        "uid": 13,
+        "index": 12,
+        "runtime_path": "CaptureImage::13"
+      },
+      "operator": {
+        "label": "Taking a picture",
+        "phase": "Search",
+        "kind": "sensing",
+        "target": null
+      }
+    },
+    {
+      "id": "a6",
+      "kind": "action",
+      "label": "FlyHome",
+      "type": "FlyHome",
+      "ports": {
+        "home": "{home_position}"
+      },
+      "notes": [],
+      "subtrees": [
+        "ReturnToLaunch"
+      ],
+      "location": {
+        "file": "examples/aerial/drone_mission.xml",
+        "line": 36
+      },
+      "tree_node": {
+        "path": "mission_with_failsafe/mission/ReturnToLaunch/Sequence/get_home/FlyHome",
+        "uid": 17,
+        "index": 16,
+        "runtime_path": "ReturnToLaunch::14/FlyHome::17"
+      },
+      "operator": {
+        "label": "Flying home",
+        "phase": "Return",
+        "kind": "motion",
+        "target": "home_position"
+      }
+    },
+    {
+      "id": "a7",
+      "kind": "action",
+      "label": "FindLandingSpot",
+      "type": "FindLandingSpot",
+      "ports": {
+        "spot": "{landing_spot}"
+      },
+      "notes": [],
+      "subtrees": [
+        "ReturnToLaunch"
+      ],
+      "location": {
+        "file": "examples/aerial/drone_mission.xml",
+        "line": 38
+      },
+      "tree_node": {
+        "path": "mission_with_failsafe/mission/ReturnToLaunch/Sequence/get_home/divert/FindLandingSpot",
+        "uid": 19,
+        "index": 18,
+        "runtime_path": "ReturnToLaunch::14/FindLandingSpot::19"
+      },
+      "operator": {
+        "label": "Looking for a landing spot",
+        "phase": "Return",
+        "kind": "sensing",
+        "target": null
+      }
+    },
+    {
+      "id": "a8",
+      "kind": "action",
+      "label": "FlyToLandingSpot",
+      "type": "FlyToLandingSpot",
+      "ports": {
+        "spot": "{landing_spot}"
+      },
+      "notes": [],
+      "subtrees": [
+        "ReturnToLaunch"
+      ],
+      "location": {
+        "file": "examples/aerial/drone_mission.xml",
+        "line": 39
+      },
+      "tree_node": {
+        "path": "mission_with_failsafe/mission/ReturnToLaunch/Sequence/get_home/divert/FlyToLandingSpot",
+        "uid": 20,
+        "index": 19,
+        "runtime_path": "ReturnToLaunch::14/FlyToLandingSpot::20"
+      },
+      "operator": {
+        "label": "Flying to the landing spot",
+        "phase": "Return",
+        "kind": "motion",
+        "target": null
+      }
+    },
+    {
+      "id": "a9",
+      "kind": "action",
+      "label": "Land",
+      "type": "Land",
+      "ports": {},
+      "notes": [],
+      "subtrees": [
+        "ReturnToLaunch"
+      ],
+      "location": {
+        "file": "examples/aerial/drone_mission.xml",
+        "line": 42
+      },
+      "tree_node": {
+        "path": "mission_with_failsafe/mission/ReturnToLaunch/Sequence/Land",
+        "uid": 21,
+        "index": 20,
+        "runtime_path": "ReturnToLaunch::14/Land::21"
+      },
+      "operator": {
+        "label": "Landing",
+        "phase": "Land",
+        "kind": "motion",
+        "target": null
+      }
+    },
+    {
+      "id": "a10",
+      "kind": "action",
+      "label": "Disarm",
+      "type": "Disarm",
+      "ports": {},
+      "notes": [],
+      "subtrees": [
+        "ReturnToLaunch"
+      ],
+      "location": {
+        "file": "examples/aerial/drone_mission.xml",
+        "line": 43
+      },
+      "tree_node": {
+        "path": "mission_with_failsafe/mission/ReturnToLaunch/Sequence/Disarm",
+        "uid": 22,
+        "index": 21,
+        "runtime_path": "ReturnToLaunch::14/Disarm::22"
+      },
+      "operator": {
+        "label": "Disarming the motors",
+        "phase": "Land",
+        "kind": null,
+        "target": null
+      }
+    },
+    {
+      "id": "success",
+      "kind": "success",
+      "label": "SUCCESS"
+    },
+    {
+      "id": "failure",
+      "kind": "failure",
+      "label": "FAILURE"
+    }
+  ],
+  "edges": [
+    {
+      "from": "start",
+      "to": "a1",
+      "outcome": null,
+      "guard": [
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": true,
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            },
+            "operator_label": "battery critical"
+          }
+        ]
+      ]
+    },
+    {
+      "from": "start",
+      "to": "a2",
+      "outcome": null,
+      "guard": [
+        [
+          {
+            "condition": "IsBatteryCritical",
+            "key": "IsBatteryCritical()",
+            "epoch": 0,
+            "holds": false,
+            "tree_node": {
+              "path": "mission_with_failsafe/failsafe/IsBatteryCritical",
+              "uid": 3,
+              "index": 2,
+              "runtime_path": "IsBatteryCritical::3"
+            },
+            "operator_label": "battery not critical"
+          }
+        ]
+      ]
+    },
+    {
+      "from": "a1",
+      "to": "success",
+      "outcome": "success",
+      "guard": []
+    },
+    {
+      "from": "a1",
+      "to": "a2",
+      "outcome": "failure",
+      "guard": []
+    },
+    {
+      "from": "a2",
+      "to": "a3",
+      "outcome": "success",
+      "guard": []
+    },
+    {
+      "from": "a2",
+      "to": "failure",
+      "outcome": "failure",
+      "guard": []
+    },
+    {
+      "from": "a3",
+      "to": "a4",
+      "outcome": "success",
+      "guard": [
+        [
+          {
+            "condition": "IsBatteryOK",
+            "key": "IsBatteryOK()",
+            "epoch": 0,
+            "holds": true,
+            "tree_node": {
+              "path": "mission_with_failsafe/mission/ForceSuccess/survey/IsBatteryOK",
+              "uid": 10,
+              "index": 9,
+              "runtime_path": "IsBatteryOK::10"
+            },
+            "operator_label": "battery OK for the survey"
+          }
+        ]
+      ]
+    },
+    {
+      "from": "a3",
+      "to": "a6",
+      "outcome": "success",
+      "guard": [
+        [
+          {
+            "condition": "IsBatteryOK",
+            "key": "IsBatteryOK()",
+            "epoch": 0,
+            "holds": false,
+            "tree_node": {
+              "path": "mission_with_failsafe/mission/ForceSuccess/survey/IsBatteryOK",
+              "uid": 10,
+              "index": 9,
+              "runtime_path": "IsBatteryOK::10"
+            },
+            "operator_label": "battery too low for the survey"
+          }
+        ]
+      ]
+    },
+    {
+      "from": "a3",
+      "to": "failure",
+      "outcome": "failure",
+      "guard": []
+    },
+    {
+      "from": "a4",
+      "to": "a5",
+      "outcome": "success",
+      "guard": []
+    },
+    {
+      "from": "a4",
+      "to": "a6",
+      "outcome": "failure",
+      "guard": []
+    },
+    {
+      "from": "a5",
+      "to": "a6",
+      "outcome": "success",
+      "guard": []
+    },
+    {
+      "from": "a5",
+      "to": "a6",
+      "outcome": "failure",
+      "guard": []
+    },
+    {
+      "from": "a6",
+      "to": "a9",
+      "outcome": "success",
+      "guard": []
+    },
+    {
+      "from": "a6",
+      "to": "a7",
+      "outcome": "failure",
+      "guard": []
+    },
+    {
+      "from": "a7",
+      "to": "a8",
+      "outcome": "success",
+      "guard": []
+    },
+    {
+      "from": "a7",
+      "to": "failure",
+      "outcome": "failure",
+      "guard": []
+    },
+    {
+      "from": "a8",
+      "to": "a9",
+      "outcome": "success",
+      "guard": []
+    },
+    {
+      "from": "a8",
+      "to": "failure",
+      "outcome": "failure",
+      "guard": []
+    },
+    {
+      "from": "a9",
+      "to": "a10",
+      "outcome": "success",
+      "guard": []
+    },
+    {
+      "from": "a9",
+      "to": "failure",
+      "outcome": "failure",
+      "guard": []
+    },
+    {
+      "from": "a10",
+      "to": "success",
+      "outcome": "success",
+      "guard": []
+    },
+    {
+      "from": "a10",
+      "to": "failure",
+      "outcome": "failure",
+      "guard": []
+    }
+  ],
+  "diagnostics": [
+    {
+      "code": "approximated",
+      "severity": "warning",
+      "message": "ReactiveFallback \"mission_with_failsafe\": walked like a Fallback; its conditions are re-checked every tick, but preemption edges are not shown yet",
+      "node_type": "ReactiveFallback",
+      "location": {
+        "file": "examples/aerial/drone_mission.xml",
+        "line": 11
+      }
+    },
+    {
+      "code": "approximated",
+      "severity": "warning",
+      "message": "ReactiveSequence \"failsafe\": walked like a Sequence; its conditions are re-checked every tick, but preemption edges are not shown yet",
+      "node_type": "ReactiveSequence",
+      "location": {
+        "file": "examples/aerial/drone_mission.xml",
+        "line": 12
+      }
+    },
+    {
+      "code": "approximated",
+      "severity": "warning",
+      "message": "RetryUntilSuccessful: the retry loop is folded into a note; the loop edge is not shown yet",
+      "node_type": "RetryUntilSuccessful",
+      "location": {
+        "file": "examples/aerial/drone_mission.xml",
+        "line": 22
+      }
+    },
+    {
+      "code": "ontology-unused",
+      "severity": "info",
+      "message": "ontology: 21 entries match no node in this tree: ApproachObject, BackUp, ClearCostmaps, CloseGripper, ComputePathToPose, DetectObject, DockRobot, FollowPath, IsBatteryLow, IsObjectGrasped and 11 more",
+      "node_type": null,
+      "location": null
+    }
+  ]
+}

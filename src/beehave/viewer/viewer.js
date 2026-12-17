@@ -518,15 +518,11 @@
     return group;
   }
 
-  function drawEdge(edge, from, to, left, hot, labelYs) {
+  // Where an arc runs: its two ends, how far it bulges out, and where its
+  // label starts (on the right) or ends (on the left).
+  function arcShape(edge, from, to, left) {
     var right = edge.outcome !== "failure";
     var side = right ? 1 : -1;
-    var kind = edgeKind(edge);
-    var group = el("g", {
-      "class": "link" + (hot ? " hot" : "") + (edge.taken ? " taken" : "") +
-        (edge.loop ? " loop" : ""),
-      "data-from": edge.from,
-    });
     var x1 = left + (right ? BOX - from.inset : from.inset);
     var x2 = left + (right ? BOX - to.inset : to.inset);
     var y1;
@@ -543,33 +539,74 @@
       y2 = to.y + to.h / 2 + (down ? -7 : 7);
       bulge = Math.max(26, Math.min(110, 16 + Math.abs(y2 - y1) * 0.22));
     }
-    var out = Math.max(x1 * side, x2 * side) * side + side * bulge;
+    return {
+      side: side, x1: x1, x2: x2, y1: y1, y2: y2, bulge: bulge,
+      labelX: (x1 + x2) / 2 + side * (0.75 * bulge + 6),
+    };
+  }
+
+  // The line a label is written on: as near to `y` as it can be without
+  // sharing a line with another label of its column, and without sitting on
+  // a stroke that crosses the column (the stubs of a rail). It only moves down.
+  function labelLine(y, column) {
+    var moved = true;
+    while (moved) {
+      moved = false;
+      column.labels.forEach(function (used) {
+        if (Math.abs(used - y) < 14) { y = used + 14; moved = true; }
+      });
+      column.strokes.forEach(function (stroke) {
+        // The text is about 10 above its baseline and 3 below; a stroke is up to 4.5 thick.
+        if (stroke > y - 17 && stroke < y + 10) { y = stroke + 17; moved = true; }
+      });
+    }
+    column.labels.push(y);
+    return y;
+  }
+
+  function drawEdge(edge, from, to, left, hot, columns) {
+    var arc = arcShape(edge, from, to, left);
+    var side = arc.side;
+    var kind = edgeKind(edge);
+    var group = el("g", {
+      "class": "link" + (hot ? " hot" : "") + (edge.taken ? " taken" : "") +
+        (edge.loop ? " loop" : ""),
+      "data-from": edge.from,
+    });
+    var out = Math.max(arc.x1 * side, arc.x2 * side) * side + side * arc.bulge;
     group.appendChild(el("path", {
       "class": "edge " + kind + (edge.loop ? " loop" : ""),
-      d: "M" + x1 + " " + y1 + " C" + out + " " + y1 + " " + out + " " + y2 + " " +
-        (x2 + side * 9) + " " + y2,
+      d: "M" + arc.x1 + " " + arc.y1 + " C" + out + " " + arc.y1 + " " + out + " " + arc.y2 +
+        " " + (arc.x2 + side * 9) + " " + arc.y2,
     }));
     group.appendChild(el("path", {
       "class": "head " + kind,
-      d: "M" + x2 + " " + y2 + " l" + side * 10 + " -5 v10 z",
+      d: "M" + arc.x2 + " " + arc.y2 + " l" + side * 10 + " -5 v10 z",
     }));
     var text = edgeText(edge);
     if (text) {
-      // Labels on one side never share a line: a later one moves down.
-      var y = (y1 + y2) / 2 + 4;
-      while (labelYs[side].some(function (used) { return Math.abs(used - y) < 14; })) y += 14;
-      labelYs[side].push(y);
-      var x = (x1 + x2) / 2 + side * (0.75 * bulge + 6);
-      group.appendChild(el("text", {"class": "guard", x: x, y: y, "text-anchor": right ? "start" : "end"},
-        text));
+      var y = labelLine((arc.y1 + arc.y2) / 2 + 4, columns[side]);
+      group.appendChild(el("text", {
+        "class": "guard", x: arc.labelX, y: y, "text-anchor": side > 0 ? "start" : "end",
+      }, text));
     }
     return group;
   }
 
+  // The heights at which a rail is joined: by the box it halts into, then by
+  // each box it halts. A stroke runs from the boxes to the rail at each.
+  function railJoins(rail, at) {
+    var to = at.get(rail.to);
+    return [to.y + to.h / 2].concat(rail.edges.map(function (edge) {
+      var from = at.get(edge.from);
+      return from.y + from.h / 2;
+    }));
+  }
+
   // Several boxes halted into one box for one reason: a stub from each to a
   // shared rail on the right, one arrow from the rail into the target, and
-  // the reason written once.
-  function drawRail(rail, at, left, x, hot, labelYs) {
+  // the reason written once, to the right of every rail (`labelX`).
+  function drawRail(rail, at, left, x, hot, labelX, column) {
     var to = at.get(rail.to);
     var taken = rail.edges.some(function (edge) { return edge.taken; });
     var isHot = rail.edges.some(function (edge) { return hot.has(edge.from); });
@@ -596,11 +633,9 @@
         " M" + x + " " + yTo + " H" + (x2 + 9),
     }));
     group.appendChild(el("path", {"class": "head halted", d: "M" + x2 + " " + yTo + " l10 -5 v10 z"}));
-    var y = yTo - 8;
-    while (labelYs[1].some(function (used) { return Math.abs(used - y) < 14; })) y += 14;
-    labelYs[1].push(y);
-    group.appendChild(el("text", {"class": "guard", x: x + 8, y: y, "text-anchor": "start"},
-      rail.text));
+    group.appendChild(el("text", {
+      "class": "guard", x: labelX, y: labelLine(yTo - 8, column), "text-anchor": "start",
+    }, rail.text));
     return group;
   }
 
@@ -731,8 +766,19 @@
     });
     var left = Math.round(130 + widest[-1] * CHAR);
     var room = 130 + widest[1] * CHAR;
-    rails.forEach(function (rail, index) {
-      room = Math.max(room, RAIL + 18 * index + 16 + rail.text.length * CHAR);
+    // The rails stand to the right of every label of the arcs, so that no
+    // label is written across one. `reach` is how far those labels go.
+    var reach = 0;
+    edges.forEach(function (edge) {
+      var text = edge.rail || edge.outcome === "failure" ? "" : edgeText(edge);
+      if (!text) return;
+      var arc = arcShape(edge, at.get(edge.from), at.get(edge.to), left);
+      reach = Math.max(reach, arc.labelX + text.length * CHAR - (left + BOX));
+    });
+    var firstRail = Math.max(RAIL, Math.ceil(reach) + 16);
+    var railLabelX = left + BOX + firstRail + 18 * (rails.length - 1) + 8;
+    rails.forEach(function (rail) {
+      room = Math.max(room, railLabelX - left - BOX + 8 + rail.text.length * CHAR);
     });
     var width = left + BOX + Math.round(room);
 
@@ -761,14 +807,21 @@
         x: left + group.inset, y: group.y, width: BOX - 2 * group.inset, height: group.h, rx: 6,
       }));
     });
-    var labelYs = {"1": [], "-1": []};
+    // One column of labels on each side of the boxes, and one to the right
+    // of the rails. The stubs of the rails cross the column on the right.
+    var columns = {
+      "1": {labels: [], strokes: []}, "-1": {labels: [], strokes: []},
+      rails: {labels: [], strokes: []},
+    };
     rails.forEach(function (rail, index) {
-      svg.appendChild(drawRail(rail, at, left, left + BOX + RAIL + 18 * index, hot, labelYs));
+      columns[1].strokes = columns[1].strokes.concat(railJoins(rail, at));
+      svg.appendChild(drawRail(rail, at, left, left + BOX + firstRail + 18 * index, hot,
+        railLabelX, columns.rails));
     });
     edges.forEach(function (edge) {
       if (edge.rail) return;
       svg.appendChild(drawEdge(edge, at.get(edge.from), at.get(edge.to), left, hot.has(edge.from),
-        labelYs));
+        columns));
     });
     plan.rows.forEach(function (row) { svg.appendChild(drawRow(row, left, live)); });
     drawNow(edges, live);

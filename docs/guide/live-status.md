@@ -289,6 +289,13 @@ that ends without running an action. It accepts a region that ends when one
 of its branches ends the way the region does (a branch that succeeds for a
 region that succeeds), and never while an action still runs inside it.
 
+One case needs no counting. When a result of an action can only end its
+branch one way, and one branch ending that way is enough for the region (it
+fails on one failure, or succeeds on one success), the region has ended for
+certain. An action of that region that goes idle after that was halted by
+the region. What starts next follows the region's own transition, not a
+halted edge that this action may also have.
+
 ### A step that is not an edge
 
 ```console
@@ -413,6 +420,17 @@ branch, the way out) is made of several edges. For those the tracker only
 matches checks made before any blackboard write. Inside a region it reads no
 check at all once a write was seen there: it cannot tell which branch a
 write belongs to. Such checks are "not shown".
+
+Inside a region the last answer is not always the one a step was decided on.
+A branch can end, and its region with it, on a check alone: no status change
+says when. The tracker works that step out when the next action starts,
+which can be ticks later, after another node (in another branch, or a
+reactive node above) asked the same question and got another answer. So for
+the edges of a region, and for halted steps while the run is in a region, a
+term is ruled out only when **no answer seen since the run entered the
+region agrees with it**. One that held earlier and does not hold now is
+shown as seen, and does not make the step a `guard` deviation. A term that
+never held still does.
 
 **What is not evaluated.** The count is only as good as the feed. When the
 tracker cannot know how many writes there were, it stops reading conditions

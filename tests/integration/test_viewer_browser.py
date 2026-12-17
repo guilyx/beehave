@@ -711,3 +711,79 @@ def test_pages_of_generated_hard_trees_draw_without_an_error(
         assert tab.locator(".row").count() == shown + 3
         for vertex in graph.actions:
             assert _status(tab, f"{vertex.id} running", f"{vertex.id} idle") == [True, True]
+
+
+# ------------------------------------------------ labels keep off the rail ---
+
+_GEOMETRY = """() => {
+  const box = (e) => { const b = e.getBBox(); return [b.x, b.y, b.x + b.width, b.y + b.height]; };
+  const numbers = (e) => e.getAttribute('d').match(/-?[0-9.]+/g).map(Number);
+  const strokes = [];
+  document.querySelectorAll('.link.rail').forEach((rail) => {
+    rail.querySelectorAll('path.stub').forEach((stub) => {
+      const [x1, y, x2] = numbers(stub);  // M x1 y H x2
+      strokes.push([Math.min(x1, x2), y, Math.max(x1, x2), y]);
+    });
+    const [x, top, bottom, , at, to] = numbers(rail.querySelector('path.edge:not(.stub)'));
+    strokes.push([x, top, x, bottom]);  // M x top V bottom
+    strokes.push([Math.min(x, to), at, Math.max(x, to), at]);  // M x at H to
+  });
+  const labels = [...document.querySelectorAll('.link .guard')].map(
+    (e) => [e.textContent, box(e)]);
+  return {labels: labels, strokes: strokes};
+}"""
+
+
+def _overlaps(a: list[float], b: list[float], margin: float = 0.0) -> bool:
+    return (
+        a[0] < b[2] + margin
+        and b[0] < a[2] + margin
+        and a[1] < b[3] + margin
+        and b[1] < a[3] + margin
+    )
+
+
+def _crowded(tab: Any) -> list[str]:
+    """The labels of the page that sit on a rail of halted transitions, or on each other."""
+    geometry = tab.evaluate(_GEOMETRY)
+    labels = geometry["labels"]
+    # A halted stroke is up to 4.5 wide: half of it, and a little air.
+    on_rail = [
+        f"'{text}' is on a rail"
+        for text, box in labels
+        if any(_overlaps(box, stroke, margin=3) for stroke in geometry["strokes"])
+    ]
+    on_each_other = [
+        f"'{text}' is on '{other}'"
+        for index, (text, box) in enumerate(labels)
+        for other, other_box in labels[index + 1 :]
+        if _overlaps(box, other_box)
+    ]
+    assert labels
+    assert geometry["strokes"]
+    return on_rail + on_each_other
+
+
+def test_no_label_sits_on_the_rail_of_the_failsafe_or_on_another_label(page: Any) -> None:
+    # The view of the report: Transit open, flying to the waypoint. The dimmed
+    # labels of the other arcs ("battery critical", "interrupted because
+    # battery not critical", "battery too low for the survey") were drawn
+    # across the rail that every phase is halted along.
+    _status(page, "a4 running")
+    assert page.locator(".link.rail .stub").count() == 5
+
+    assert _crowded(page) == []
+
+
+@pytest.mark.parametrize("labels", ["operator", "node"])
+@pytest.mark.parametrize("opened", [False, True], ids=["closed", "open"])
+def test_labels_keep_off_the_rail_with_every_phase_open_or_closed(
+    page: Any, labels: str, opened: bool
+) -> None:
+    page.evaluate("(labels) => window.beehaveViewer.setLabels(labels)", labels)
+    page.evaluate("(opened) => window.beehaveViewer.expandAll(opened)", opened)
+
+    assert _crowded(page) == []
+    # The page is as wide as what it draws: no label is cut at the edge.
+    width = page.evaluate("document.getElementById('bh-svg').viewBox.baseVal.width")
+    assert all(box[2] <= width for _, box in page.evaluate(_GEOMETRY)["labels"])

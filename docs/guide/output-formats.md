@@ -234,7 +234,8 @@ new version, and a version 2 reader must not read a halted transition as an
 action that ended. The published
 [JSON Schema](operator-view.md#the-json-schema) describes version 3 and
 requires every field shown here; the schema of version 2 stays published for
-the documents Beehave 0.5 to 0.9 wrote.
+the documents Beehave 0.5 to 0.10 wrote, with the fields those releases added
+on the way (`operator`, `operator_label`, `text`, `phase_view`) optional.
 A loop's count is a guard term keyed `Type@path#count`, such as
 `RetryUntilSuccessful@mission/retry#3`.
 
@@ -255,6 +256,30 @@ FlyToWaypoint --[failure and 3 attempts failed]--> FlyHome
 limit has no such term and no exit on that side; `KeepRunningUntilFailure`
 never succeeds. When a loop goes round without running an action, the tree
 waits: there is no edge until a guard holds.
+
+When a retry is inside another retry (or a repeat inside a repeat), an edge
+can carry both counts. Each is then written with its loop, so that
+`3 attempts failed and fewer than 3 attempts failed` cannot be read as one
+count contradicting itself: the loop's `name` when no other such loop of the
+tree has it, its [stable path](node-ids.md) otherwise.
+
+```console
+$ beehave graph nested.xml --raw-guards -q
+...
+FlyLeg --[failure and leg: fewer than 3 attempts failed]--> FlyLeg
+FlyLeg --[failure and leg: 3 attempts failed and mission: fewer than 3 attempts failed]--> FlyLeg
+FlyLeg --[failure and leg: 3 attempts failed and mission: 3 attempts failed]--> FlyHome
+```
+
+With [simplified guards](guards.md), the default, the two ways back are one
+edge: `failure and (leg: fewer than 3 attempts failed or mission: fewer than
+3 attempts failed)`.
+
+The count of a loop that is not inside another of its kind reads as above,
+with nothing in front. The guard term's `key` is the same either way, so the
+graph hash and `beehave diff` do not change. Every output takes the text
+from the graph: Mermaid, DOT, the `text` of a JSON guard term, the viewer's
+arcs and sentences, and the hints of `beehave replay`.
 
 **A halted edge leaves an action that is still running.** A reactive node
 checks its earlier children again on every tick. When their answer changes,
@@ -325,6 +350,16 @@ are conditions) and on whether guards are simplified, so compare graph hashes
 made with the same Beehave version, config and guard mode. The graph hash
 covers each guard as written: its alternatives, and each term's key, epoch
 and polarity. Operator labels, phases and tags are not hashed: an ontology
-never changes either hash. In Python: `beehave.graph_hash(graph)`, `beehave.tree_hash(tree)`
+never changes either hash.
+
+"The graph changes" means the graph as printed, order included. The hash
+reads the edges in order, the alternatives of a guard and the checks of an
+alternative in order, and the ids `a1`, `a2`…, which follow the order of the
+actions. A tree that checks `IsReady` then `IsClear` and one that checks
+them the other way round have guards that read `IsReady and IsClear` and
+`IsClear and IsReady`: the same behaviour, two graphs, two hashes. So equal
+hashes mean the same graph, and different hashes do not by themselves mean
+different behaviour: [`beehave diff`](diff.md) answers that, and prints a
+note when it finds no change between two graphs whose hashes differ. In Python: `beehave.graph_hash(graph)`, `beehave.tree_hash(tree)`
 and `beehave.canonical_xml(tree)`, the text the tree hash is computed over
 ([ADR 0012](../design/adr/0012-graph-and-tree-hashes.md)).

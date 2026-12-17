@@ -17,8 +17,11 @@ not know. Removing, renaming or redefining a field, or a new value in a
 closed list, gives a new version and a new file, next to the old one.
 
 Every published schema stays shipped: version 3 is what this Beehave writes
-(:data:`SCHEMAS`), and version 2, written by Beehave 0.5 to 0.9, is still
+(:data:`SCHEMAS`), and version 2, written by Beehave 0.5 to 0.10, is still
 there for the documents those releases wrote (``json_schema(version=2)``).
+Version 2 gained fields on the way (``operator`` and ``operator_label`` in
+0.7, ``phase_view`` and ``text`` in 0.8); its schema has them as optional, so
+it accepts a document of any of those releases.
 Version 1 of the action graph (a guard as one flat list of terms) was never
 published as a schema, so there is no ``action-graph-1.json``.
 """

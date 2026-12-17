@@ -377,6 +377,7 @@ What depends on the tree is a diagnostic, since one config serves many trees:
 | `ontology-kind-mismatch` | warning | An entry under `actions` for a node that is a condition in this tree (or is not drawn, like `AlwaysSuccess`), or an entry under `conditions` for a node that is not one. |
 | `ontology-missing-port` | warning | A template needs a port the node does not set. |
 | `ontology-region-phase` | warning | An entry for a parallel region gives a `phase`. A region takes its phase from its actions. |
+| `ontology-safety-kind` | info | An action of the tree has an entry with `kind: safety` and is not listed under [`safety.actions`](#lint-rules-and-safety-actions). The kind is a tag for operators; `beehave lint` only reads `safety.actions`. Add the action there, or ignore the line if the tag means something else to you. |
 
 `beehave stats` says how much of a tree is labelled:
 
@@ -429,7 +430,20 @@ safety.actions.IsLanded: IsLanded is described under ontology.conditions; a safe
 
 A safety action can have an entry under `ontology.actions`: the two sections
 are independent. The ontology's `kind` is a free tag for operators, so
-`kind: safety` there does not tag a safety action.
+`kind: safety` there does not tag a safety action. Beehave points that out
+once per action type, as an info diagnostic (`ontology-safety-kind`), when a
+tree has an action with such an entry that `safety.actions` does not list.
+The examples' config has both for the drone's `LandNow`:
+
+```yaml
+safety:
+  actions:
+    - LandNow
+
+ontology:
+  actions:
+    LandNow: {label: Emergency landing, phase: Land, kind: safety}
+```
 
 `lint` turns a rule off or changes its severity. `on` restores the rule's
 default. A rule name Beehave does not know is an error.

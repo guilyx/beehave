@@ -32,13 +32,19 @@ way:
 - a ``halted`` transition is not a failure and is not part of the nominal
   path: it is a way to reach an action, and nothing more;
 - an edge back of a loop is a failure that is tried again: it is neither an
-  unhandled failure nor a fall-through, and a tree that can go round a loop
+  unhandled failure nor a fall-through (for a safety action it is not a
+  second line of defence either: ``unhandled-safety-failure`` looks at the
+  failures that leave the loop), and a tree that can go round a loop
   with no count for ever is "written to run forever", like one with an action
   that never finishes;
 - a region and the two ends of its branches are not actions. A search goes
   on from the end of a branch with the region's own transitions, and a
   failure that ends a branch counts as ending the tree only when one failed
-  branch is enough to fail the region and the region's failure does.
+  branch is enough to fail the region and the region's failure does;
+- the fall-through rules follow a failure through a region: one that enters a
+  region enters a branch like any other, one that fails its region leads
+  where the region's failure leads, and one the region tolerates (it needs
+  more failed branches) is reported for a safety action.
 """
 
 from __future__ import annotations
@@ -49,7 +55,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from beehave.config import Config
-from beehave.diagnostics import Severity
+from beehave.diagnostics import TRUNCATED, UNKNOWN_NODES, Severity, approximated_paths
 from beehave.graph import FAILURE, START, SUCCESS, Outcome, VertexKind
 from beehave.hashing import graph_hash
 from beehave.ids import node_refs
@@ -73,7 +79,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
 
     from beehave.flatten import FlatTree
-    from beehave.graph import ActionGraph, Edge, Literal, Vertex
+    from beehave.graph import ActionGraph, Edge, Literal, Region, Vertex
     from beehave.ids import TreePath
     from beehave.model import Node, SourceLocation
     from beehave.rules import Rule
@@ -82,9 +88,6 @@ SCHEMA = "beehave.gap-report"
 VERSION = 1
 
 _RANK = {Severity.INFO: 0, Severity.WARNING: 1, Severity.ERROR: 2}
-# Diagnostics that mean "the graph is not exact around this node".
-_UNKNOWN = frozenset({"unknown-control", "unknown-decorator"})
-_APPROXIMATING = _UNKNOWN | {"approximated", "runtime-error"}
 _SEQUENCES = frozenset(
     {Semantics.SEQUENCE, Semantics.SEQUENCE_WITH_MEMORY, Semantics.REACTIVE_SEQUENCE}
 )
@@ -114,10 +117,35 @@ _BRANCH_ENDS = {
     VertexKind.BRANCH_FAILURE: Outcome.FAILURE,
 }
 _LOOPS = (Semantics.RETRY, Semantics.REPEAT)
+# What a failure can fall into: an action, or a parallel region as a whole.
+_ENTERED = frozenset({VertexKind.ACTION, VertexKind.PARALLEL})
 _Facts = frozenset[tuple[str, bool]]
 """What the checks on the way said: condition keys, and whether they held."""
 _Where = tuple["str | None", "SourceLocation | None"]
 """The node a finding is about: its stable path and its source location."""
+
+
+@dataclass(frozen=True)
+class _Fall:
+    """Where a failure of an action leads, seen through the regions it fails.
+
+    Attributes:
+        edges: The failure edge of the action, then the failure edge of each
+            region that one failed branch fails, innermost first.
+        target: The vertex the last edge reaches; when ``tolerated``, the end
+            of a branch of the region that goes on.
+        tolerated: The region that goes on with its other branches, when the
+            failure only ends a branch of a region that needs more than one
+            failed branch to fail.
+    """
+
+    edges: tuple[Edge, ...]
+    target: str
+    tolerated: Region | None = None
+
+    @property
+    def source(self) -> str:
+        return self.edges[0].source
 
 
 @dataclass(frozen=True)
@@ -416,11 +444,13 @@ class _Analysis:
         refs = node_refs(tree)
         self.nodes = [(node, at, refs[at].path) for node, at in _nodes(tree.root, ())]
         self.paths = {at: path for _, at, path in self.nodes}
-        self.approximated = self._diagnosed(_APPROXIMATING)
+        # The nodes the graph is not exact around: one definition, shared with
+        # `beehave stats` and the live tracker (beehave.diagnostics).
+        self.approximated = approximated_paths(graph, tree)
         # Custom nodes the walk had to guess: what their children lead to is unknown.
-        self.unknown = self._diagnosed(_UNKNOWN)
+        self.unknown = approximated_paths(graph, tree, UNKNOWN_NODES)
         # Edges were dropped somewhere: nothing about the graph is certain.
-        self.truncated = any(d.code == "too-many-paths" for d in graph.diagnostics)
+        self.truncated = any(d.code == TRUNCATED for d in graph.diagnostics)
         self.outgoing: dict[str, list[Edge]] = defaultdict(list)
         for edge in self.edges:
             self.outgoing[edge.source].append(edge)
@@ -435,18 +465,6 @@ class _Analysis:
         # The nominal path: what lies between START and SUCCESS when nothing fails.
         self.nominal = {v for v in self.after(START) if SUCCESS in self.after(v)}
         self.masks = _masks(self)
-
-    def _diagnosed(self, codes: frozenset[str]) -> list[str]:
-        """The paths of the nodes a diagnostic with one of these codes is about."""
-        about = [d for d in self.graph.diagnostics if d.code in codes]
-        # The walk says which node it means; other diagnostics give a type and a place.
-        paths = {d.path for d in about if d.path is not None}
-        places = {(d.node_type, d.location) for d in about if d.path is None}
-        return sorted(
-            path
-            for node, _, path in self.nodes
-            if path in paths or (node.type, node.location) in places
-        )
 
     def enabled(self, rule: Rule) -> bool:
         return rule.id in self.severities
@@ -488,6 +506,28 @@ class _Analysis:
 
     def failures(self, vertex: Vertex) -> list[Edge]:
         return [e for e in self.outgoing[vertex.id] if e.outcome is Outcome.FAILURE]
+
+    def falls(self, vertex: Vertex) -> list[_Fall]:
+        """Where each failure of an action leads, seen through parallel regions.
+
+        A failure that ends a branch of a region does one of two things. When
+        one failed branch fails the region, the region's own failure edges
+        follow, and the failure leads where they lead. When the region needs
+        more failed branches, it goes on: the failure is tolerated there.
+        """
+        return [fall for edge in self.failures(vertex) for fall in self._follow((edge,))]
+
+    def _follow(self, edges: tuple[Edge, ...]) -> Iterator[_Fall]:
+        target = edges[-1].target
+        region = self.regions.get(self.region_of.get(target) or "")
+        if self.kinds[target] is not VertexKind.BRANCH_FAILURE or region is None:
+            yield _Fall(edges, target)
+        elif region.failure > 1:
+            yield _Fall(edges, target, region)
+        elif all(edge.source != region.id for edge in edges):
+            for edge in self.outgoing[region.id]:
+                if edge.outcome is Outcome.FAILURE:
+                    yield from self._follow((*edges, edge))
 
     def ends_the_tree(self, edge: Edge, seen: frozenset[str] = frozenset()) -> bool:
         """Whether a failure edge ends the tree with FAILURE, with nothing else tried.
@@ -780,15 +820,24 @@ def _unhandled_failure(a: _Analysis) -> None:
         if (fails := a.failures(v)) and all(a.ends_the_tree(e) for e in fails)
     ]
     if a.enabled(UNHANDLED_SAFETY_FAILURE):
-        for vertex, fails in unhandled:
-            if a.is_safety(vertex):
-                a.report(
-                    UNHANDLED_SAFETY_FAILURE,
-                    f"safety action {a.names[vertex.id]} has no second line of defence: "
-                    "when it fails, the tree ends with FAILURE",
-                    _where(vertex),
-                    fails,
-                )
+        for vertex in filter(a.is_safety, actions):
+            fails = a.failures(vertex)
+            # Trying the same thing again is not a second line of defence: only
+            # the failures that leave the loop say what the tree does about it.
+            last = [e for e in fails if e.target != vertex.id and not a.goes_round(e)]
+            if not last or not all(a.ends_the_tree(e) for e in last):
+                continue
+            then = (
+                "when it fails, the tree ends with FAILURE"
+                if len(last) == len(fails)
+                else "it is only tried again, and when it keeps failing the tree ends with FAILURE"
+            )
+            a.report(
+                UNHANDLED_SAFETY_FAILURE,
+                f"safety action {a.names[vertex.id]} has no second line of defence: {then}",
+                _where(vertex),
+                fails,
+            )
     # Under a custom node of unknown behaviour, a failure may well be handled:
     # those actions are left out instead of being counted under approximation.
     if not a.enabled(UNHANDLED_FAILURE):
@@ -837,61 +886,42 @@ def _unreachable(a: _Analysis) -> None:
 
 
 def _fall_through(a: _Analysis) -> None:
-    kinds = a.kinds
     actions = [v for v in a.graph.actions if v.id in a.reachable]
     if a.enabled(SAFETY_FALL_THROUGH):
         for vertex in filter(a.is_safety, actions):
-            name = a.names[vertex.id]
-            after = a.after(vertex.id)
-            for target, edges in _by_target(a.failures(vertex)).items():
-                if target == SUCCESS:
-                    message = f"the tree ends with SUCCESS although safety action {name} failed"
-                elif kinds[target] is not VertexKind.ACTION or not _sideways(a, vertex.id, target):
-                    if target not in after or target not in a.nominal or target == vertex.id:
-                        continue
-                    message = (
-                        f"when safety action {name} fails, the tree goes on to "
-                        f"{a.names[target]} as if it had worked"
-                    )
-                else:
-                    message = (
-                        f"when safety action {name} fails, {a.names[target]} runs next: "
-                        "the tree carries on with the nominal path"
-                    )
-                a.report(
-                    SAFETY_FALL_THROUGH,
-                    message,
-                    _where(vertex),
-                    [*edges, *_entries(a, target, {vertex.id})],
-                )
+            _safety_fall_through(a, vertex)
     if not a.enabled(FALL_THROUGH):
         return
     # One finding per branch entered: several failures often fall into the same one.
-    into: dict[str, list[Edge]] = defaultdict(list)
+    into: dict[str, list[_Fall]] = defaultdict(list)
     meant = {edge for _, _, edges in a.masks for edge in edges}
     for vertex in actions:
         if a.is_safety(vertex):
             continue
-        # A failure a decorator turns into a success is meant: masked-failure has it.
-        failures = [e for e in a.failures(vertex) if e not in meant]
-        for target, edges in _by_target(failures).items():
-            if kinds[target] is VertexKind.ACTION and _sideways(a, vertex.id, target):
-                into[target] += edges
+        for fall in a.falls(vertex):
+            # A failure a decorator turns into a success is meant: masked-failure has it.
+            # One a region tolerates is meant too: that is what its threshold says.
+            if fall.tolerated or meant.intersection(fall.edges):
+                continue
+            if a.kinds[fall.target] in _ENTERED and _sideways(a, vertex.id, fall.target):
+                into[fall.target].append(fall)
     held = _held(a)
-    for target, failures in into.items():
-        entries = _entries(a, target, {e.source for e in failures})
+    for target, falls in into.items():
+        entries = _entries(a, target, {fall.source for fall in falls})
         ways = [_checked(e) for e in entries]
         order = {key: n for n, key in enumerate(dict.fromkeys(k for way in ways for k in way))}
-        witnesses: list[Edge] = []
+        witnesses: list[_Fall] = []
         every: list[str] = []
         one_of: list[str] = []
-        for edge in failures:
-            known = _then(held[edge.source], edge)
+        for fall in falls:
+            known = held[fall.source]
+            for edge in fall.edges:
+                known = _then(known, edge)
             # On each nominal way in, the checks this failure arrives knowing the opposite of.
             against = [[lit for lit in way.values() if _opposite(lit) in known] for way in ways]
             if not all(against):
                 continue  # one way in asks for nothing the failure contradicts
-            witnesses.append(edge)
+            witnesses.append(fall)
             # Every way in asks for these; failing that, each way asks for one of those.
             shared = [lit for lit in against[0] if all(lit in other for other in against)]
             if shared:
@@ -907,14 +937,50 @@ def _fall_through(a: _Analysis) -> None:
         if len(needs) > 1:
             needs = [f"({text})" if " or " in text else text for text in needs]
         first = a.graph.vertex(witnesses[0].source)
-        who = _join(_unique(a.names[e.source] for e in witnesses), last=" or ")
+        who = _join(_unique(a.names[fall.source] for fall in witnesses), last=" or ")
         a.report(
             FALL_THROUGH,
             f"when {who} fails, {a.names[target]} runs next, although it otherwise "
             f"starts only when {' and '.join(needs)}",
             _where(first),
-            [*witnesses, *entries],
+            [*(edge for fall in witnesses for edge in fall.edges), *entries],
         )
+
+
+def _safety_fall_through(a: _Analysis, vertex: Vertex) -> None:
+    """Report each place the failure of a safety action leads to as if it had worked."""
+    name = a.names[vertex.id]
+    after = a.after(vertex.id)
+    grouped: dict[tuple[str, bool], list[_Fall]] = defaultdict(list)
+    for fall in a.falls(vertex):
+        grouped[fall.target, fall.tolerated is not None].append(fall)
+    for (target, _), falls in grouped.items():
+        edges = [edge for fall in falls for edge in fall.edges]
+        region = falls[0].tolerated
+        if region is not None:
+            # The region goes on, and can still succeed: nothing reacts to the failure.
+            message = (
+                f"when safety action {name} fails, {a.names[region.id]} goes on with its other "
+                f"branches as if it had worked: it fails only when {region.failure} branches fail"
+            )
+            edges += [e for e in a.outgoing[region.id] if e.outcome is Outcome.SUCCESS]
+        elif target == SUCCESS:
+            message = f"the tree ends with SUCCESS although safety action {name} failed"
+        elif a.kinds[target] in _ENTERED and _sideways(a, vertex.id, target):
+            message = (
+                f"when safety action {name} fails, {a.names[target]} runs next: "
+                "the tree carries on with the nominal path"
+            )
+            edges += _entries(a, target, {vertex.id})
+        elif target in after and target in a.nominal and target != vertex.id:
+            message = (
+                f"when safety action {name} fails, the tree goes on to "
+                f"{a.names[target]} as if it had worked"
+            )
+            edges += _entries(a, target, {vertex.id})
+        else:
+            continue
+        a.report(SAFETY_FALL_THROUGH, message, _where(vertex), edges)
 
 
 def _held(a: _Analysis) -> dict[str, _Facts]:

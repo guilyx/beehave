@@ -43,7 +43,7 @@ from beehave.model import NodeKind, Semantics
 from beehave.walk import plain_condition
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Collection, Iterable, Mapping, Sequence
 
     from beehave.flatten import FlatTree
     from beehave.graph import ActionGraph, Condition
@@ -208,7 +208,13 @@ def ontology_from_dict(value: Any, *, source: str = "config") -> Ontology:
         raise ConfigError(msg) from None
 
 
-def apply_ontology(graph: ActionGraph, flat: FlatTree, ontology: Ontology) -> ActionGraph:
+def apply_ontology(
+    graph: ActionGraph,
+    flat: FlatTree,
+    ontology: Ontology,
+    *,
+    safety: Collection[str] | None = None,
+) -> ActionGraph:
     """Annotate an action graph with what its nodes mean to an operator.
 
     Actions get :attr:`~beehave.graph.Vertex.operator`, and so does a parallel
@@ -232,11 +238,16 @@ def apply_ontology(graph: ActionGraph, flat: FlatTree, ontology: Ontology) -> Ac
     a label that needs a port the node does not set (``ontology-missing-port``),
     an entry for a node of the other kind (``ontology-kind-mismatch``), and,
     as one info line, the entries that match no node (``ontology-unused``).
+    With ``safety``, an action whose entry has the kind ``safety`` and that is
+    not a safety action gets an info line too (``ontology-safety-kind``): the
+    kind is a free tag for operators, and ``beehave lint`` does not read it.
 
     Args:
         graph: The graph, from :func:`beehave.build_graph`.
         flat: The flattened tree the graph was built from.
         ontology: The project's ontology, usually ``config.ontology``.
+        safety: The project's safety actions, ``config.safety``: node types
+            and instance names. Without it the kinds are not checked.
 
     Returns:
         The annotated graph; ``graph`` itself when the ontology is empty.
@@ -257,7 +268,11 @@ def apply_ontology(graph: ActionGraph, flat: FlatTree, ontology: Ontology) -> Ac
         )
         for edge in graph.edges
     )
-    diagnostics = (*labeller.diagnostics.values(), *labeller.unmatched(vertices))
+    diagnostics = (
+        *labeller.diagnostics.values(),
+        *labeller.unmatched(vertices),
+        *(() if safety is None else _safety_kinds(vertices, safety)),
+    )
     return replace(
         graph,
         vertices=vertices,
@@ -529,6 +544,33 @@ class _Labeller:
 def _who(node: Node) -> str:
     named = node.name and node.name != node.type
     return f'{node.type} "{node.name}"' if named else node.type
+
+
+def _safety_kinds(vertices: Iterable[Vertex], safety: Collection[str]) -> list[Diagnostic]:
+    """Point out the actions an operator is told are "safety" and lint is not."""
+    diagnostics: dict[str, Diagnostic] = {}
+    for vertex in vertices:
+        kind = vertex.operator.kind if vertex.operator else None
+        if vertex.kind is not VertexKind.ACTION or vertex.type is None or kind is None:
+            continue
+        if kind.strip().lower() != "safety" or {vertex.type, vertex.label} & set(safety):
+            continue
+        message = (
+            f"{vertex.type}: its ontology entry has the kind 'safety', but it is not listed "
+            "under safety.actions, so the lint safety rules do not apply to it; add it there "
+            "if the robot relies on it to stay safe"
+        )
+        diagnostics.setdefault(
+            vertex.type,
+            Diagnostic(
+                "ontology-safety-kind",
+                message,
+                Severity.INFO,
+                node_type=vertex.type,
+                location=vertex.location,
+            ),
+        )
+    return list(diagnostics.values())
 
 
 def _mismatch(name: str, section: str, what: str) -> Diagnostic:

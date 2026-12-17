@@ -59,6 +59,17 @@ The count is a check like any other: a guard term `fewer than 3 attempts
 failed`, negated `3 attempts failed`, that belongs to the loop node. The note
 on the action stays.
 
+Two counted loops of one kind around the same action put two such terms on
+one edge. Their keys differ (the key holds the loop's path), but with equal
+counts their labels were equal, and a guard read `3 attempts failed and fewer
+than 3 attempts failed`, or showed one term for two. Such loops (a `Retry`
+with a count inside another, a `Repeat` inside another) are written with
+their loop in front, `leg: 3 attempts failed`: the node's name when it is
+the only such loop with that name, its stable path otherwise. Different
+counts are qualified as well, since `2 attempts failed and fewer than 3
+attempts failed` reads like one counter. A single loop's label, the keys and
+the hash are unchanged.
+
 A way round a loop that runs no action is not a transition: the tree waits
 there (or spins until a count runs out). The expansion drops a path that
 comes back to a loop entry it already went through; the other paths say where
@@ -125,7 +136,7 @@ that child.
   `BRANCH_SUCCESS`, `BRANCH_FAILURE`, `Outcome.HALTED`. All have defaults, so
   code that builds graphs keeps working.
 - The JSON document is **version 3**. Version 2 was released (Beehave 0.5 to
-  0.9) with a published schema whose promise is explicit
+  0.10) with a published schema whose promise is explicit
   ([ADR 0018](0018-phase-view-schema-and-viewer.md)): a closed list that
   gains a value is a major change. `outcome` and `kind` were closed lists,
   and they gain `halted`, `parallel`, `branch_success` and `branch_failure`.
@@ -133,8 +144,10 @@ that child.
   met `halted` would draw "the action ended" where the action was stopped,
   and one that walked the edges as a DAG would not terminate. So `version`
   goes up, `action-graph-3.json` is published, and `action-graph-2.json`
-  stays shipped and served, byte for byte, for the documents those releases
-  wrote. Version 3 requires `region` on nodes, `branch` on edges and the
+  stays shipped and served for the documents those releases wrote. (As
+  first published it required four fields that 0.7 and 0.8 had added, so it
+  refused the documents of 0.5 to 0.7; they were made optional afterwards.
+  Version 3 starts with every field it has, so it has no such history.) Version 3 requires `region` on nodes, `branch` on edges and the
   `regions` list, and the same in the phase view.
 - In version 3 `outcome` is an **open list**. Named outcomes are where the
   model is going (FD5), and a new one should not cost a version each time. A
@@ -235,12 +248,19 @@ flag.
   start of a branch, or from the end of a branch out of the region, which is
   only possible when no action still runs inside. The tracker does not count
   thresholds (a branch can end without running an action, unseen); it
-  requires the region to end the way the branch that ended last did.
-- Guards: the last answer of a check counts. For halted edges and edges of a
-  region, only checks before any blackboard write are matched, and none
-  inside a region once a write was seen there. A check that cannot be
-  matched is "not shown": it can hide a `guard` deviation and never invents
-  one.
+  requires the region to end the way the branch that ended last did. The
+  one threshold it does read is 1: a result that can only end its branch one
+  way, in a region that one such branch ends, has ended the region, so an
+  action that goes idle after it was halted by the region and its own halted
+  edges are not followed.
+- Guards: the last answer of a check counts, except inside a region, where
+  a step that ended unseen (a branch that ends on a check) is only worked out
+  when the next action starts: there a term is ruled out only when no answer
+  seen since the run entered the region agrees with it. For halted edges
+  and edges of a region, only checks before any blackboard write are
+  matched, and none inside a region once a write was seen there. A check
+  that cannot be matched is "not shown": it can hide a `guard` deviation and
+  never invents one.
 - Classification is unchanged in form and narrower in effect: only nodes the
   walk reported account for a step. A deviation around a drawn loop, reactive
   node or Parallel is `unexplained`.
@@ -265,14 +285,21 @@ The walk reports a node, and draws it the old way, when one of these holds:
 - **Reactive node:** the children before the running one end the node or start
   an action on every tick (two actions in a row, an action that is really a
   check); one of them is a memory sequence, can wait without running an
-  action, or starts a parallel region that can end in the same tick.
+  action, or starts a parallel region that can end in the same tick (by one
+  of its own branches, or by a region that one of its branches starts
+  with).
 - **Loop:** its count is not a number in the tree (a blackboard entry, a
   py_trees `ForEach`); a BT.CPP `Retry` or `Repeat` under a reactive node can
   go round without running an action; a condition checked before a loop is
   checked again by another node while the loop may wait.
 - **Memory sequence** under a loop other than the one right above it.
 - **Parallel:** thresholds missing or outside `1 … N`; every child may be
-  skipped; py_trees policies. With some children that may be skipped, the
+  skipped; py_trees policies. Also a region that a loop can start again
+  without an action having run: its first branches end it on checks alone,
+  before a branch that starts an action is ticked, and the way it ends is the
+  way the loop goes round (`Retry(Parallel(C, A))`, where `C` fails the
+  region). Inside one edge such a way round is dropped as a wait; a region
+  is a vertex, so the way round is several edges and nothing can say "wait". With some children that may be skipped, the
   region is drawn and reported.
 - Unchanged: `Loop*` (BT.CPP v4 queues), `Timeout`, `WhileDoElse`, `_while`,
   `RunOnce`, `PipelineSequence`, `RoundRobin`, `parallel_first_success`,
