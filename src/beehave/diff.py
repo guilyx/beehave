@@ -606,7 +606,7 @@ def _moved_checks(
             path = condition.node.path if condition.node else None
             if path not in went or condition.key in new_keys:
                 continue
-            key = condition.key.replace(f"@{path}", f"@{went[path]}", 1)
+            key = condition.key_moved(path, went[path])
             if key != condition.key and key in new_keys and key not in old_keys:
                 rekeyed[condition.key] = key
     return rekeyed

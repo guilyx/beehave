@@ -137,6 +137,29 @@ class Condition:
     operator_label: str | None = field(default=None, compare=False)
     operator_negated_label: str | None = field(default=None, compare=False)
 
+    @staticmethod
+    def node_key(node_type: str, path: str, bound: int | None = None) -> str:
+        """Return the key of a check that belongs to one node of the tree.
+
+        Such a check is not shared with any other node: the result of a
+        bookkeeping action, whether a queue has items, whether an entry was
+        updated. Its key is ``Type@path``, with the node's stable path
+        (:mod:`beehave.ids`). The count of a loop is ``Type@path#bound``:
+        "fewer than ``bound`` attempts failed".
+
+        The keys are part of the graph hash and of the JSON output.
+        """
+        key = f"{node_type}@{path}"
+        return key if bound is None else f"{key}#{bound}"
+
+    def key_moved(self, old_path: str, new_path: str) -> str:
+        """Return the key this check would have if its node moved from one stable path to another.
+
+        Only a key made by :meth:`node_key` for the node at ``old_path``
+        changes; any other is returned as it is.
+        """
+        return self.key.replace(f"@{old_path}", f"@{new_path}", 1)
+
 
 @dataclass(frozen=True)
 class Literal:

@@ -52,6 +52,7 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
+from beehave.conditions import WRITES, plain_condition, writes_blackboard
 from beehave.diagnostics import Diagnostic, Severity
 from beehave.errors import BeehaveError
 from beehave.graph import (
@@ -280,7 +281,6 @@ _TRANSPARENT = frozenset(
         Semantics.RUN_ONCE,
     }
 )
-_WRITES = frozenset({Semantics.SET_BLACKBOARD, Semantics.SCRIPT})
 _NEVER_FAIL = frozenset({Semantics.ALWAYS_RUNNING, Semantics.WAIT})
 # The note word, then the count port of each format (BT.CPP first, then py_trees).
 _LOOP_NOTES: dict[Semantics, tuple[str, tuple[str, ...]]] = {
@@ -558,7 +558,7 @@ class _Walker:
     def _action(self, node: Node, path: _Path, s: _Target, f: _Target, ctx: _Ctx) -> _Target:
         if node.semantics is Semantics.ALWAYS_SUCCESS:
             return s
-        if node.semantics in _WRITES:
+        if node.semantics in WRITES:
             return _Effect(s)
         if node.semantics is Semantics.BOOKKEEPING:
             # Not a box: its edges are joined up. Beehave does not know what it
@@ -566,7 +566,7 @@ class _Walker:
             if node.options.get("never_fails") == "true" or s == f:
                 return _Effect(s)
             succeeded = Condition(
-                f"{node.type}@{self.refs[path].path}",
+                Condition.node_key(node.type, self.refs[path].path),
                 f"{node.label} succeeded",
                 f"{node.label} failed",
                 node=self.refs[path],
@@ -746,9 +746,8 @@ class _Walker:
         """The check a bounded loop makes before it goes round again."""
         whose = f"{self.whose[path]}: " if path in self.whose else ""
         goes_on, is_over = (whose + text.format(n=bound) for text in _LOOP_COUNTS[node.semantics])
-        return Condition(
-            f"{node.type}@{self.refs[path].path}#{bound}", goes_on, is_over, node=self.refs[path]
-        )
+        key = Condition.node_key(node.type, self.refs[path].path, bound)
+        return Condition(key, goes_on, is_over, node=self.refs[path])
 
     # ----------------------------------------------------- reactive nodes ---
 
@@ -1190,9 +1189,8 @@ class _Walker:
         empty = {"SUCCESS": s, "FAILURE": f, "SKIPPED": k}.get(otherwise, s)
         child = self._child(node, path, empty, f, empty, ctx)
         queue = display_value(node.ports.get("queue", "queue"))
-        has_items = Condition(
-            f"{node.type}@{self.refs[path].path}", f"{queue} has items", node=self.refs[path]
-        )
+        key = Condition.node_key(node.type, self.refs[path].path)
+        has_items = Condition(key, f"{queue} has items", node=self.refs[path])
         return _Branch(has_items, child, empty)
 
     def _loop_until_flag(
@@ -1662,34 +1660,9 @@ def _runs_actions(node: Node) -> bool:
     return any(
         n.kind is NodeKind.ACTION
         and n.semantics
-        not in (Semantics.ALWAYS_SUCCESS, Semantics.ALWAYS_FAILURE, Semantics.BOOKKEEPING, *_WRITES)
+        not in (Semantics.ALWAYS_SUCCESS, Semantics.ALWAYS_FAILURE, Semantics.BOOKKEEPING, *WRITES)
         for n in node.walk()
     )
-
-
-def writes_blackboard(node: Node) -> bool:
-    """Whether the walk counts a run of ``node`` as a blackboard write.
-
-    A script, ``SetBlackboard`` and every bookkeeping action do: the checks
-    after one are in the next epoch (see :class:`beehave.graph.Condition`).
-    """
-    return node.kind is NodeKind.ACTION and (
-        node.semantics in _WRITES or node.semantics is Semantics.BOOKKEEPING
-    )
-
-
-def plain_condition(node: Node) -> Condition:
-    """Return the check a condition node makes, as a guard condition."""
-    if node.semantics is Semantics.BLACKBOARD_CONDITION:
-        expression = node.ports.get("expression", node.label)
-        return Condition(expression, expression)
-    ports = ", ".join(f"{k}={v}" for k, v in node.ports.items())
-    key = f"{node.type}({', '.join(f'{k}={v}' for k, v in sorted(node.ports.items()))})"
-    if node.name:
-        # The name is part of the identity: in py_trees it is often the only
-        # thing that tells two instances of one class apart.
-        return Condition(f'{key} "{node.name}"', node.name)
-    return Condition(key, f"{node.type}({ports})" if ports else node.type)
 
 
 _NAME = re.compile(r"!?[A-Za-z_@][\w@/#]*")
@@ -1713,7 +1686,7 @@ def _updated(node: Node, path: str) -> Condition:
     # Each node remembers the version of the entry it saw last, so the check
     # belongs to the node: two nodes watching one entry are two conditions.
     entry = display_value(node.ports.get("entry", "entry"))
-    return Condition(f"{node.type}@{path}", f"{entry} updated")
+    return Condition(Condition.node_key(node.type, path), f"{entry} updated")
 
 
 def _equals(left: str, right: str) -> Condition:

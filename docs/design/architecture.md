@@ -128,6 +128,10 @@ cycles. A reactive node gives the actions below it a third way to end,
 *halted*, and a `Parallel` is a region whose branches run at the same time
 ([ADR 0021](adr/0021-loops-halted-edges-and-parallel-regions.md)).
 
+What a condition node checks, and which nodes count as a blackboard write,
+is said once, in `beehave.conditions`: the ontology and the live tracker ask
+there too, so they name a check the way the walk does.
+
 Nodes the walk cannot model exactly are walked with a documented
 approximation and reported as diagnostics
 ([ADR 0004](adr/0004-approximate-and-report.md)).

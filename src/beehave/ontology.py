@@ -35,12 +35,12 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
+from beehave.conditions import plain_condition
 from beehave.diagnostics import Diagnostic, Severity
 from beehave.errors import ConfigError
 from beehave.graph import Guard, Literal, Operator, Vertex, VertexKind
 from beehave.ids import walk_nodes
 from beehave.model import NodeKind, Semantics, display_value
-from beehave.walk import plain_condition
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping, Sequence

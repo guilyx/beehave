@@ -80,6 +80,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
+from beehave.conditions import plain_condition, writes_blackboard
 from beehave.diagnostics import INEXACT, approximations
 from beehave.graph import (
     BRANCH_END_OUTCOMES,
@@ -88,13 +89,13 @@ from beehave.graph import (
     START,
     SUCCESS,
     ActionGraph,
+    Condition,
     Outcome,
     VertexKind,
 )
 from beehave.ids import is_under, walk_nodes
 from beehave.model import NodeKind, Semantics
 from beehave.render._common import Labels, display_names, guard_label, outcome_label
-from beehave.walk import plain_condition, writes_blackboard
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -1276,7 +1277,7 @@ def _own_check(node: Node, ref: NodeRef) -> str | None:
     if node.scripts:
         return None
     if node.semantics is Semantics.BOOKKEEPING:
-        return f"{node.type}@{ref.path}"
+        return Condition.node_key(node.type, ref.path)
     if node.kind is NodeKind.CONDITION and node.semantics not in (
         Semantics.SCRIPT_CONDITION,
         Semantics.ENTRY_UPDATED,

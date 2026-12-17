@@ -128,6 +128,7 @@ src/beehave/
 ├── flatten.py        # 2. Flatten: inline subtrees with port remapping
 ├── walk.py           # 3. Walk: FlatTree -> ActionGraph (continuation-passing)
 ├── graph.py          # ActionGraph, Vertex, Edge, guards, regions
+├── conditions.py     #    what a node checks or writes, as the graph names it
 ├── simplify.py       # 4. Simplify: merge edges, minimise their guards
 ├── logic.py          #    boolean minimisation (a small BDD), standard library only
 ├── ids.py            # node paths and runtime ids (BT.CPP v4 UIDs, pre-order)
