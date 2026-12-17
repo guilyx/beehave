@@ -123,6 +123,15 @@ listed here under **Changed** or **Removed**.
   next branch ("Scan started while Go was still running"). A result that
   ends its region for certain is now remembered until the region is left.
   Found by running the tracker property test with 20,000 examples.
+- A `Parallel` that a loop can start again without an action having run is
+  reported as approximated: `RetryUntilSuccessful(Parallel(C, A))`, where a
+  failing `C` fails the region before `A` starts and the retry starts it
+  again. The graph of such a tree has a way round with no action on it
+  (`Parallel --[failure]--> Parallel` through `branch failed`), which the
+  walk's own rule calls a wait and not a transition; it was drawn as exact.
+  A region whose first branch starts an action is unchanged. Found when a
+  property test did not end: its graph follower went round that cycle for
+  ever, and now stops with a message after 500 steps between two events.
 - Version 2 documents were written by Beehave 0.5 to 0.10, not "0.5 to 0.9"
   as the 0.11.0 notes, the guides and `beehave.schema` said: 0.10.0 also
   writes `"version": 2`.

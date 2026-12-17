@@ -294,7 +294,12 @@ The walk reports a node, and draws it the old way, when one of these holds:
   checked again by another node while the loop may wait.
 - **Memory sequence** under a loop other than the one right above it.
 - **Parallel:** thresholds missing or outside `1 … N`; every child may be
-  skipped; py_trees policies. With some children that may be skipped, the
+  skipped; py_trees policies. Also a region that a loop can start again
+  without an action having run: its first branches end it on checks alone,
+  before a branch that starts an action is ticked, and the way it ends is the
+  way the loop goes round (`Retry(Parallel(C, A))`, where `C` fails the
+  region). Inside one edge such a way round is dropped as a wait; a region
+  is a vertex, so the way round is several edges and nothing can say "wait". With some children that may be skipped, the
   region is drawn and reported.
 - Unchanged: `Loop*` (BT.CPP v4 queues), `Timeout`, `WhileDoElse`, `_while`,
   `RunOnce`, `PipelineSequence`, `RoundRobin`, `parallel_first_success`,

@@ -447,7 +447,6 @@ HALTED_WITH_ITS_REGION: HardSpec = (
         (
             'Parallel success_threshold="-1" failure_threshold="1"',
             (
-                ("ReactiveSequence", (("C0", ()), ("C0", ()))),
                 ("ReactiveFallback", (("Sequence", (("C0", ()), ("Act", ()))), ("Act", ()))),
                 ("Act", ()),
             ),

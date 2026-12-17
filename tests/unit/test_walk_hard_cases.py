@@ -603,6 +603,70 @@ def test_reactive_nodes_that_cannot_be_drawn_exactly_are_reported(body: str, rea
     assert not any(e.outcome is Outcome.HALTED for e in g.edges)
 
 
+IDLE_REGION = "it can end in the tick it starts without running an action"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # The check fails the region before A starts, and the retry starts it again.
+        (
+            '<RetryUntilSuccessful num_attempts="-1"><Parallel success_threshold="2"><C/><A/>'
+            "</Parallel></RetryUntilSuccessful>"
+        ),
+        (
+            '<RetryUntilSuccessful num_attempts="3"><Parallel success_threshold="2"><C/><A/>'
+            "</Parallel></RetryUntilSuccessful>"
+        ),
+        # The check succeeds the region before A starts, and the repeat starts it again.
+        '<Repeat num_cycles="-1"><Parallel success_threshold="1"><C/><A/></Parallel></Repeat>',
+        # Through a second region that can end at once.
+        (
+            '<RetryUntilSuccessful num_attempts="-1"><Fallback>'
+            '<Parallel success_threshold="2"><C/><A/></Parallel>'
+            '<Parallel success_threshold="2"><D/><B/></Parallel>'
+            "</Fallback></RetryUntilSuccessful>"
+        ),
+    ],
+)
+def test_a_loop_round_a_region_that_can_end_without_an_action_is_reported(body: str) -> None:
+    # A way round a loop that runs no action is a wait, not a transition. Inside
+    # one edge the walk drops it; through a region's vertex it cannot.
+    g = graph(body)
+
+    assert g.regions
+    assert {d.code for d in g.diagnostics} == {"approximated"}
+    assert all(IDLE_REGION in message for message in messages(g))
+    assert all(d.node_type == "Parallel" for d in g.diagnostics)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # An action starts before the check is made: every way round runs one.
+        (
+            '<RetryUntilSuccessful num_attempts="-1"><Parallel success_threshold="2"><A/><C/>'
+            "</Parallel></RetryUntilSuccessful>"
+        ),
+        # The check alone cannot fail a region that needs two failures.
+        (
+            '<RetryUntilSuccessful num_attempts="-1">'
+            '<Parallel success_threshold="1" failure_threshold="2"><C/><A/></Parallel>'
+            "</RetryUntilSuccessful>"
+        ),
+        # It can end at once, but nothing starts it again.
+        '<Sequence><Parallel success_threshold="2"><C/><A/></Parallel><B/></Sequence>',
+        # It fails at once, and the repeat only goes round on a success.
+        '<Repeat num_cycles="-1"><Parallel success_threshold="2"><C/><A/></Parallel></Repeat>',
+    ],
+)
+def test_a_region_whose_every_way_round_runs_an_action_is_exact(body: str) -> None:
+    g = graph(body)
+
+    assert g.regions
+    assert not g.diagnostics
+
+
 def test_a_loop_that_can_go_round_idle_under_a_reactive_node_is_reported() -> None:
     g = graph(
         '<ReactiveSequence><C/><RetryUntilSuccessful num_attempts="3"><Sequence><D/><A/>'

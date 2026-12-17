@@ -210,6 +210,10 @@ _UNGUARDED = (
     "it can go round without running an action; a reactive node above can halt it "
     "between two passes, and no edge shows that"
 )
+_IDLE = (
+    "it can end in the tick it starts without running an action, and a loop starts it "
+    "again: the tree waits there (or spins until a count runs out), and no edge shows that"
+)
 _YIELDING = frozenset(
     {Semantics.KEEP_RUNNING_UNTIL_FAILURE, Semantics.UNTIL_SUCCESS, Semantics.LOOP_UNTIL_FLAG}
 )
@@ -283,6 +287,10 @@ _LOOP_COUNTS: dict[Semantics, tuple[str, str]] = {
     Semantics.REPEAT: ("fewer than {n} cycles done", "{n} cycles done"),
 }
 # Pre-conditions, innermost first: the first one BT.CPP checks wraps the others.
+_BRANCH_END_OUTCOMES = {
+    VertexKind.BRANCH_SUCCESS: Outcome.SUCCESS,
+    VertexKind.BRANCH_FAILURE: Outcome.FAILURE,
+}
 _PRE_CONDITIONS = ("_while", "_skipIf", "_successIf", "_failureIf")
 
 
@@ -1358,6 +1366,9 @@ class _Walker:
         ]
         if any(edge.target == SKIPPED for edge in edges):
             vertices.append(Vertex(SKIPPED, VertexKind.SKIPPED, "SKIPPED"))
+        paths = {ids[path]: path for path in self.regions}
+        for region in _idle_rounds(vertices, edges, regions):
+            self._report(self.regions[paths[region]].node, paths[region], "approximated", _IDLE)
         by_path = sorted(self.node_diagnostics.items(), key=lambda item: item[0][0])
         return ActionGraph(
             tree=flat.id,
@@ -1372,6 +1383,81 @@ class _Walker:
 
 
 _Destination = str | _Path | _End
+
+
+def _idle_rounds(
+    vertices: Sequence[Vertex], edges: Sequence[Edge], regions: Sequence[Region]
+) -> list[str]:
+    """The regions a loop can start again without an action having run.
+
+    Inside one edge, a way round a loop that runs no action is dropped: the
+    tree waits there (see :func:`_expand`). A region is a vertex, so a way
+    round through one is several edges: into a branch that ends on a check,
+    out of the region, and back to it. Nothing in the graph says "wait" for
+    that, so such a region is reported.
+
+    A region can end at once, one way, when enough of its first branches can
+    end that way without starting an action: the branches are ticked in
+    order, and a branch that has to start an action is where that stops.
+    """
+    kinds = {vertex.id: vertex.kind for vertex in vertices}
+    inside = {vertex.id: vertex.region for vertex in vertices}
+    by_id = {region.id: region for region in regions}
+    out: dict[str, list[Edge]] = {}
+    for edge in edges:
+        if edge.outcome is not Outcome.HALTED:
+            out.setdefault(edge.source, []).append(edge)
+    at_once: dict[str, frozenset[Outcome]] = {}
+
+    def reached(start: str) -> set[str]:
+        """A vertex, and what regions that end at once lead to from it, with no action run."""
+        seen: set[str] = set()
+        todo = [start]
+        while todo:
+            vertex = todo.pop()
+            if vertex in seen:
+                continue
+            seen.add(vertex)
+            if kinds[vertex] is VertexKind.PARALLEL:
+                how = ends_at_once(vertex)
+                todo += [
+                    e.target for e in out.get(vertex, ()) if e.branch is None and e.outcome in how
+                ]
+        return seen
+
+    def ends_at_once(region: str) -> frozenset[Outcome]:
+        if region not in at_once:
+            at_once[region] = frozenset()  # a region inside itself: nothing more
+            info = by_id[region]
+            counts = {Outcome.SUCCESS: 0, Outcome.FAILURE: 0}
+            needed = {Outcome.SUCCESS: info.success, Outcome.FAILURE: info.failure}
+            found: set[Outcome] = set()
+            every = True
+            for branch in range(info.branches):
+                starts = [e.target for e in out.get(region, ()) if e.branch == branch]
+                ends = {
+                    kinds[v] for start in starts for v in reached(start) if inside[v] == region
+                } & set(_BRANCH_END_OUTCOMES)
+                if not ends:
+                    every = False
+                    break  # this branch starts an action: the later ones wait for it
+                for kind in ends:
+                    outcome = _BRANCH_END_OUTCOMES[kind]
+                    counts[outcome] += 1
+                    if counts[outcome] >= needed[outcome] and not info.waits_for_all:
+                        found.add(outcome)
+            if info.waits_for_all and every:
+                found = {outcome for outcome, count in counts.items() if count}
+            at_once[region] = frozenset(found)
+        return at_once[region]
+
+    idle = []
+    for region in by_id:
+        how = ends_at_once(region)
+        after = [e.target for e in out.get(region, ()) if e.branch is None and e.outcome in how]
+        if any(region in reached(vertex) for vertex in after):
+            idle.append(region)
+    return idle
 
 
 def _expand(
