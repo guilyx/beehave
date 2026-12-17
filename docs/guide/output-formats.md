@@ -183,6 +183,14 @@ an ontology, `operator` and `operator_label` are `null`.
 }
 ```
 
+`location.file` is the file as you named it when its path was relative. A
+file given by an absolute path, and an include found in a ROS package, are
+written without `.` and `..` and from the current folder when they are under
+it (`pkg/trees/dock.xml`); a file outside the current folder keeps its
+absolute path. So if you publish a graph or a page, run Beehave from a
+folder that holds every file it reads, and the output names no folder of
+your machine. Warnings and lint findings name files the same way.
+
 A parallel region is listed under `regions`:
 
 ```json

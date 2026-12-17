@@ -23,6 +23,8 @@ from beehave.parsers.ros import find_package
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from beehave.model import Document
+
 MAIN = """<root BTCPP_format="4" main_tree_to_execute="Main">
   <include ros_pkg="my_robot_bt" path="trees/dock.xml"/>
   <BehaviorTree ID="Main">
@@ -304,3 +306,75 @@ def test_find_package_ignores_manifests_without_a_name_and_other_prefixes(tmp_pa
     }
 
     assert find_package("broken", env=env) is None
+
+
+# ------------------------------------------------ local paths in outputs ---
+
+INCLUDE = '  <include ros_pkg="my_robot_bt" path="trees/dock.xml"/>\n'
+RELATIVE_INCLUDE = '  <include path="../subtrees/dock.xml"/>\n'
+
+
+def _files(document: Document) -> set[str | None]:
+    return {
+        node.location.file
+        for tree in document.trees.values()
+        for node in tree.root.walk()
+        if node.location
+    }
+
+
+def test_a_package_include_under_the_current_folder_is_named_from_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # packages: {my_robot_bt: ../pkg} next to a tree in proj/: the include used to be
+    # named /abs/path/proj/../pkg/trees/dock.xml, in the JSON and in the HTML page.
+    write(tmp_path / "pkg" / "trees" / "dock.xml", DOCK)
+    write(tmp_path / "proj" / "main.xml", MAIN)
+    write(tmp_path / "proj" / "beehave.yaml", "packages:\n  my_robot_bt: ../pkg\n")
+    monkeypatch.chdir(tmp_path)
+
+    result = beehave.analyze("proj/main.xml", config=load_config("proj/beehave.yaml"))
+
+    assert _files(result.document) == {"proj/main.xml", "pkg/trees/dock.xml"}
+    for output in (beehave.to_json(result.graph), beehave.to_text(result.graph)):
+        assert str(tmp_path) not in output
+        assert ".." not in output
+
+
+def test_a_package_include_outside_the_current_folder_is_named_without_dots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write(tmp_path / "pkg" / "trees" / "dock.xml", DOCK)
+    write(tmp_path / "proj" / "main.xml", MAIN)
+    write(tmp_path / "proj" / "beehave.yaml", "packages:\n  my_robot_bt: ../pkg\n")
+    monkeypatch.chdir(tmp_path / "proj")
+
+    document = parse_file("main.xml", config=load_config("beehave.yaml"))
+
+    assert _files(document) == {"main.xml", (tmp_path / "pkg" / "trees" / "dock.xml").as_posix()}
+
+
+def test_a_file_given_by_its_absolute_path_is_named_from_the_current_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    main = write(tmp_path / "proj" / "main.xml", MAIN.replace(INCLUDE, ""))
+    write(tmp_path / "proj" / "dock.xml", DOCK)
+    monkeypatch.chdir(tmp_path)
+
+    document = parse_file(main, tmp_path / "proj" / "dock.xml")
+
+    assert _files(document) == {"proj/main.xml", "proj/dock.xml"}
+    with pytest.raises(ParseError, match=r"^proj/broken\.xml:1: not well-formed XML"):
+        parse_file(write(tmp_path / "proj" / "broken.xml", "<root>"))
+
+
+def test_a_relative_path_is_named_as_it_was_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write(tmp_path / "proj" / "trees" / "main.xml", MAIN.replace(INCLUDE, RELATIVE_INCLUDE))
+    write(tmp_path / "proj" / "subtrees" / "dock.xml", DOCK)
+    monkeypatch.chdir(tmp_path / "proj" / "trees")
+
+    document = parse_file("../trees/main.xml")
+
+    assert _files(document) == {"../trees/main.xml", "../trees/../subtrees/dock.xml"}

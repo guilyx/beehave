@@ -17,6 +17,8 @@ How a user-defined node is classified, strongest signal first:
 
 from __future__ import annotations
 
+import contextlib
+import os
 from dataclasses import dataclass, field
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING
@@ -125,11 +127,22 @@ _PY_TREES_HINTS = {"Sequence": "memory", "Selector": "memory", "Fallback": "memo
 
 
 def source_name(path: PurePath) -> str:
-    """Return how a file is named in locations: always with forward slashes.
+    """Return how a file is named in locations and messages.
 
-    Outputs then read the same on every OS, so committed graphs do not change
-    when someone regenerates them on Windows.
+    Always with forward slashes: outputs then read the same on every OS, so
+    committed graphs do not change when someone regenerates them on Windows.
+
+    A relative path is named as it was given. An absolute one (a file given
+    that way, or an include found in a ROS package) is written without ``.``
+    and ``..``, and from the current folder when the file is under it: a
+    graph that is published then names ``pkg/trees/dock.xml``, not the home
+    folder of whoever made it. A file outside the current folder keeps its
+    absolute path.
     """
+    if isinstance(path, Path) and path.is_absolute():
+        path = Path(os.path.normpath(path))
+        with contextlib.suppress(ValueError, OSError):
+            path = path.relative_to(Path.cwd())
     return path.as_posix()
 
 

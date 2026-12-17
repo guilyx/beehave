@@ -10,6 +10,19 @@ listed here under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Changed
+
+- File names in locations (`location.file` in the JSON documents and in the
+  HTML page, `file:line` in warnings, errors and lint findings) no longer
+  carry the absolute path of a file that is under the current folder. A file
+  given by an absolute path, and an `<include ros_pkg=...>` found in a
+  package, are written without `.` and `..`, and from the current folder
+  when they are under it: `pkg/trees/dock.xml` instead of
+  `/home/me/ws/proj/../pkg/trees/dock.xml`. A relative path is written as
+  it was given, as before, and a file outside the current folder keeps its
+  (normalised) absolute path. Graph and tree hashes do not depend on file
+  names and are unchanged.
+
 ### Security
 
 - A small tree can no longer make the analysis run for minutes or use up the
