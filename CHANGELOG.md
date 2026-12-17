@@ -58,6 +58,17 @@ listed here under **Changed** or **Removed**.
   each line Beehave writes stays one line. In Mermaid a line break inside a
   label is a `<br/>`, and other control characters in Mermaid and DOT labels
   are written out. JSON output is unchanged.
+- The HTML viewer can be told who may send it status events.
+  `beehave graph -f html --allowed-origin https://gcs.example`
+  (`to_html(graph, allowed_origin=...)`) makes the page take `postMessage`
+  events only from its parent window at that origin, and post `ready` to
+  that origin instead of `*`. Without the option the page behaves as before
+  and takes events from any window that holds a reference to it; the guide
+  now says what such a window can do (forge the status and the end of the
+  mission, hide the real status behind the "another version" banner) and
+  what an embedding page should do. A text of many events is drawn once and
+  messages are drawn at most once per frame, so a flood of events no longer
+  freezes the page. The JavaScript API is unchanged.
 
 ### Fixed
 

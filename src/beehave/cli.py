@@ -42,7 +42,8 @@ from beehave.live import DEFAULT_SYNC_PERIOD, TraceError, load_trace, parse_trac
 from beehave.parsers import parse_file
 from beehave.parsers.pytrees import from_py_trees, load_py_trees
 from beehave.phases import require_phase_view
-from beehave.render import FORMATS, Labels, View
+from beehave.render import FORMATS, Labels, View, to_html
+from beehave.render.html import normalise_origin
 from beehave.render.json import node_ref
 from beehave.schema import SCHEMA_VERSIONS, SCHEMAS, schema_text
 
@@ -112,6 +113,14 @@ def _parser() -> argparse.ArgumentParser:
         help="actions: one box per action (default); phases: one box per phase visit, "
         "from the phases the ontology gives the actions. JSON always has both, and html "
         "always draws the phases",
+    )
+    graph.add_argument(
+        "--allowed-origin",
+        type=_origin,
+        metavar="ORIGIN",
+        help="html: the origin of the page that embeds this one in an <iframe>, such as "
+        "https://gcs.example. The page then takes status events from that page only. "
+        "Without it, any window that holds a reference to the page can send events",
     )
     graph.add_argument(
         "--print-hash",
@@ -244,6 +253,13 @@ def _replay_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]
     )
     _raw_guards(run)
     run.set_defaults(run=_replay)
+
+
+def _origin(value: str) -> str:
+    try:
+        return normalise_origin(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
 
 
 def _seconds(value: str) -> float:
@@ -397,6 +413,8 @@ def _document(args: argparse.Namespace) -> Document:
 
 
 def _graph(args: argparse.Namespace) -> int:
+    if args.allowed_origin and (args.format != "html" or args.print_hash):
+        args.parser.error("--allowed-origin only applies to -f html")
     result = _analysis(args)
     _warn(result.graph.diagnostics, quiet=args.quiet)
     if args.print_hash:
@@ -406,7 +424,10 @@ def _graph(args: argparse.Namespace) -> int:
         if html or args.view == View.PHASES.value:
             _warn(_phases(args, result).diagnostics, quiet=args.quiet)
         labels = args.labels or (Labels.OPERATOR if html else Labels.NODE).value
-        output = FORMATS[args.format](result.graph, labels=labels, view=args.view)
+        if html:
+            output = to_html(result.graph, labels=labels, allowed_origin=args.allowed_origin)
+        else:
+            output = FORMATS[args.format](result.graph, labels=labels, view=args.view)
     _write(output, args.output)
     return 0
 
