@@ -17,6 +17,19 @@ if TYPE_CHECKING:
     from beehave.diagnostics import Diagnostic
 
 
+class SourceFormat(str, Enum):
+    """The formats Beehave reads. A member equals its value, such as ``"btcpp-v3"``.
+
+    :attr:`Document.format`, :attr:`beehave.FlatTree.format` and
+    :attr:`beehave.ActionGraph.format` hold the value, a plain string, so
+    compare them with a member: ``graph.format == SourceFormat.PY_TREES``.
+    """
+
+    BTCPP_V3 = "btcpp-v3"
+    BTCPP_V4 = "btcpp-v4"
+    PY_TREES = "py_trees"
+
+
 class NodeKind(str, Enum):
     """What role a node plays in the tree."""
 

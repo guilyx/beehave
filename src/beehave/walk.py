@@ -73,7 +73,7 @@ from beehave.graph import (
 )
 from beehave.hashing import tree_hash
 from beehave.ids import node_refs
-from beehave.model import Node, NodeKind, Semantics, display_value
+from beehave.model import Node, NodeKind, Semantics, SourceFormat, display_value
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -321,7 +321,9 @@ def build_graph(
         beehave.BeehaveError: If the tree is nested too deeply for Python's stack.
     """
     try:
-        walker = _Walker(node_refs(flat), memory=flat.format != "py_trees", format=flat.format)
+        walker = _Walker(
+            node_refs(flat), memory=flat.format != SourceFormat.PY_TREES, format=flat.format
+        )
         walker.name_nested_counts(flat.root)
         entry = walker.compile(flat.root, (), SUCCESS, FAILURE, SKIPPED, _Ctx())
         return walker.finish(flat, entry, max_paths, max_steps)
@@ -691,7 +693,7 @@ class _Walker:
         took time (and v3 always does); py_trees and the other loops return
         RUNNING first, so the nodes above are ticked again in between.
         """
-        return self.format == "py_trees" or node.semantics in _YIELDING
+        return self.format == SourceFormat.PY_TREES or node.semantics in _YIELDING
 
     def _back(self, entry: _Ref, ctx: _Ctx) -> _Target:
         """The way back into a loop: past the reactive nodes above when it yields first."""
@@ -735,7 +737,7 @@ class _Walker:
         value = next((node.ports[p] for p in ports if p in node.ports), None)
         if value is None:
             # py_trees' FailureIsRunning is a Retry with no count.
-            forever = node.semantics is Semantics.RETRY and self.format == "py_trees"
+            forever = node.semantics is Semantics.RETRY and self.format == SourceFormat.PY_TREES
             return _FOREVER if forever else None
         try:
             return int(value)
@@ -926,7 +928,7 @@ class _Walker:
     def _policy(self, node: Node) -> _Policy | str:
         """When the node ends, or why that cannot be drawn."""
         count = len(node.children)
-        if self.format == "py_trees":
+        if self.format == SourceFormat.PY_TREES:
             return "py_trees parallel policies are not drawn as a region yet"
         if all(self._may_skip(child) for child in node.children):
             return "every child may be skipped, and then the node is skipped or succeeds"
@@ -936,7 +938,7 @@ class _Walker:
             if most is None:
                 return "max_failures is not a number between 1 and its number of children"
             return _Policy(count - most + 1, most, waits_for_all=True)
-        default = "-1" if self.format == "btcpp-v4" else None
+        default = "-1" if self.format == SourceFormat.BTCPP_V4 else None
         wanted = ports.get("success_count", ports.get("success_threshold", default))
         if wanted is None:
             return "it has no success_threshold, which BT.CPP 3.8 requires"

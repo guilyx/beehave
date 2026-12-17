@@ -286,6 +286,29 @@ class Operator:
     target: str | None = None
 
 
+class _FrozenPorts(dict[str, str]):
+    """Port values that cannot change, so that the vertex holding them can be hashed.
+
+    Still a ``dict``: it compares, prints and serialises like the one it was
+    made from.
+    """
+
+    __slots__ = ()
+
+    def __hash__(self) -> int:  # type: ignore[override]
+        return hash(frozenset(self.items()))
+
+    def _frozen(self, *args: object, **kwargs: object) -> Any:
+        msg = "the ports of a vertex cannot be changed"
+        raise TypeError(msg)
+
+    __setitem__ = __delitem__ = __ior__ = _frozen
+    clear = pop = popitem = setdefault = update = _frozen
+
+    def __reduce__(self) -> tuple[type[_FrozenPorts], tuple[dict[str, str]]]:
+        return type(self), (dict(self),)
+
+
 @dataclass(frozen=True)
 class Vertex:
     """A box in the action graph.
@@ -318,6 +341,11 @@ class Vertex:
     node: NodeRef | None = field(default=None, compare=False)
     region: str | None = None
     operator: Operator | None = field(default=None, compare=False)
+
+    def __post_init__(self) -> None:
+        # A frozen vertex with a dict that can change would not be hashable.
+        if not isinstance(self.ports, _FrozenPorts):
+            object.__setattr__(self, "ports", _FrozenPorts(self.ports))
 
 
 @dataclass(frozen=True)

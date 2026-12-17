@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
-from beehave.model import NodeKind
+from beehave.model import NodeKind, SourceFormat
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -48,7 +48,7 @@ SCHEMA = "beehave.runtime-ids"
 """The ``schema`` of the document ``beehave ids --json`` prints."""
 VERSION = 1
 
-_BTCPP_FORMATS = frozenset({"btcpp-v3", "btcpp-v4"})
+_BTCPP_FORMATS = frozenset({SourceFormat.BTCPP_V3, SourceFormat.BTCPP_V4})
 
 
 class IdScheme(str, Enum):

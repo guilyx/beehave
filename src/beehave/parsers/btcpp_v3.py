@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from beehave.model import Semantics
+from beehave.model import Semantics, SourceFormat
 from beehave.parsers._btcpp import (
     Builtin,
     Dialect,
@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 
 __all__ = ["BUILTINS", "DIALECT", "FORMAT", "parse_file", "parse_string", "source_name"]
 
-FORMAT = "btcpp-v3"
+FORMAT = SourceFormat.BTCPP_V3.value
 
 BUILTINS: dict[str, Builtin] = {
     "Sequence": control(Semantics.SEQUENCE),
