@@ -8,15 +8,15 @@ from typing import TYPE_CHECKING, Any
 from beehave.hashing import graph_hash
 from beehave.phases import phase_view
 from beehave.render._common import Labels, View
+from beehave.schema import ACTION_GRAPH_VERSION
 
 if TYPE_CHECKING:
     from beehave.diagnostics import Diagnostic
     from beehave.graph import ActionGraph, Edge, Guard, Operator, Vertex
     from beehave.ids import NodeRef
-    from beehave.model import SourceLocation
 
 SCHEMA = "beehave.action-graph"
-VERSION = 3
+VERSION = ACTION_GRAPH_VERSION
 
 
 def to_json(
@@ -122,7 +122,7 @@ def _vertex(vertex: Vertex) -> dict[str, Any]:
             "ports": dict(vertex.ports),
             "notes": list(vertex.notes),
             "subtrees": list(vertex.subtrees),
-            "location": _location(vertex.location),
+            "location": vertex.location.to_dict() if vertex.location else None,
             "tree_node": node_ref(vertex.node),
             "operator": _operator(vertex.operator),
         }
@@ -171,14 +171,7 @@ def _guard(guard: Guard) -> list[list[dict[str, Any]]]:
 
 def node_ref(ref: NodeRef | None) -> dict[str, Any] | None:
     """Return a node's identifiers as JSON data: path, uid, index and runtime path."""
-    if ref is None:
-        return None
-    return {
-        "path": ref.path,
-        "uid": ref.uid,
-        "index": ref.index,
-        "runtime_path": ref.runtime_path,
-    }
+    return None if ref is None else ref.to_dict()
 
 
 def _diagnostic(diagnostic: Diagnostic) -> dict[str, Any]:
@@ -187,11 +180,5 @@ def _diagnostic(diagnostic: Diagnostic) -> dict[str, Any]:
         "severity": diagnostic.severity.value,
         "message": diagnostic.message,
         "node_type": diagnostic.node_type,
-        "location": _location(diagnostic.location),
+        "location": diagnostic.location.to_dict() if diagnostic.location else None,
     }
-
-
-def _location(location: SourceLocation | None) -> dict[str, Any] | None:
-    if location is None:
-        return None
-    return {"file": location.file, "line": location.line}

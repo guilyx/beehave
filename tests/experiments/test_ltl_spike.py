@@ -9,7 +9,6 @@ from __future__ import annotations
 import itertools
 import time
 from dataclasses import replace
-from itertools import product
 from typing import TYPE_CHECKING, Any
 from xml.sax.saxutils import quoteattr
 
@@ -50,6 +49,7 @@ from beehave.graph import (
     Vertex,
     VertexKind,
 )
+from beehave.logic import assignments
 from tests.conftest import EXAMPLES, ROOT
 
 if TYPE_CHECKING:
@@ -634,9 +634,7 @@ def states_with_values(graph: ActionGraph) -> int:
     the values of the checks it can have. Every check is free, except that an
     action is only halted when one of its halted edges holds."""
     atoms = list(dict.fromkeys(c for e in graph.edges for c in e.guard.conditions))
-    valuations = [
-        dict(zip(atoms, v, strict=True)) for v in product((False, True), repeat=len(atoms))
-    ]
+    valuations = list(assignments(atoms))
     total = 0
     for vertex, outcome in kripke(graph).successors:
         if outcome is not HALT:

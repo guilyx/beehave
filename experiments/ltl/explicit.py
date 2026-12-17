@@ -32,7 +32,6 @@ A graph with a parallel region is not checked: see
 
 from __future__ import annotations
 
-import itertools
 import operator
 import time
 from collections import deque
@@ -41,6 +40,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from beehave.graph import START, ActionGraph, Edge, Outcome, VertexKind
+from beehave.logic import assignments
 from experiments.ltl.model import (
     HOLDS,
     NO_EDGE,
@@ -97,11 +97,7 @@ def _covered(edges: list[Edge]) -> bool:
     atoms = list(dict.fromkeys(c for e in edges for c in e.guard.conditions))
     if len(atoms) > MAX_GAP_ATOMS:
         return True  # not checked: too many checks to enumerate
-    for values in itertools.product((False, True), repeat=len(atoms)):
-        valuation = dict(zip(atoms, values, strict=True))
-        if not any(guard_holds(e, valuation) for e in edges):
-            return False
-    return True
+    return all(any(guard_holds(e, valuation) for e in edges) for valuation in assignments(atoms))
 
 
 def kripke(graph: ActionGraph) -> Kripke:

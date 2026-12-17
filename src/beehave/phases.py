@@ -49,7 +49,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from beehave.diagnostics import Diagnostic, Severity
+from beehave.diagnostics import Diagnostic, Severity, listed
 from beehave.errors import BeehaveError
 from beehave.graph import OUTCOME_ORDER, Guard, Outcome, VertexKind
 from beehave.simplify import DEFAULT_MAX_GUARD_ATOMS, any_of, check_order
@@ -58,8 +58,6 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from beehave.graph import ActionGraph
-
-_MAX_LISTED = 10
 
 
 @dataclass(frozen=True)
@@ -414,14 +412,11 @@ def _diagnostics(
     diagnostics = []
     if unphased:
         types = sorted({graph.vertex(vertex_id).type or vertex_id for vertex_id in unphased})
-        listed = ", ".join(types[:_MAX_LISTED])
-        if len(types) > _MAX_LISTED:
-            listed += f" and {len(types) - _MAX_LISTED} more"
         one = len(unphased) == 1
         own = "has no phase and stays on its own" if one else "have no phase and stay on their own"
         message = (
             f"phase view: {len(unphased)} of {len(graph.actions)} actions {own}"
-            f": {listed}; give {'it' if one else 'them'} a `phase` in the ontology"
+            f": {listed(types)}; give {'it' if one else 'them'} a `phase` in the ontology"
         )
         diagnostics.append(Diagnostic("phase-unphased", message, Severity.WARNING))
     for region_id in split:

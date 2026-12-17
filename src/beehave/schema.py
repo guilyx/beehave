@@ -34,12 +34,16 @@ from typing import Any
 
 from beehave.errors import BeehaveError
 
-SCHEMAS = {"action-graph": "action-graph-3.json"}
-"""Schema file by document name, for the version this Beehave writes.
-``action-graph`` is ``beehave graph -f json``."""
+ACTION_GRAPH_VERSION = 3
+"""The ``version`` of the ``beehave.action-graph`` documents this Beehave
+writes. It is said here only: the renderer and :data:`SCHEMAS` read it."""
 
 SCHEMA_VERSIONS = {"action-graph": {2: "action-graph-2.json", 3: "action-graph-3.json"}}
 """Every published schema file, by document name and document ``version``."""
+
+SCHEMAS = {"action-graph": SCHEMA_VERSIONS["action-graph"][ACTION_GRAPH_VERSION]}
+"""Schema file by document name, for the version this Beehave writes.
+``action-graph`` is ``beehave graph -f json``."""
 
 
 def schema_text(name: str = "action-graph", version: int | None = None) -> str:
@@ -90,4 +94,4 @@ def json_schema(name: str = "action-graph", version: int | None = None) -> dict[
     return schema
 
 
-__all__ = ["SCHEMAS", "SCHEMA_VERSIONS", "json_schema", "schema_text"]
+__all__ = ["ACTION_GRAPH_VERSION", "SCHEMAS", "SCHEMA_VERSIONS", "json_schema", "schema_text"]

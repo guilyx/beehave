@@ -36,7 +36,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from beehave.conditions import plain_condition
-from beehave.diagnostics import Diagnostic, Severity
+from beehave.diagnostics import Diagnostic, Severity, listed
 from beehave.errors import ConfigError
 from beehave.graph import Guard, Literal, Operator, Vertex, VertexKind
 from beehave.ids import walk_nodes
@@ -59,7 +59,6 @@ _TEMPLATES = ("label", "negated", "target")
 _FIELDS = ("label", "negated", "phase", "kind", "target")
 # {{ and }} are literal braces; {port} and {port|fallback} are port values.
 _TOKEN = re.compile(r"\{\{|\}\}|\{([A-Za-z_][\w.\-]*)(?:\|([^{}]*))?\}")
-_MAX_LISTED = 10
 
 
 @dataclass(frozen=True)
@@ -507,9 +506,7 @@ class _Labeller:
                 continue
             diagnostics.append(_mismatch(name, "conditions", "not a condition"))
         if unused:
-            names = ", ".join(sorted(unused)[:_MAX_LISTED])
-            if len(unused) > _MAX_LISTED:
-                names += f" and {len(unused) - _MAX_LISTED} more"
+            names = listed(sorted(unused))
             entries = "entry matches" if len(unused) == 1 else "entries match"
             message = f"ontology: {len(unused)} {entries} no node in this tree: {names}"
             diagnostics.append(Diagnostic("ontology-unused", message, Severity.INFO))

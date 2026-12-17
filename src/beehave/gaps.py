@@ -235,7 +235,7 @@ class GapReport:
                     "approximate": f.approximate,
                     "approximated_by": list(f.approximated_by),
                     "path": f.path,
-                    "location": _location(f.location),
+                    "location": f.location.to_dict() if f.location else None,
                     "edges": [self._edge(e) for e in f.edges],
                 }
                 for f in self.findings
@@ -347,7 +347,7 @@ class GapReport:
         data: dict[str, Any] = {"id": vertex.id, "label": vertex.label}
         if vertex.kind is VertexKind.ACTION:
             data["path"] = vertex.node.path if vertex.node else None
-            data["location"] = _location(vertex.location)
+            data["location"] = vertex.location.to_dict() if vertex.location else None
             data["operator_label"] = vertex.operator.label if vertex.operator else None
         return data
 
@@ -1101,12 +1101,6 @@ def _arrow(edge: Edge, names: dict[str, str], labels: Labels | str = Labels.NODE
 
 def _text(level: Severity | str) -> str:
     return level.value if isinstance(level, Severity) else level
-
-
-def _location(location: SourceLocation | None) -> dict[str, Any] | None:
-    if location is None:
-        return None
-    return {"file": location.file, "line": location.line}
 
 
 __all__ = ["Finding", "GapReport", "find_gaps"]

@@ -41,7 +41,6 @@ actions assume (ADR 0021).
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from itertools import product
 from typing import TYPE_CHECKING, Any, TypeAlias
 
 import pytest
@@ -64,6 +63,7 @@ from beehave.graph import (
 )
 from beehave.hashing import graph_hash
 from beehave.ids import node_refs
+from beehave.logic import assignments
 from beehave.model import Node, NodeKind, Semantics
 from beehave.parsers import parse_string
 from beehave.parsers.btcpp_v4 import parse_string as parse_v4
@@ -789,8 +789,8 @@ def _holds(edge: Any, answers: dict[str, bool]) -> bool:
     it must then hold both ways.
     """
     open_keys = sorted({c.key for c in edge.guard.conditions} - answers.keys())
-    for values in product((True, False), repeat=len(open_keys)):
-        known = {**answers, **dict(zip(open_keys, values, strict=True))}
+    for values in assignments(open_keys):
+        known = {**answers, **values}
         if not edge.guard.holds(lambda condition, known=known: known[condition.key]):
             return False
     return True

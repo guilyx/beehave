@@ -22,10 +22,13 @@ the guards).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from itertools import product
+from typing import TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Iterator, Sequence
+
+_Atom = TypeVar("_Atom")
 
 Cube = tuple[tuple[int, bool], ...]
 """A conjunction: ``(variable, polarity)`` pairs, sorted by variable, each
@@ -172,8 +175,18 @@ def holds(cubes: Iterable[Cube], values: Sequence[bool]) -> bool:
     return any(all(values[var] == positive for var, positive in cube) for cube in cubes)
 
 
+def assignments(atoms: Sequence[_Atom]) -> Iterator[dict[_Atom, bool]]:
+    """Yield every way to answer ``atoms``: ``2 ** len(atoms)`` mappings, all false first.
+
+    For checking a formula against its truth table. :func:`minimise` never
+    does this, so it stays cheap on many atoms; this does not.
+    """
+    for values in product((False, True), repeat=len(atoms)):
+        yield dict(zip(atoms, values, strict=True))
+
+
 def _order(cube: Cube) -> tuple[tuple[int, bool], ...]:
     return tuple((var, not positive) for var, positive in cube)
 
 
-__all__ = ["Cube", "holds", "minimise", "variables"]
+__all__ = ["Cube", "assignments", "holds", "minimise", "variables"]

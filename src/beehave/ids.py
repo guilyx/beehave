@@ -31,18 +31,22 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 from enum import Enum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from beehave.model import NodeKind
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
     from beehave.flatten import FlatTree
     from beehave.model import Node, SourceLocation
 
 TreePath = tuple[int, ...]
 """Where a node sits in the instantiated tree: child indices from the root."""
+
+SCHEMA = "beehave.runtime-ids"
+"""The ``schema`` of the document ``beehave ids --json`` prints."""
+VERSION = 1
 
 _BTCPP_FORMATS = frozenset({"btcpp-v3", "btcpp-v4"})
 
@@ -79,6 +83,15 @@ class NodeRef:
     def runtime_id(self, scheme: IdScheme = IdScheme.BTCPP_V4) -> int:
         """Return the node's id in ``scheme``."""
         return self.uid if scheme is IdScheme.BTCPP_V4 else self.index
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the identifiers as JSON data: path, uid, index and runtime path."""
+        return {
+            "path": self.path,
+            "uid": self.uid,
+            "index": self.index,
+            "runtime_path": self.runtime_path,
+        }
 
 
 @dataclass(frozen=True)
@@ -168,6 +181,44 @@ def runtime_ids(flat: FlatTree, scheme: IdScheme = IdScheme.BTCPP_V4) -> dict[in
     return nodes
 
 
+def runtime_ids_document(
+    flat: FlatTree,
+    scheme: IdScheme = IdScheme.BTCPP_V4,
+    *,
+    vertices: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """Return the ``beehave.runtime-ids`` document: every node with its ids, as JSON data.
+
+    Args:
+        flat: The instantiated tree.
+        scheme: How ids are numbered.
+        vertices: The ID of the vertex each node became in the action graph,
+            by the node's stable path, for the nodes that became one.
+    """
+    vertices = vertices or {}
+    return {
+        "schema": SCHEMA,
+        "version": VERSION,
+        "tree": flat.id,
+        "source_format": flat.format,
+        "scheme": scheme.value,
+        "nodes": [
+            {
+                "id": node.id,
+                "parent": node.parent,
+                "kind": node.kind.value,
+                "type": node.type,
+                "name": node.name,
+                "subtree": node.subtree,
+                "vertex": vertices.get(node.ref.path),
+                **node.ref.to_dict(),
+                "location": node.location.to_dict() if node.location else None,
+            }
+            for node in runtime_ids(flat, scheme).values()
+        ],
+    }
+
+
 def walk_nodes(
     flat: FlatTree, refs: dict[TreePath, NodeRef] | None = None
 ) -> Iterator[tuple[Node, TreePath, NodeRef]]:
@@ -238,5 +289,6 @@ __all__ = [
     "is_under",
     "node_refs",
     "runtime_ids",
+    "runtime_ids_document",
     "walk_nodes",
 ]

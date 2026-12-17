@@ -39,6 +39,9 @@ if TYPE_CHECKING:
 
     from beehave.graph import ActionGraph, Edge, Literal, Vertex
 
+SCHEMA = "beehave.graph-diff"
+VERSION = 1
+
 # How the diff names the two ends of a region's branches.
 _BRANCH_ENDS = {
     VertexKind.BRANCH_SUCCESS: "branch succeeded",
@@ -261,8 +264,8 @@ class GraphDiff:
     def to_dict(self) -> dict[str, Any]:
         """Return the diff as JSON data (schema ``beehave.graph-diff``, version 1)."""
         return {
-            "schema": "beehave.graph-diff",
-            "version": 1,
+            "schema": SCHEMA,
+            "version": VERSION,
             "old": {"tree": self.old_tree, "graph_hash": self.old_hash},
             "new": {"tree": self.new_tree, "graph_hash": self.new_hash},
             "changed": self.changed,

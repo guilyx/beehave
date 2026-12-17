@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -162,6 +162,10 @@ class SourceLocation:
     def __str__(self) -> str:
         file = self.file or "<string>"
         return f"{file}:{self.line}" if self.line is not None else file
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the location as JSON data: ``{"file": ..., "line": ...}``."""
+        return {"file": self.file, "line": self.line}
 
 
 @dataclass(frozen=True)

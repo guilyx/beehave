@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from beehave.ids import walk_nodes
 
 if TYPE_CHECKING:
-    from collections.abc import Collection
+    from collections.abc import Collection, Sequence
 
     from beehave.flatten import FlatTree
     from beehave.graph import ActionGraph
@@ -31,6 +31,8 @@ TRUNCATED = "too-many-paths"
 """The code for edges that were dropped: it is about no node in particular."""
 INEXACT = APPROXIMATING | {TRUNCATED}
 """Every code that says the graph may be missing an edge, or have a wrong one."""
+MAX_LISTED = 10
+"""How many names a message lists before it says "and N more"."""
 
 
 class Severity(str, Enum):
@@ -112,6 +114,12 @@ def approximations(
         if not paths:
             unplaced.append(diagnostic)
     return {path: tuple(about) for path, about in by_path.items()}, tuple(unplaced)
+
+
+def listed(names: Sequence[str], limit: int = MAX_LISTED) -> str:
+    """Return the first ``limit`` names, comma-separated, then ``and N more`` for the rest."""
+    text = ", ".join(names[:limit])
+    return f"{text} and {len(names) - limit} more" if len(names) > limit else text
 
 
 def approximated_paths(
