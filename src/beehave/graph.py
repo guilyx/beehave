@@ -23,7 +23,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING
+from functools import cached_property
+from typing import TYPE_CHECKING, Any
 
 from beehave.ids import IdScheme
 
@@ -315,6 +316,27 @@ class Region:
     waits_for_all: bool = False
 
 
+class _Index:
+    """Lookups over one graph, built once: its vertices and edges never change."""
+
+    def __init__(self, vertices: tuple[Vertex, ...], edges: tuple[Edge, ...]) -> None:
+        self.vertices: dict[str, Vertex] = {}
+        for vertex in vertices:
+            self.vertices.setdefault(vertex.id, vertex)
+        outgoing: dict[str, list[Edge]] = {}
+        for edge in edges:
+            outgoing.setdefault(edge.source, []).append(edge)
+        self.outgoing = {source: tuple(found) for source, found in outgoing.items()}
+        self.around: dict[str, tuple[str, ...]] = {}
+        for vertex in vertices:
+            regions = []
+            region = vertex.region
+            while region is not None and region not in regions:
+                regions.append(region)
+                region = self.vertices[region].region if region in self.vertices else None
+            self.around[vertex.id] = tuple(regions)
+
+
 @dataclass(frozen=True)
 class ActionGraph:
     """The simplified view of a tree: actions and what runs next.
@@ -350,16 +372,23 @@ class ActionGraph:
     phases: tuple[str, ...] = field(default=(), compare=False)
     simplified: bool = False
 
+    @cached_property
+    def _index(self) -> _Index:
+        # Built on first use and kept on the instance, outside the fields: it
+        # takes no part in equality or hashing, and `__getstate__` leaves it out.
+        return _Index(self.vertices, self.edges)
+
+    def __getstate__(self) -> dict[str, Any]:
+        """Return the fields only: a copy or a pickle does not carry the index."""
+        return {name: value for name, value in self.__dict__.items() if name != "_index"}
+
     def vertex(self, vertex_id: str) -> Vertex:
         """Return the vertex with this ID.
 
         Raises:
             KeyError: If there is no such vertex.
         """
-        for vertex in self.vertices:
-            if vertex.id == vertex_id:
-                return vertex
-        raise KeyError(vertex_id)
+        return self._index.vertices[vertex_id]
 
     @property
     def actions(self) -> tuple[Vertex, ...]:
@@ -368,7 +397,15 @@ class ActionGraph:
 
     def outgoing(self, vertex_id: str) -> tuple[Edge, ...]:
         """Return the edges leaving a vertex."""
-        return tuple(e for e in self.edges if e.source == vertex_id)
+        return self._index.outgoing.get(vertex_id, ())
+
+    def regions_around(self, vertex_id: str) -> tuple[str, ...]:
+        """Return the IDs of the parallel regions a vertex is in, innermost first.
+
+        Empty for a vertex outside every region, and for an ID the graph does
+        not have.
+        """
+        return self._index.around.get(vertex_id, ())
 
     def members(self, region_id: str) -> tuple[Vertex, ...]:
         """Return the vertices directly inside a parallel region, in document order."""
