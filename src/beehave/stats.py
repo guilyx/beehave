@@ -11,6 +11,7 @@ from collections import Counter
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
 
+from beehave._escape import text_lines
 from beehave.diagnostics import approximations
 from beehave.ids import node_refs
 from beehave.model import NodeKind
@@ -104,7 +105,7 @@ class Stats:
                 ),
                 ("unlabelled", ", ".join(missing) or "none"),
             ]
-        return "".join(f"{name:<14} {value}\n" for name, value in rows)
+        return text_lines(f"{name:<14} {value}" for name, value in rows)
 
 
 def compute_stats(tree: FlatTree, graph: ActionGraph, *, ontology: Ontology | None = None) -> Stats:

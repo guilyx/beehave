@@ -370,3 +370,25 @@ def test_any_of_gives_one_form_for_one_truth_table() -> None:
 
     assert any_of(one, order) == any_of(other, order)
     assert str(any_of(one, order)) == "C or D"
+
+
+def test_one_way_with_thousands_of_checks_is_simplified_without_deep_recursion() -> None:
+    checks = "".join(f'<Condition ID="P{i}"/>' for i in range(1500))
+    xml = f'<root><BehaviorTree ID="M"><Sequence>{checks}<A/></Sequence></BehaviorTree></root>'
+    graph = build_graph(flatten(parse_string(xml)), max_paths=2000)
+
+    simplified = simplify_guards(graph)
+
+    start = next(e for e in simplified.edges if e.target == "a1")
+    assert [str(literal) for literal in start.guard.alternatives[0]] == [
+        f"P{i}" for i in range(1500)
+    ]
+
+
+def test_one_way_that_contradicts_itself_or_repeats_a_check_is_as_before() -> None:
+    a, b = Condition("A()", "A"), Condition("B()", "B")
+
+    assert any_of([Guard(((Literal(a, True), Literal(a, False)),))], [a]) == Guard()
+    assert any_of([Guard(((Literal(b, False), Literal(a, True), Literal(b, False)),))], [a, b]) == (
+        Guard(((Literal(a, True), Literal(b, False)),))
+    )

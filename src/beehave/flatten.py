@@ -45,6 +45,7 @@ from beehave.model import Document, Node, NodeKind, Semantics
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
+DEFAULT_MAX_NODES = 100_000
 _TRUE = frozenset({"true", "1"})
 _V4 = "btcpp-v4"
 # Ports that hold BT.CPP v4 scripts rather than values.
@@ -100,23 +101,35 @@ def select_tree(document: Document, tree_id: str | None = None) -> str:
     return tree_id
 
 
-def flatten(document: Document, tree_id: str | None = None) -> FlatTree:
+def flatten(
+    document: Document, tree_id: str | None = None, *, max_nodes: int = DEFAULT_MAX_NODES
+) -> FlatTree:
     """Inline every subtree reachable from a tree.
 
     Args:
         document: The loaded document.
         tree_id: The tree to flatten; defaults to the document's main tree.
+        max_nodes: The most nodes the flattened tree may have. A subtree is
+            copied at each place it is used, so a few short trees that use
+            each other twice can ask for millions of nodes.
 
     Returns:
         The flattened tree.
 
     Raises:
         TreeSelectionError: If no valid tree is selected.
-        FlattenError: If a subtree is missing or includes itself.
+        FlattenError: If a subtree is missing or includes itself, if the
+            flattened tree would have more than ``max_nodes`` nodes, or if it
+            is nested too deeply for Python's stack.
     """
     tree_id = select_tree(document, tree_id)
-    flattener = _Flattener(document)
-    root = flattener.inline(document.trees[tree_id].root, _ROOT_SCOPE, (tree_id,))
+    flattener = _Flattener(document, max_nodes)
+    try:
+        root = flattener.inline(document.trees[tree_id].root, _ROOT_SCOPE, (tree_id,))
+    except RecursionError:
+        # Subtrees inside subtrees add up: each file may be within the reader's limit.
+        msg = "the tree is nested too deeply once its subtrees are inlined; it is not analysed"
+        raise FlattenError(msg, document.trees[tree_id].location) from None
     return FlatTree(tree_id, root, document.format, tuple(flattener.diagnostics))
 
 
@@ -134,14 +147,23 @@ _ROOT_SCOPE = _Scope("", lambda key: f"{{{key}}}")
 @dataclass
 class _Flattener:
     document: Document
+    max_nodes: int = DEFAULT_MAX_NODES
     instances: dict[str, int] = field(default_factory=dict)
     diagnostics: list[Diagnostic] = field(default_factory=list)
+    nodes: int = 0
 
     @property
     def v4(self) -> bool:
         return self.document.format == _V4
 
     def inline(self, node: Node, scope: _Scope, stack: tuple[str, ...]) -> Node:
+        self.nodes += 1
+        if self.nodes > self.max_nodes:
+            msg = (
+                f"the tree has more than {self.max_nodes} nodes once its subtrees are inlined "
+                "(a subtree is copied at each place it is used); it is not analysed"
+            )
+            raise FlattenError(msg, node.location)
         if node.kind is NodeKind.SUBTREE:
             return self._inline_subtree(node, scope, stack)
         ports = {name: self._rewrite(name, value, scope) for name, value in node.ports.items()}

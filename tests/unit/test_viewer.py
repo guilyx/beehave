@@ -333,3 +333,107 @@ def test_cli_html_reports_unphased_actions(
     captured = capsys.readouterr()
     assert "[phase-unphased]" in captured.err
     assert _data(captured.out)["phase_view"]["unphased"][0] == "a1"
+
+
+# ------------------------------------------------- who may send events ---
+
+
+def test_a_page_takes_events_from_any_window_unless_told_an_origin(
+    drone: beehave.ActionGraph,
+) -> None:
+    assert _parse(beehave.to_html(drone)).tags[0] == (
+        "html",
+        {"lang": "en", "data-labels": "operator"},
+    )
+
+
+@pytest.mark.parametrize(
+    ("given", "written"),
+    [
+        ("https://gcs.example", "https://gcs.example"),
+        ("HTTPS://GCS.Example:443", "https://gcs.example"),
+        ("http://localhost:8080", "http://localhost:8080"),
+        ("http://localhost:80", "http://localhost"),
+        ("https://gcs.example:8443", "https://gcs.example:8443"),
+        ("http://[::1]:8080", "http://[::1]:8080"),
+        ("app://ground-control", "app://ground-control"),
+    ],
+)
+def test_the_allowed_origin_is_written_the_way_a_browser_reports_it(
+    given: str, written: str, drone: beehave.ActionGraph
+) -> None:
+    page = beehave.to_html(drone, allowed_origin=given)
+
+    assert _parse(page).tags[0] == (
+        "html",
+        {"lang": "en", "data-labels": "operator", "data-allowed-origin": written},
+    )
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "*",
+        "null",
+        "",
+        "gcs.example",
+        "https://",
+        "https://gcs.example/",
+        "https://gcs.example/view",
+        "https://gcs.example?x=1",
+        "https://gcs.example#x",
+        "https://user@gcs.example",
+        "https://gcs.example:port",
+        " https://gcs.example",
+        "file:///home/me/host.html",
+        "file://host",
+        'https://gcs.example"><script>',
+        "https://gcs.example onload=x",
+        "https://gcs.exämple",
+    ],
+)
+def test_what_is_not_an_origin_is_refused(origin: str, drone: beehave.ActionGraph) -> None:
+    with pytest.raises(ValueError, match=r"is not an origin; write it like https://gcs\.example"):
+        beehave.to_html(drone, allowed_origin=origin)
+
+
+def test_the_policy_still_matches_a_page_with_an_allowed_origin(
+    drone: beehave.ActionGraph,
+) -> None:
+    plain = _parse(beehave.to_html(drone))
+    parsed = _parse(beehave.to_html(drone, allowed_origin="https://gcs.example"))
+
+    # The origin is data on the root element: the script and its hash are the same.
+    assert parsed.text["script"][1] == plain.text["script"][1]
+    assert [a for t, a in parsed.tags if t == "meta"] == [a for t, a in plain.tags if t == "meta"]
+
+
+def test_the_script_checks_who_sent_an_event_and_draws_once_per_frame(
+    drone: beehave.ActionGraph,
+) -> None:
+    script = _parse(beehave.to_html(drone)).text["script"][1]
+
+    assert 'getAttribute("data-allowed-origin")' in script
+    assert "event.origin !== allowedOrigin || event.source !== window.parent" in script
+    assert 'allowedOrigin === null ? "*" : allowedOrigin' in script
+    assert "requestAnimationFrame" in script
+
+
+def test_cli_allowed_origin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(EXAMPLES)
+    out = tmp_path / "view.html"
+    args = ["graph", "aerial/drone_mission.xml", "-q", "-o", str(out)]
+
+    assert main([*args, "-f", "html", "--allowed-origin", "https://GCS.example"]) == 0
+    assert _parse(out.read_text(encoding="utf-8")).tags[0][1]["data-allowed-origin"] == (
+        "https://gcs.example"
+    )
+    for bad in (["-f", "html", "--allowed-origin", "*"], ["--allowed-origin", "https://a.example"]):
+        with pytest.raises(SystemExit) as info:
+            main([*args, *bad])
+        assert info.value.code == 2
+    err = capsys.readouterr().err
+    assert "'*' is not an origin" in err
+    assert "--allowed-origin only applies to -f html" in err

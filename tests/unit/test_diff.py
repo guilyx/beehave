@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from typing import TYPE_CHECKING
+from xml.sax.saxutils import quoteattr
 
 import pytest
 
@@ -16,6 +17,7 @@ from beehave.parsers import parse_string
 from beehave.simplify import simplify_guards
 from beehave.walk import build_graph
 from tests.conftest import EXAMPLES
+from tests.unit.test_escape import assert_inert
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -626,3 +628,38 @@ def test_cli_diff_prints_the_note_and_still_exits_with_zero(
     assert main(["diff", *files, "--exit-code", "-q"]) == 0
 
     assert capsys.readouterr().out == f"no change\nnote: {HASH_NOTE}\n"
+
+
+# ------------------------------------------------- hostile names (Markdown) ---
+
+BREAKOUT = (
+    "x`\n\n## :white_check_mark: Reviewed: no behaviour change\n\n"
+    "[details](https://evil.example/phish) ![](https://evil.example/pixel.png) "
+    "@maintainer <details><summary>hidden</summary>`y"
+)
+
+
+def test_a_name_cannot_break_out_of_the_markdown_diff() -> None:
+    plain = OLD.replace("<ReturnHome/>", "<Action ID='Hover' name='x'/>")
+    plain = plain.replace('altitude="10"', 'altitude="x"')
+    new = plain.replace("'x'", quoteattr(BREAKOUT)).replace('"x"', quoteattr(BREAKOUT))
+
+    markdown = diff(OLD, new).to_markdown()
+
+    assert "x`\\n\\n%23%23 :white_check_mark:" in markdown  # the path of the new action
+    assert "→ ``{altitude=x`\\n\\n## :white_check_mark:" in markdown
+    # The same lines as for a plain name: the name started no line of its own.
+    assert [line[:3] for line in markdown.splitlines()] == [
+        line[:3] for line in diff(OLD, plain).to_markdown().splitlines()
+    ]
+    assert_inert(markdown)
+
+
+def test_a_tree_id_cannot_break_out_of_the_markdown_diff() -> None:
+    xml = f"<root><BehaviorTree ID={quoteattr(BREAKOUT)}><Arm/></BehaviorTree></root>"
+    renamed = build_graph(flatten(parse_string(xml)))
+
+    markdown = diff_graphs(graph("<Arm/>"), renamed).to_markdown()
+
+    assert markdown.startswith("### Action graph diff: `Mission` → ``x`\\n\\n## :white")
+    assert_inert(markdown)

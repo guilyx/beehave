@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from typing import TYPE_CHECKING
+from xml.sax.saxutils import quoteattr
 
 import pytest
 
@@ -34,6 +35,7 @@ from beehave.rules import RULES
 from beehave.simplify import simplify_guards
 from beehave.walk import build_graph
 from tests.conftest import EXAMPLES
+from tests.unit.test_escape import assert_inert
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -1061,7 +1063,7 @@ def test_markdown_links_each_rule_to_its_documentation() -> None:
         "- **warning, under approximation** `BH204` "
         "[fall-through](https://guilyx.github.io/beehave/guide/lint/#fall-through): "
         "when LandNow fails, Arm runs next, although it otherwise starts only when not IsLow\n"
-        "    - node `Fallback/Timeout/Sequence/LandNow` (<string>:1)\n"
+        "    - node `Fallback/Timeout/Sequence/LandNow` (\\<string>:1)\n"
         "    - edge `LandNow --[failure]--> Arm`\n"
         "    - edge `START --[not IsLow]--> Arm`\n"
         "    - approximated: `Fallback/Timeout`\n"
@@ -1069,7 +1071,7 @@ def test_markdown_links_each_rule_to_its_documentation() -> None:
         "- **info** `BH201` "
         "[unhandled-failure](https://guilyx.github.io/beehave/guide/lint/#unhandled-failure): "
         "1 of 2 actions end the tree when they fail, with nothing else tried: Arm\n"
-        "    - edge `Arm --[failure]--> FAILURE`  (Fallback/Arm, <string>:1)\n"
+        "    - edge `Arm --[failure]--> FAILURE`  (Fallback/Arm, \\<string>:1)\n"
     )
 
 
@@ -1268,7 +1270,7 @@ def test_operator_labels_are_shown_on_the_witness_edges_only(simplify: bool) -> 
         "    edge: START --[battery OK]--> Arming\n"
     )
     assert (
-        "    - node `Fallback/Sequence/LandNow` (<string>:1)\n"
+        "    - node `Fallback/Sequence/LandNow` (\\<string>:1)\n"
         "    - edge `Emergency landing --[failure]--> Arming`\n"
         "    - edge `START --[battery OK]--> Arming`\n"
     ) in report.to_markdown(beehave.Labels.OPERATOR)
@@ -1855,3 +1857,34 @@ def test_a_safety_action_retried_for_ever_never_ends_the_tree() -> None:
     )
 
     assert found(report, "unhandled-safety-failure") == []
+
+
+# ------------------------------------------------- hostile names (Markdown) ---
+
+BREAKOUT = (
+    "x`\n\n## :white_check_mark: Reviewed: no behaviour change\n\n"
+    "[details](https://evil.example/phish) ![](https://evil.example/pixel.png) "
+    "@maintainer <details><summary>hidden</summary>`y"
+)
+
+
+def test_a_name_cannot_break_out_of_the_markdown_report() -> None:
+    report = lint(f"<Sequence><Arm/><Action ID='Hover' name={quoteattr(BREAKOUT)}/></Sequence>")
+
+    markdown = report.to_markdown()
+
+    assert BREAKOUT in " ".join(f.message for f in report.findings)  # the name is in a message
+    assert len(markdown.split("\n\n")) == 2 + len(report.findings)  # title, summary, findings
+    assert_inert(markdown)
+    assert "`` Hover --[failure]--> FAILURE``" not in markdown
+    assert "    - edge ``x`\\n\\n## :white_check_mark: Reviewed" in markdown
+
+
+def test_a_tree_id_and_a_file_name_cannot_break_out_of_the_markdown_report() -> None:
+    xml = f"<root><BehaviorTree ID={quoteattr(BREAKOUT)}><Arm/></BehaviorTree></root>"
+    flat = flatten(parse_string(xml, source="a](https://evil.example) @maintainer.xml"))
+
+    markdown = find_gaps(build_graph(flat), flat).to_markdown()
+
+    assert markdown.startswith("### Gap report: ``x`\\n\\n## :white_check_mark: Reviewed")
+    assert_inert(markdown)

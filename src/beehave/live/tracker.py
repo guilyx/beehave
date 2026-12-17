@@ -75,6 +75,7 @@ until the next action finishes, rather than file them under a guess.
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any
@@ -406,6 +407,14 @@ _LOOPING = frozenset(
         Semantics.LOOP_UNTIL_FLAG,
     }
 )
+MAX_UNKNOWN = 1_000
+"""How many distinct ids that are not in the tree a tracker lists in
+:attr:`Tracker.unknown`. The transitions on any further one are counted in
+:attr:`Tracker.unknown_more`."""
+MAX_DEVIATIONS = 10_000
+"""How many deviations a tracker keeps by default: the most recent ones.
+:attr:`Tracker.deviation_count` counts them all."""
+
 _INTERRUPTIONS = (Reason.HALTED, Reason.CONCURRENT, Reason.STILL_RUNNING)
 _BRANCH_ENDS = (VertexKind.BRANCH_SUCCESS, VertexKind.BRANCH_FAILURE)
 _TERMINALS = {Status.SUCCESS: SUCCESS, Status.FAILURE: FAILURE, Status.SKIPPED: SKIPPED}
@@ -506,6 +515,10 @@ class Tracker:
         different_tree: The run is known to come from another tree than the
             graph (its hash differs): every deviation is classified
             :attr:`DeviationClass.DIFFERENT_TREE`.
+        max_deviations: How many deviations to keep, the most recent ones:
+            :data:`MAX_DEVIATIONS` by default, so that a tracker fed from a
+            link for days does not grow. ``None`` keeps them all, as a replay
+            of a recorded trace does.
 
     Example:
         >>> import beehave
@@ -516,13 +529,14 @@ class Tracker:
         [{'action': 'a2', 'status': 'running', 'seq': 0, 'path': 'mission/Arm'}]
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0915
         self,
         graph: ActionGraph,
         tree: FlatTree | None = None,
         *,
         scheme: Scheme | str = Scheme.BTCPP_V4,
         different_tree: bool = False,
+        max_deviations: int | None = MAX_DEVIATIONS,
     ) -> None:
         self.graph = graph
         self.scheme = Scheme(scheme)
@@ -530,7 +544,12 @@ class Tracker:
         self.ignored = 0
         """How many transitions were on nodes that carry no action-level meaning."""
         self.unknown: list[int | str] = []
-        """Ids that name no node of the tree (only known when the tree is given)."""
+        """Ids that name no node of the tree (only known when the tree is given):
+        the first :data:`MAX_UNKNOWN` distinct ones, in the order they came."""
+        self.unknown_more = 0
+        """How many transitions named an id that is not in the tree and that
+        :attr:`unknown` had no room for."""
+        self._unknown: set[int | str] = set()
         self.ambiguous: dict[str, tuple[str, ...]] = {}
         """Names that several nodes share, with the stable paths of those nodes.
         Transitions that use such a name are not applied."""
@@ -573,7 +592,9 @@ class Tracker:
         """A write was seen inside a parallel region: no check is read until it is left."""
         self._terminal: str | None = None
         self._ended = False
-        self._deviations: list[Deviation] = []
+        self._deviations: deque[Deviation] = deque(maxlen=max_deviations)
+        self.deviation_count = 0
+        """How many deviations were flagged since the tracker was made, kept or not."""
         self._seq = 0
 
     # --------------------------------------------------------------- state ---
@@ -609,7 +630,11 @@ class Tracker:
 
     @property
     def deviations(self) -> tuple[Deviation, ...]:
-        """Every deviation flagged so far, in order."""
+        """The deviations flagged so far, in order.
+
+        All of them, up to the ``max_deviations`` most recent ones the tracker
+        was asked to keep; :attr:`deviation_count` says how many there were.
+        """
         return tuple(self._deviations)
 
     @property
@@ -761,8 +786,11 @@ class Tracker:
         candidates = self._index.by_key[scheme].get(node, [])
         if not candidates:
             if self._index.complete:
-                if node not in self.unknown:
+                if node not in self._unknown and len(self._unknown) < MAX_UNKNOWN:
+                    self._unknown.add(node)
                     self.unknown.append(node)
+                elif node not in self._unknown:
+                    self.unknown_more += 1
             else:
                 self.ignored += 1
             return None
@@ -919,6 +947,7 @@ class Tracker:
         deviation, checks = step or (None, ())
         if deviation is not None:
             self._deviations.append(deviation)
+            self.deviation_count += 1
         return deviation, checks
 
     # --------------------------------------------------------- conformance ---
@@ -1318,6 +1347,8 @@ def _placed(tree: FlatTree) -> list[tuple[NodeRef, Node]]:
 
 
 __all__ = [
+    "MAX_DEVIATIONS",
+    "MAX_UNKNOWN",
     "Check",
     "Deviation",
     "DeviationClass",

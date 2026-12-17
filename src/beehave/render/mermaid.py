@@ -7,8 +7,10 @@ a second cue. A parallel region is a ``subgraph`` around its vertices.
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
+from beehave._escape import visible
 from beehave.graph import Outcome, VertexKind
 from beehave.phases import require_phase_view
 from beehave.render import theme
@@ -59,7 +61,7 @@ def to_mermaid(
     """
     if View(view) is View.PHASES:
         return _phases(graph, labels)
-    lines = [*theme.MERMAID_FRONTMATTER, f"%% {header(graph)}", "flowchart TD"]
+    lines = [*theme.MERMAID_FRONTMATTER, _comment(header(graph)), "flowchart TD"]
     for vertex, inside, opens, closes in nested(graph):
         if opens:
             title = f'["{escape(vertex_label(vertex, labels))}"]'
@@ -82,7 +84,7 @@ def _phases(graph: ActionGraph, labels: Labels | str) -> str:
     actions = display_names(graph, labels)
     members = {phase.id: phase.actions for phase in view.phases}
     kinds = {box: "phase" if box in members else graph.vertex(box).kind.value for box in view.boxes}
-    lines = [*theme.MERMAID_FRONTMATTER, f"%% {header(graph, View.PHASES)}", "flowchart TD"]
+    lines = [*theme.MERMAID_FRONTMATTER, _comment(header(graph, View.PHASES)), "flowchart TD"]
     joins: list[str] = []
     for box in view.boxes:
         if box in members:
@@ -117,12 +119,27 @@ def _edge(source: str, target: str, outcome: Outcome | None, label: str) -> str:
     return f"    {source} {arrow}{text} {target}"
 
 
+def _comment(text: str) -> str:
+    """Return a one-line Mermaid comment.
+
+    ``%%{`` opens a directive (``%%{init: ...}%%`` changes the theme and the
+    configuration of the diagram), and some versions of Mermaid look for one
+    anywhere in the text. A comment of ours never has two ``%`` in a row.
+    """
+    return "%% " + re.sub("%(?=%)", "% ", text)
+
+
 def escape(text: str) -> str:
-    """Escape text for a quoted Mermaid label using Mermaid entity codes."""
+    """Escape text for a quoted Mermaid label using Mermaid entity codes.
+
+    A line break in the text is a ``<br/>``, so a label never spans lines of
+    the file, and any other control character is written out: a Mermaid file
+    is also printed on terminals and in CI logs.
+    """
     text = text.replace("#", "#35;")
     for char, code in (('"', "#quot;"), ("<", "#lt;"), (">", "#gt;")):
         text = text.replace(char, code)
-    return text
+    return "<br/>".join(visible(line) for line in text.split("\n"))
 
 
 def _vertex(vertex: Vertex, labels: Labels | str) -> str:

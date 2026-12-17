@@ -22,12 +22,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from beehave import __version__
+from beehave._escape import visible
 from beehave.api import analyze, analyze_py_trees
 from beehave.config import Config, find_config, load_config
 from beehave.diagnostics import Severity
@@ -36,11 +38,12 @@ from beehave.errors import BeehaveError
 from beehave.gaps import find_gaps
 from beehave.hashing import graph_hash, tree_hash
 from beehave.ids import IdScheme, runtime_ids
-from beehave.live import DEFAULT_SYNC_PERIOD, load_trace, parse_trace, replay
+from beehave.live import DEFAULT_SYNC_PERIOD, TraceError, load_trace, parse_trace, replay
 from beehave.parsers import parse_file
 from beehave.parsers.pytrees import from_py_trees, load_py_trees
 from beehave.phases import phase_view, require_phase_view
-from beehave.render import FORMATS, Labels, View
+from beehave.render import FORMATS, Labels, View, to_html
+from beehave.render.html import normalise_origin
 from beehave.render.json import node_ref
 from beehave.schema import SCHEMA_VERSIONS, SCHEMAS, schema_text
 
@@ -65,8 +68,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         return int(args.run(args))
     except BeehaveError as exc:
-        print(f"beehave: error: {exc}", file=sys.stderr)
-        return 1
+        message = str(exc)
+    except RecursionError:
+        message = "the input is nested too deeply to analyse"
+    except OSError as exc:
+        # Reading is reported where it happens; what is left is writing the output.
+        where = f" {exc.filename}" if exc.filename else ""
+        message = f"cannot write{where}: {exc.strerror or exc}"
+    print(f"beehave: error: {visible(message)}", file=sys.stderr)
+    return 1
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -103,6 +113,14 @@ def _parser() -> argparse.ArgumentParser:
         help="actions: one box per action (default); phases: one box per phase visit, "
         "from the phases the ontology gives the actions. JSON always has both, and html "
         "always draws the phases",
+    )
+    graph.add_argument(
+        "--allowed-origin",
+        type=_origin,
+        metavar="ORIGIN",
+        help="html: the origin of the page that embeds this one in an <iframe>, such as "
+        "https://gcs.example. The page then takes status events from that page only. "
+        "Without it, any window that holds a reference to the page can send events",
     )
     graph.add_argument(
         "--print-hash",
@@ -219,7 +237,7 @@ def _replay_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]
     )
     run.add_argument(
         "--sync-period",
-        type=float,
+        type=_seconds,
         default=DEFAULT_SYNC_PERIOD,
         metavar="SECONDS",
         help="frames: send HELLO and STATE again this often, in trace time "
@@ -235,6 +253,23 @@ def _replay_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]
     )
     _raw_guards(run)
     run.set_defaults(run=_replay)
+
+
+def _origin(value: str) -> str:
+    try:
+        return normalise_origin(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def _seconds(value: str) -> float:
+    try:
+        seconds = float(value)
+    except ValueError:
+        seconds = math.nan
+    if not math.isfinite(seconds) or seconds < 0:
+        raise argparse.ArgumentTypeError("must be a finite number of seconds, 0 or more")
+    return seconds
 
 
 def _lint_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -378,6 +413,8 @@ def _document(args: argparse.Namespace) -> Document:
 
 
 def _graph(args: argparse.Namespace) -> int:
+    if args.allowed_origin and (args.format != "html" or args.print_hash):
+        args.parser.error("--allowed-origin only applies to -f html")
     result = _analysis(args)
     _warn(result.graph.diagnostics, quiet=args.quiet)
     if args.print_hash:
@@ -392,7 +429,10 @@ def _graph(args: argparse.Namespace) -> int:
         elif html or args.view == View.PHASES.value:
             _warn(_phases(args, result).diagnostics, quiet=args.quiet)
         labels = args.labels or (Labels.OPERATOR if html else Labels.NODE).value
-        output = FORMATS[args.format](result.graph, labels=labels, view=args.view)
+        if html:
+            output = to_html(result.graph, labels=labels, allowed_origin=args.allowed_origin)
+        else:
+            output = FORMATS[args.format](result.graph, labels=labels, view=args.view)
     _write(output, args.output)
     return 0
 
@@ -463,8 +503,9 @@ def _ids(args: argparse.Namespace) -> int:
         )
         for node in nodes.values()
     ]
-    widths = [max(len(row[i]) for row in rows) for i in range(4)]
-    for row in rows:
+    shown = [[visible(cell) for cell in row] for row in rows]
+    widths = [max(len(row[i]) for row in shown) for i in range(4)]
+    for row in shown:
         cells = [cell.ljust(width) for cell, width in zip(row, widths, strict=False)]
         sys.stdout.write("  ".join([*cells, row[4]]) + "\n")
     return 0
@@ -485,7 +526,11 @@ def _diff(args: argparse.Namespace) -> int:
 def _replay(args: argparse.Namespace) -> int:
     result = _analysis(args)
     if str(args.trace) == "-":
-        trace = parse_trace(sys.stdin.read(), name="<stdin>")
+        try:
+            text = sys.stdin.read()
+        except (OSError, UnicodeDecodeError) as exc:
+            raise TraceError(f"cannot read the trace from standard input: {exc}") from exc
+        trace = parse_trace(text, name="<stdin>")
     else:
         trace = load_trace(args.trace)
     run = replay(result.graph, result.tree, trace)
@@ -496,12 +541,13 @@ def _replay(args: argparse.Namespace) -> int:
             notes.append("the trace was recorded on another tree: its hash is not this tree's")
         if run.unknown:
             ids = ", ".join(str(node) for node in run.unknown)
-            notes.append(f"the trace names nodes this tree does not have: {ids}")
+            more = f" (and others, in {run.unknown_more} more lines)" if run.unknown_more else ""
+            notes.append(f"the trace names nodes this tree does not have: {ids}{more}")
         if run.ambiguous:
             names = ", ".join(run.ambiguous)
             notes.append(f"several nodes share a name, so its transitions were not used: {names}")
         for note in notes:
-            print(f"beehave: warning: {note}", file=sys.stderr)
+            print(f"beehave: warning: {visible(note)}", file=sys.stderr)
     options = {"sync_period": args.sync_period, "timestamps": args.timestamps}
     if args.format == "binary":
         data = b"".join(frame.data for frame in run.frames(**options))
@@ -541,7 +587,7 @@ def _trees(args: argparse.Namespace) -> int:
     document = _document(args)
     for tree_id in document.trees:
         suffix = " (main)" if tree_id == document.main_tree else ""
-        sys.stdout.write(f"{tree_id}{suffix}\n")
+        sys.stdout.write(f"{visible(tree_id)}{suffix}\n")
     return 0
 
 
@@ -561,4 +607,4 @@ def _warn(diagnostics: Sequence[Diagnostic], *, quiet: bool) -> None:
     if quiet:
         return
     for diagnostic in diagnostics:
-        print(f"beehave: {diagnostic}", file=sys.stderr)
+        print(f"beehave: {visible(str(diagnostic))}", file=sys.stderr)

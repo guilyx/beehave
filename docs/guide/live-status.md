@@ -109,6 +109,13 @@ tracker.statuses  # {'a1': 'idle', 'a2': 'success', ...}
 tracker.deviations  # the steps that are not edges of the graph
 ```
 
+A tracker is made to run for as long as the link is up, so what it remembers
+is bounded: `tracker.deviations` holds the 10,000 most recent deviations
+(`Tracker(..., max_deviations=N)`, or `None` to keep them all, which is what
+`replay` does for a recorded trace) and `tracker.deviation_count` counts every
+one; `tracker.unknown` lists the first 1,000 distinct ids that are not in the
+tree. A normal run is far from both numbers.
+
 `feed(node, status, t=None, scheme=None)` takes one status change and returns
 the status events it causes: usually none, since most nodes are not actions.
 The tracker is pure: no clock, no thread, and the same changes always give
@@ -142,7 +149,7 @@ The tracker does not pick one.
 | a condition, or a bookkeeping action that may fail | is remembered until the next action finishes, and tells whether the guard of the step can have held ([Guards in a run](#guards-in-a-run)). Only with the tree given, and only for a node without scripts |
 | a blackboard write: a `Script`, `SetBlackboard`, a bookkeeping action | is counted until the next action finishes: the same condition before and after a write is two checks. Only with the tree given |
 | anything else: a control, a decorator, a subtree node | is ignored, and counted in `tracker.ignored` |
-| not in the tree | is recorded in `tracker.unknown` (when the tree is given) |
+| not in the tree | is recorded in `tracker.unknown` (when the tree is given): the first 1,000 distinct ids; transitions on any further one are counted in `tracker.unknown_more` |
 
 Details that matter when you write an adapter:
 

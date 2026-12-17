@@ -22,6 +22,10 @@
 //   viewer.receive('{"action":"a4","status":"running"}') // the same, as JSON lines
 //
 // The same JSON lines arrive through window.postMessage, for an <iframe>.
+// When the page was made with an allowed origin (data-allowed-origin on the
+// root element), only messages from the parent window at that origin are
+// taken, and "ready" is posted to that origin only. Without one, any window
+// that holds a reference to this one can send events.
 // Every string of the document is written with textContent, never as markup.
 (function () {
   "use strict";
@@ -355,10 +359,12 @@
   // One event as an object, or JSON lines as text.
   function receive(message) {
     if (typeof message === "string") {
-      return message.split("\n").filter(function (line) { return line.trim(); })
-        .map(function (line) {
-          try { return receive(JSON.parse(line)); } catch (error) { return false; }
-        }).every(Boolean);
+      return drawOnce(function () {
+        return message.split("\n").filter(function (line) { return line.trim(); })
+          .map(function (line) {
+            try { return receive(JSON.parse(line)); } catch (error) { return false; }
+          }).every(Boolean);
+      });
     }
     if (!message || typeof message !== "object") return false;
     if (message.reset) return reset();
@@ -735,7 +741,30 @@
     });
   }
 
+  // Drawing is the expensive part. A text of many events is one drawing, and
+  // so is everything that arrives by postMessage before the next frame: a
+  // window that floods this one cannot keep it busy drawing.
+  var holding = 0; // how many callers asked to draw once, when they are done
+  var pending = false; // something changed while drawing was held
+  var frame = null; // the animation frame that will draw what postMessage changed
+
   function render() {
+    if (holding) pending = true;
+    else draw();
+  }
+
+  function drawOnce(change) {
+    holding += 1;
+    try {
+      return change();
+    } finally {
+      holding -= 1;
+      if (!holding && pending) draw();
+    }
+  }
+
+  function draw() {
+    pending = false;
     var svg = document.getElementById("bh-svg");
     var live = running();
     var edges = mergedEdges();
@@ -885,7 +914,27 @@
   document.getElementById("bh-follow").addEventListener("change", function (event) {
     state.follow = event.target.checked;
   });
-  window.addEventListener("message", function (event) { receive(event.data); });
+  // The origin the page was made for, or null: then any window may send events.
+  var allowedOrigin = document.documentElement.getAttribute("data-allowed-origin");
+
+  window.addEventListener("message", function (event) {
+    if (allowedOrigin !== null &&
+        (event.origin !== allowedOrigin || event.source !== window.parent)) {
+      return;
+    }
+    holding += 1;
+    try {
+      receive(event.data);
+    } finally {
+      holding -= 1;
+    }
+    if (pending && frame === null) {
+      frame = window.requestAnimationFrame(function () {
+        frame = null;
+        if (pending && !holding) draw();
+      });
+    }
+  });
 
   document.getElementById("bh-title").textContent = doc.tree;
   document.getElementById("bh-meta").textContent =
@@ -912,6 +961,8 @@
   };
   render();
   if (window.parent !== window) {
-    window.parent.postMessage({beehave: "ready", graph_hash: doc.graph_hash}, "*");
+    window.parent.postMessage(
+      {beehave: "ready", graph_hash: doc.graph_hash}, allowedOrigin === null ? "*" : allowedOrigin
+    );
   }
 })();

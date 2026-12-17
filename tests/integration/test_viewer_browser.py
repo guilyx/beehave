@@ -787,3 +787,181 @@ def test_labels_keep_off_the_rail_with_every_phase_open_or_closed(
     # The page is as wide as what it draws: no label is cut at the edge.
     width = page.evaluate("document.getElementById('bh-svg').viewBox.baseVal.width")
     assert all(box[2] <= width for _, box in page.evaluate(_GEOMETRY)["labels"])
+
+
+# ------------------------------------------------- who may send events ---
+
+GCS = "https://gcs.example"
+VIEWER = "https://viewer.example"
+READY = (
+    "<script>window.ready = null;"
+    'addEventListener("message", (m) => { if (m.data.beehave === "ready") ready = m; });'
+    "</script>"
+)
+FRAME = (
+    f'<!DOCTYPE html><iframe id="view" src="{VIEWER}/view.html" width="900" height="700"></iframe>'
+)
+# A page of the allowed origin that is not the parent of the viewer: its sibling.
+SIBLING = (
+    "<!DOCTYPE html><script>addEventListener('message', (m) => "
+    "parent.frames[0].postMessage(m.data, '*'));</script>"
+)
+
+
+@pytest.fixture
+def served(browser: Any, drone_page: Path) -> Iterator[Callable[[str, str | None], Any]]:
+    """Open a host page at an origin, with the viewer in an iframe at another one.
+
+    Nothing leaves the machine: every request is answered from here.
+    """
+    config = load_config(EXAMPLES / "beehave.yaml")
+    graph = beehave.analyze(EXAMPLES / "aerial" / "drone_mission.xml", config=config).graph
+    contexts: list[Any] = []
+    problems: list[str] = []
+
+    def open_host(origin: str, allowed: str | None) -> Any:
+        pages = {
+            f"{VIEWER}/view.html": beehave.to_html(graph, allowed_origin=allowed),
+            f"{origin}/host.html": FRAME + READY,
+            f"{origin}/two.html": FRAME
+            + f'<iframe id="sibling" src="{GCS}/sibling.html"></iframe>',
+            f"{GCS}/sibling.html": SIBLING,
+        }
+        context = browser.new_context()
+        contexts.append(context)
+
+        def answer(route: Any) -> None:
+            body = pages.get(route.request.url)
+            if body is None:
+                problems.append(route.request.url)
+                route.abort()
+            else:
+                route.fulfill(status=200, content_type="text/html; charset=utf-8", body=body)
+
+        context.route("**/*", answer)
+        tab = context.new_page()
+        tab.on("pageerror", lambda error: problems.append(f"error: {error}"))
+        return tab
+
+    yield open_host
+    assert problems == []
+    for context in contexts:
+        context.close()
+
+
+def _settled(frame: Any) -> None:
+    """Wait until the viewer handled what was posted to it and drew it."""
+    frame.evaluate(
+        "() => new Promise((done) => setTimeout(() => requestAnimationFrame(() => "
+        "requestAnimationFrame(done)), 20))"
+    )
+
+
+def _viewer(tab: Any) -> Any:
+    tab.wait_for_function("document.getElementById('view').contentWindow.length === 0")
+    frame = next(frame for frame in tab.frames if frame.url.startswith(VIEWER))
+    frame.wait_for_function("window.beehaveViewer !== undefined")
+    return frame
+
+
+def test_the_allowed_origin_drives_the_page_and_is_told_it_is_ready(
+    served: Callable[[str, str | None], Any],
+) -> None:
+    tab = served(GCS, GCS)
+    tab.goto(f"{GCS}/host.html")
+    tab.wait_for_function("window.ready !== null")
+    frame = _viewer(tab)
+
+    assert tab.evaluate("window.ready.origin") == VIEWER
+    assert tab.evaluate("window.ready.data.graph_hash").startswith("sha256:")
+    _post(tab, _events("a2 running", "a2 success", "a3 running"))
+
+    frame.locator('.row.is-running[data-id="a3"]').wait_for()
+
+
+def test_another_origin_is_not_told_and_cannot_drive_the_page(
+    served: Callable[[str, str | None], Any],
+) -> None:
+    tab = served("https://evil.example", GCS)
+    tab.goto("https://evil.example/host.html")
+    frame = _viewer(tab)
+
+    _post(tab, _events("a2 running", "a2 success", "a3 running"))
+    _post(tab, {"graph_hash": "sha256:forged-banner-text"})
+    _post(tab, {"terminal": "SUCCESS"})
+    _settled(frame)
+
+    assert frame.locator(".row.is-running").count() == 0
+    assert frame.locator(".row.reached").count() == 0
+    assert frame.locator("#bh-stale").is_hidden()
+    assert tab.evaluate("window.ready") is None  # "ready" went to the allowed origin only
+    # The page's own API still works: it is the embedding page's code that calls it.
+    assert frame.evaluate("window.beehaveViewer.setStatus({action: 'a2', status: 'running'})")
+
+
+def test_a_window_of_the_allowed_origin_that_is_not_the_parent_cannot_drive_the_page(
+    served: Callable[[str, str | None], Any],
+) -> None:
+    tab = served("https://evil.example", GCS)
+    tab.goto("https://evil.example/two.html")
+    frame = _viewer(tab)
+    sibling = (
+        "(message) => document.getElementById('sibling').contentWindow.postMessage(message, '*')"
+    )
+
+    tab.evaluate(sibling, _events("a2 running"))
+    _settled(frame)
+
+    assert frame.locator(".row.is-running").count() == 0
+
+
+def test_without_an_allowed_origin_any_window_can_drive_the_page(
+    served: Callable[[str, str | None], Any],
+) -> None:
+    tab = served("https://evil.example", None)
+    tab.goto("https://evil.example/host.html")
+    tab.wait_for_function("window.ready !== null")
+    frame = _viewer(tab)
+
+    _post(tab, _events("a2 running"))
+
+    frame.locator('.row.is-running[data-id="a2"]').wait_for()
+
+
+COUNT_DRAWS = """() => {
+    window.draws = 0;
+    const get = document.getElementById.bind(document);
+    document.getElementById = (id) => {
+        if (id === "bh-stale") window.draws += 1;  // every drawing looks it up once
+        return get(id);
+    };
+}"""
+
+
+def test_a_text_of_many_events_is_drawn_once(page: Any) -> None:
+    page.evaluate(COUNT_DRAWS)
+    steps = ["a2 running", "a2 success"] * 200
+
+    assert _receive(page, _events(*steps, "a3 running")) is True
+
+    assert page.evaluate("window.draws") == 1
+    assert _classes(page, "a3").count("is-running") == 1
+
+
+def test_a_flood_of_messages_is_drawn_once_per_frame(
+    served: Callable[[str, str | None], Any],
+) -> None:
+    tab = served(GCS, GCS)
+    tab.goto(f"{GCS}/host.html")
+    tab.wait_for_function("window.ready !== null")
+    frame = _viewer(tab)
+    frame.evaluate(COUNT_DRAWS)
+
+    tab.evaluate(
+        "(lines) => { const view = document.getElementById('view').contentWindow;"
+        " for (const line of lines) view.postMessage(line, '*'); }",
+        [*_events(*["a2 running", "a2 success"] * 250).split("\n"), _events("a3 running")],
+    )
+    frame.locator('.row.is-running[data-id="a3"]').wait_for()
+
+    assert frame.evaluate("window.draws") <= 5  # 501 before

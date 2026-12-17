@@ -53,6 +53,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from beehave.diagnostics import Diagnostic, Severity
+from beehave.errors import BeehaveError
 from beehave.graph import (
     FAILURE,
     SKIPPED,
@@ -79,6 +80,7 @@ if TYPE_CHECKING:
     from beehave.ids import NodeRef
 
 DEFAULT_MAX_PATHS = 1024
+DEFAULT_MAX_STEPS = 1_000_000
 
 _Path = tuple[int, ...]
 
@@ -294,21 +296,38 @@ _BRANCH_END_OUTCOMES = {
 _PRE_CONDITIONS = ("_while", "_skipIf", "_successIf", "_failureIf")
 
 
-def build_graph(flat: FlatTree, *, max_paths: int = DEFAULT_MAX_PATHS) -> ActionGraph:
+def build_graph(
+    flat: FlatTree,
+    *,
+    max_paths: int = DEFAULT_MAX_PATHS,
+    max_steps: int = DEFAULT_MAX_STEPS,
+) -> ActionGraph:
     """Build the action graph of a flattened tree.
 
     Args:
         flat: The tree, with subtrees already inlined.
         max_paths: The most guarded transitions to expand out of one action
             outcome. Larger trees are truncated and a diagnostic says so.
+        max_steps: The most steps the search for transitions may take over
+            the whole graph, counting the ways through the checks that lead
+            nowhere. A tree that needs more is truncated where the steps ran
+            out, with the same ``too-many-paths`` diagnostic.
 
     Returns:
         The action graph.
+
+    Raises:
+        beehave.BeehaveError: If the tree is nested too deeply for Python's stack.
     """
-    walker = _Walker(node_refs(flat), memory=flat.format != "py_trees", format=flat.format)
-    walker.name_nested_counts(flat.root)
-    entry = walker.compile(flat.root, (), SUCCESS, FAILURE, SKIPPED, _Ctx())
-    return walker.finish(flat, entry, max_paths)
+    try:
+        walker = _Walker(node_refs(flat), memory=flat.format != "py_trees", format=flat.format)
+        walker.name_nested_counts(flat.root)
+        entry = walker.compile(flat.root, (), SUCCESS, FAILURE, SKIPPED, _Ctx())
+        return walker.finish(flat, entry, max_paths, max_steps)
+    except RecursionError:
+        # The walk goes down the tree a few calls per level.
+        msg = f"tree '{flat.id}' is nested too deeply to analyse"
+        raise BeehaveError(msg) from None
 
 
 @dataclass
@@ -1277,7 +1296,8 @@ class _Walker:
 
     # ------------------------------------------------------------- expand ---
 
-    def finish(self, flat: FlatTree, entry: _Target, max_paths: int) -> ActionGraph:
+    def finish(self, flat: FlatTree, entry: _Target, max_paths: int, max_steps: int) -> ActionGraph:
+        budget = _Budget(max_steps)
         places = sorted([*self.actions, *self.regions])
         ids = {path: f"a{n}" for n, path in enumerate(sorted(self.actions), start=1)}
         ids |= {path: f"r{n}" for n, path in enumerate(sorted(self.regions), start=1)}
@@ -1292,16 +1312,26 @@ class _Walker:
         def add(
             source: str, outcome: Outcome | None, target: _Target, branch: int | None = None
         ) -> None:
-            if target is None:
+            if target is None or budget.spent():
                 return
-            paths, truncated, stale, waits = _expand(target, max_paths)
+            paths, truncated, stale, waits = _expand(target, max_paths, budget)
             edges.extend(Edge(source, vertex_id(t), outcome, guard, branch) for guard, t in paths)
             for loop in stale:
                 self._report(loop.node, loop.path, "approximated", _STALE)
             for loop in waits:
                 if loop.unguarded:
                     self._report(loop.node, loop.path, "approximated", _UNGUARDED)
-            if truncated:
+            if budget.spent():
+                self.diagnostics.append(
+                    Diagnostic(
+                        "too-many-paths",
+                        f"the search for the transitions that leave '{source}' was stopped "
+                        f"after {max_steps} steps over the whole graph: the tree has too many "
+                        f"ways through its checks. The transitions of '{source}' and of every "
+                        "action after it may be missing",
+                    )
+                )
+            elif truncated:
                 self.diagnostics.append(
                     Diagnostic(
                         "too-many-paths",
@@ -1383,6 +1413,7 @@ class _Walker:
 
 
 _Destination = str | _Path | _End
+_Step = tuple[_Target, tuple[Literal, ...], frozenset[Literal], int] | _Ref | Condition
 
 
 def _idle_rounds(
@@ -1460,8 +1491,23 @@ def _idle_rounds(
     return idle
 
 
-def _expand(
-    target: _Target, limit: int
+@dataclass
+class _Budget:
+    """The steps the search for transitions may still take, for the whole graph."""
+
+    left: int
+
+    def spend(self, steps: int) -> bool:
+        """Pay for ``steps``; ``False`` once there is nothing left to pay with."""
+        self.left -= steps
+        return self.left >= 0
+
+    def spent(self) -> bool:
+        return self.left < 0
+
+
+def _expand(  # noqa: PLR0915
+    target: _Target, limit: int, budget: _Budget
 ) -> tuple[list[tuple[Guard, _Destination]], bool, list[_Ref], list[_Ref]]:
     """Expand branch points into (guard, destination) pairs, in a stable order.
 
@@ -1478,6 +1524,11 @@ def _expand(
     with a condition already decided that another node checks again later on
     the path (the two checks may be ticks apart when the loop waits, so the
     walk reports them), and the loops some path went round.
+
+    Every step of the search is paid for out of ``budget``, also on the paths
+    that are dropped: a tree can have very many of those and few results. The
+    search stops, as it does at ``limit`` results, once the budget is spent.
+    It keeps its own stack, so a long chain of checks is not a deep recursion.
     """
     results: list[tuple[Guard, _Destination]] = []
     truncated = False
@@ -1485,53 +1536,65 @@ def _expand(
     deciders: dict[Condition, int] = {}  # which branch point first made each check
     stale: dict[int, _Ref] = {}
     waits: dict[int, _Ref] = {}
-
-    def visit(node: _Target, guard: tuple[Literal, ...], epoch: int) -> None:
-        nonlocal truncated
-        if truncated or node is None:
-            return
+    # What is left to do, last first: a node to visit with the guard that led
+    # to it (and the same literals as a set), or what to undo once everything
+    # below a loop entry or a branch point is done.
+    todo: list[_Step] = [(target, (), frozenset(), 0)]
+    while todo:
+        step = todo.pop()
+        if isinstance(step, _Ref):
+            on_path.pop()
+            continue
+        if isinstance(step, Condition):
+            del deciders[step]
+            continue
+        node, guard, held, epoch = step
+        if node is None:
+            continue
+        if not budget.spend(1 + len(on_path)):
+            truncated = True
+            break
         if isinstance(node, _Effect):
-            visit(node.then, guard, epoch + 1)
-            return
+            todo.append((node.then, guard, held, epoch + 1))
+            continue
         if isinstance(node, _Ref):
             if any(loop is node for loop, _ in on_path):
                 waits[id(node)] = node
-                return
+                continue
             decided = {
                 lit.condition: deciders[lit.condition]
                 for lit in guard
                 if lit.condition.epoch == epoch
             }
             on_path.append((node, decided))
-            visit(node.target, guard, epoch)
-            on_path.pop()
-            return
+            todo += (node, (node.target, guard, held, epoch))
+            continue
         if not isinstance(node, _Branch):
             if len(results) == limit:
                 truncated = True
-                return
+                break
             results.append((Guard.all_of(*guard), node))
-            return
+            continue
         condition = replace(node.condition, epoch=epoch) if epoch else node.condition
         for loop, decided in on_path:
             # The same branch point again is the loop's own check: the last
             # answer is the one that counts, and that path is expanded too.
             if decided.get(condition, id(node)) != id(node):
                 stale[id(loop)] = loop
-        first = condition not in deciders
-        if first:
+        if condition not in deciders:
             deciders[condition] = id(node)
+            todo.append(condition)
+        # The true side is expanded first, so it goes on the stack last.
         for literal, nxt in (
-            (Literal(condition, True), node.on_true),
             (Literal(condition, False), node.on_false),
+            (Literal(condition, True), node.on_true),
         ):
-            if literal.negate() in guard:
+            if literal.negate() in held:
                 continue
-            visit(nxt, guard if literal in guard else (*guard, literal), epoch)
-        if first:
-            del deciders[condition]
-
-    visit(target, (), 0)
+            if literal in held:
+                todo.append((nxt, guard, held, epoch))
+            else:
+                todo.append((nxt, (*guard, literal), held | {literal}, epoch))
     return results, truncated, list(stale.values()), list(waits.values())
 
 

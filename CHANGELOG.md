@@ -10,6 +10,137 @@ listed here under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Changed
+
+- File names in locations (`location.file` in the JSON documents and in the
+  HTML page, `file:line` in warnings, errors and lint findings) no longer
+  carry the absolute path of a file that is under the current folder. A file
+  given by an absolute path, and an `<include ros_pkg=...>` found in a
+  package, are written without `.` and `..`, and from the current folder
+  when they are under it: `pkg/trees/dock.xml` instead of
+  `/home/me/ws/proj/../pkg/trees/dock.xml`. A relative path is written as
+  it was given, as before, and a file outside the current folder keeps its
+  (normalised) absolute path. Graph and tree hashes do not depend on file
+  names and are unchanged.
+
+### Fixed
+
+- A trace line whose `t` is `NaN`, `Infinity` or a number too large for a
+  float is a `TraceError` with its line number, not a `ValueError` further
+  on.
+- `beehave replay --sync-period` refuses `nan`, `inf` and negative numbers
+  as a usage error.
+- Input that used to end in a Python traceback is now a one-line error and
+  exit code 1:
+  - a tree file in an encoding the XML parser does not read (`UTF-7`,
+    `shift_jis`, an unknown name) is a `ParseError`;
+  - elements nested more than 256 deep are a `ParseError` with the line
+    (the deepest public tree in the test corpus nests 14), and a tree that
+    is too deep for a later step is a `FlattenError` or a `BeehaveError`
+    instead of a `RecursionError`. Before, up to about 320 levels worked
+    for some nodes and fewer for others, depending on how deep the caller
+    already was;
+  - a config file that is not UTF-8, is nested too deeply or holds a number
+    YAML cannot build is a `ConfigError`;
+  - a trace line that is nested too deeply or holds a number with thousands
+    of digits, and a trace file that is not UTF-8, are a `TraceError`;
+  - `-o` into a folder that does not exist, on every command, is
+    `cannot write FILE: No such file or directory`.
+- A tracker that runs for days no longer grows with what the link sends.
+  `Tracker.unknown` lists the first 1,000 distinct ids that are not in the
+  tree (and finds one in constant time: 60,000 of them took 11 s), with the
+  transitions on further ones counted in `Tracker.unknown_more`;
+  `Tracker.deviations` holds the 10,000 most recent deviations
+  (`max_deviations`, `None` to keep all), and `Tracker.deviation_count`
+  counts every one. `replay` keeps every deviation of its trace, so its
+  report and its exit code are unchanged.
+- `beehave replay` writes the timeline of a long run in one pass. An action
+  that started and stopped 100,000 times in one run took minutes (each step
+  searched all the steps before it); it now takes seconds, with the same
+  text.
+- A transition whose guard is one way through thousands of checks is
+  simplified without recursing once per check.
+- An error or warning that quotes several lines (a YAML syntax error) is
+  printed on one line, with `\n` where the lines broke.
+
+### Security
+
+- A small tree can no longer make the analysis run for minutes or use up the
+  memory. The search for the transitions of a graph has a budget of steps
+  (`max_steps`, 1,000,000 by default, a parameter of `analyze`,
+  `analyze_py_trees`, `build_graph` and `find_gaps`) that also counts the
+  ways through the checks that lead nowhere; when it runs out, the graph is
+  truncated there and a `too-many-paths` diagnostic says where. A tree that
+  has more than 100,000 nodes once its subtrees are inlined is refused with a
+  `FlattenError` (`max_nodes`, a parameter of `analyze` and `flatten`); the
+  largest public tree in the test corpus has 62 nodes and takes about 1,000
+  steps. A chain of thousands of checks is no longer a `RecursionError` in
+  the walk.
+- `beehave replay -f frames` and `-f binary` no longer loop on a jump in the
+  trace's clock. A trace that went from 0 to a Unix time asked for a hundred
+  million HELLO and STATE pairs, and a time of `Infinity` never ended. The
+  number of pairs in a gap is now worked out, a replay has at most 10,000
+  periodic pairs (`beehave.live.replay.MAX_PERIODIC_SYNCS`), and a gap that
+  asks for more than what is left gets one pair, at the last time the timer
+  would have fired. A trace within that number gives the same frames as
+  before.
+- A tree ID can no longer write into a Mermaid or DOT file outside the
+  labels. It is in the comment at the top of both, and a line break in it
+  (`&#10;` in XML, or any py_trees name) ended the comment: the rest of the
+  ID was read as part of the diagram, a second `digraph` with a
+  `javascript:` link, or a Mermaid `%%{init: ...}%%` directive. Control
+  characters in the comment are now written out (`\n`), and the Mermaid
+  comment never has two `%` in a row. Quoted labels were already safe.
+- `beehave diff -f markdown` and `beehave lint -f markdown` no longer let a
+  name from a tree write Markdown into the pull-request comment they are
+  made for. A name with a backtick and a line break in it ended its code
+  span and went on as a heading, a link, an image, raw HTML and an
+  `@mention`, under the name of whoever posts the comment. Every name is now
+  a code span with a delimiter longer than any run of backticks inside, with
+  control characters written out; the message of a lint finding has its
+  Markdown characters escaped, and its words with `@`, `://` or `www.` are
+  code spans. A location such as `<string>:1` is now written `\<string>:1`,
+  which reads the same once rendered.
+- Text that Beehave prints can no longer drive a terminal or forge a line of
+  a CI log. A name with a line break in it started a line of its own
+  (`::error file=...` is a command to a GitHub Actions runner), and escape
+  sequences and C1 controls from a tree, a config label or a trace went out
+  as they came. In the text graph, `trees`, `ids`, `stats`, the text of
+  `lint`, `diff` and `replay`, and every warning and error line, control
+  characters inside a name are now written out (`\n`, `\x1b`, `\x9b`), so
+  each line Beehave writes stays one line. In Mermaid a line break inside a
+  label is a `<br/>`, and other control characters in Mermaid and DOT labels
+  are written out. JSON output is unchanged.
+- The HTML viewer can be told who may send it status events.
+  `beehave graph -f html --allowed-origin https://gcs.example`
+  (`to_html(graph, allowed_origin=...)`) makes the page take `postMessage`
+  events only from its parent window at that origin, and post `ready` to
+  that origin instead of `*`. Without the option the page behaves as before
+  and takes events from any window that holds a reference to it; the guide
+  now says what such a window can do (forge the status and the end of the
+  mission, hide the real status behind the "another version" banner) and
+  what an embedding page should do. A text of many events is drawn once and
+  messages are drawn at most once per frame, so a flood of events no longer
+  freezes the page. The JavaScript API is unchanged.
+- An `<include>` still goes wherever it points (containment would break
+  trees that include `../subtrees/x.xml`), but it says less about files that
+  are not yours. For an included file outside the folders of the input files
+  and of the packages, that is not XML or whose top element is not `<root>`,
+  the error is `included file is not a behavior tree file`, without the top
+  element, the parser's message or a line number. `SECURITY.md` and the
+  subtrees guide now say what an include can reach and what a tree's author
+  can learn from the errors; `SECURITY.md` also lists the limits above.
+- `SECURITY.md` gives the Sigstore identity that releases are really signed
+  with. A release is made by a workflow run on `main`, so the identity is
+  `…/release.yml@refs/heads/main`; the page said `@refs/tags/vX.Y.Z`, which
+  cannot verify any release made so far. The new recipe is read off the
+  workflow and says so; it also shows how to print the identity of a bundle.
+- The experimental LTL export (`experiments/ltl`, not in the package) no
+  longer lets a name end a comment of the SMV model and add statements
+  (`MODULE main`, a second `LTLSPEC`): control characters in comments are
+  written out. Its pattern for the atoms of a free-form rule is read in one
+  pass; a rule with 400 spaces after `at(` took 27 s.
+
 ## [0.11.1] - 2026-12-17
 
 ### Changed
