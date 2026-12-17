@@ -37,6 +37,7 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from beehave._escape import visible
 from beehave.graph import ActionGraph, Condition, Guard, Outcome, VertexKind
 from experiments.ltl.model import NO_EDGE, counts_down, unmodelled
 from experiments.ltl.rules import LTL, Event, RuleError
@@ -50,7 +51,28 @@ OUTCOMES = {Outcome.SUCCESS: "succeeded", Outcome.FAILURE: "failed", Outcome.HAL
 TOTAL = "guards_total"
 """The name of the invariant "an edge can always be taken"."""
 
-_ATOM = re.compile(r"\b(at|ok|failed|halted|cond)\(\s*([^()]*?)\s*(?:\(\))?\s*(?:@\s*(\d+)\s*)?\)")
+# An atom of a free-form rule: kind(name), kind(name()), kind(name@2), kind(name()@2).
+# Every part ends at a character the part before it cannot contain, so a match
+# is found or given up in one pass. (White space allowed on both sides of a
+# lazy name made a long run of spaces take minutes.) The name is trimmed, and
+# an epoch written without "()" is split off, in :func:`_parts`.
+_ATOM = re.compile(r"\b(at|ok|failed|halted|cond)\(([^()]*)(?:(\(\))\s*(?:@\s*(\d+)\s*)?)?\)")
+
+
+def _parts(match: re.Match[str]) -> tuple[str, str | None]:
+    """Return the name and the epoch of an atom."""
+    inside = match.group(2)
+    if match.group(3):
+        return inside.strip(), match.group(4)
+    name, at, epoch = inside.rpartition("@")
+    if at and epoch.strip().isdecimal():
+        return name.strip(), epoch.strip()
+    return inside.strip(), None
+
+
+def _comment(text: object) -> str:
+    """Return a one-line SMV comment: a line break in a name would end it."""
+    return f"-- {visible(str(text))}"
 
 
 @dataclass(frozen=True)
@@ -106,18 +128,20 @@ class _Writer:
         states = [v.id for v in graph.vertices] + [NO_EDGE]
         ends = [v.id for v in graph.vertices if v.kind not in (VertexKind.START, VertexKind.ACTION)]
         out = [
-            f"-- Beehave action graph of {graph.tree} ({graph.format}), experimental export.",
-            f"-- Tree hash: {graph.tree_hash}",
+            _comment(
+                f"Beehave action graph of {graph.tree} ({graph.format}), experimental export."
+            ),
+            _comment(f"Tree hash: {graph.tree_hash}"),
             "-- One step = one action ends and the next one starts.",
         ]
         for vertex in graph.actions:
             where = f"  {vertex.location}" if vertex.location else ""
             path = f"  path {vertex.node.path}" if vertex.node else ""
-            out.append(f"--   {vertex.id} = {vertex.label}{where}{path}")
+            out.append(_comment(f"  {vertex.id} = {vertex.label}{where}{path}"))
         for atom, name in self.variables.items():
             after = f"  (after {atom.epoch} blackboard write(s))" if atom.epoch else ""
-            out.append(f"--   {name} = {atom.label}{after}")
-        out += [f"-- NOT EXACT: {d}" for d in graph.diagnostics]
+            out.append(_comment(f"  {name} = {atom.label}{after}"))
+        out += [_comment(f"NOT EXACT: {d}") for d in graph.diagnostics]
         out += ["MODULE main", "VAR", f"  state : {{{', '.join(states)}}};"]
         out.append(f"  outcome : {{{', '.join(OUTCOMES.values())}}};")
         out += [f"  {name} : boolean;" for name in self.variables.values()]
@@ -156,15 +180,16 @@ class _Writer:
 
     def formula(self, rule: Rule) -> str:
         if rule.pattern == LTL:
-            return _ATOM.sub(
-                lambda m: self._atom(rule, m.group(1), m.group(2), m.group(3)), str(rule.formula)
-            )
+            return _ATOM.sub(lambda m: self._match(rule, m), str(rule.formula))
         first, second = (self.event(e) for e in rule.events())
         return {
             "precedence": f"(G !{second}) | (!{second} U {first})",
             "absence_after": f"G ({first} -> G !{second})",
             "response": f"G ({first} -> F {second})",
         }[rule.pattern]
+
+    def _match(self, rule: Rule, match: re.Match[str]) -> str:
+        return self._atom(rule, match.group(1), *_parts(match))
 
     def _atom(self, rule: Rule, kind: str, name: str, epoch: str | None = None) -> str:
         if kind == "cond":
@@ -211,5 +236,5 @@ def export_smv(graph: ActionGraph, rules: Sequence[Rule] = ()) -> SmvModel:
         formula = writer.formula(rule)
         if writer.backs:  # a counted loop does not go round forever
             formula = f"(F G !counts_down) -> ({formula})"
-        specs[rule.id] = f"-- {rule.id}: {rule}\nLTLSPEC NAME {name} := {formula};"
+        specs[rule.id] = f"{_comment(f'{rule.id}: {rule}')}\nLTLSPEC NAME {name} := {formula};"
     return SmvModel(body, specs, {name: atom for atom, name in writer.variables.items()})

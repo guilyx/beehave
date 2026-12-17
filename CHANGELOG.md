@@ -95,6 +95,11 @@ listed here under **Changed** or **Removed**.
   `…/release.yml@refs/heads/main`; the page said `@refs/tags/vX.Y.Z`, which
   cannot verify any release made so far. The new recipe is read off the
   workflow and says so; it also shows how to print the identity of a bundle.
+- The experimental LTL export (`experiments/ltl`, not in the package) no
+  longer lets a name end a comment of the SMV model and add statements
+  (`MODULE main`, a second `LTLSPEC`): control characters in comments are
+  written out. Its pattern for the atoms of a free-form rule is read in one
+  pass; a rule with 400 spaces after `at(` took 27 s.
 
 ### Fixed
 
