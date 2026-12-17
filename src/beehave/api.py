@@ -165,5 +165,6 @@ def _label(analysis: Analysis, config: Config | None) -> Analysis:
     ontology = config.ontology if config is not None and config.ontology else None
     if ontology is None:
         return analysis
-    graph = apply_ontology(analysis.graph, analysis.tree, ontology)
+    safety = config.safety if config is not None else None
+    graph = apply_ontology(analysis.graph, analysis.tree, ontology, safety=safety)
     return replace(analysis, graph=graph, ontology=ontology)

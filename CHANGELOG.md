@@ -23,6 +23,46 @@ listed here under **Changed** or **Removed**.
   (normalised) absolute path. Graph and tree hashes do not depend on file
   names and are unchanged.
 
+### Fixed
+
+- A trace line whose `t` is `NaN`, `Infinity` or a number too large for a
+  float is a `TraceError` with its line number, not a `ValueError` further
+  on.
+- `beehave replay --sync-period` refuses `nan`, `inf` and negative numbers
+  as a usage error.
+- Input that used to end in a Python traceback is now a one-line error and
+  exit code 1:
+  - a tree file in an encoding the XML parser does not read (`UTF-7`,
+    `shift_jis`, an unknown name) is a `ParseError`;
+  - elements nested more than 256 deep are a `ParseError` with the line
+    (the deepest public tree in the test corpus nests 14), and a tree that
+    is too deep for a later step is a `FlattenError` or a `BeehaveError`
+    instead of a `RecursionError`. Before, up to about 320 levels worked
+    for some nodes and fewer for others, depending on how deep the caller
+    already was;
+  - a config file that is not UTF-8, is nested too deeply or holds a number
+    YAML cannot build is a `ConfigError`;
+  - a trace line that is nested too deeply or holds a number with thousands
+    of digits, and a trace file that is not UTF-8, are a `TraceError`;
+  - `-o` into a folder that does not exist, on every command, is
+    `cannot write FILE: No such file or directory`.
+- A tracker that runs for days no longer grows with what the link sends.
+  `Tracker.unknown` lists the first 1,000 distinct ids that are not in the
+  tree (and finds one in constant time: 60,000 of them took 11 s), with the
+  transitions on further ones counted in `Tracker.unknown_more`;
+  `Tracker.deviations` holds the 10,000 most recent deviations
+  (`max_deviations`, `None` to keep all), and `Tracker.deviation_count`
+  counts every one. `replay` keeps every deviation of its trace, so its
+  report and its exit code are unchanged.
+- `beehave replay` writes the timeline of a long run in one pass. An action
+  that started and stopped 100,000 times in one run took minutes (each step
+  searched all the steps before it); it now takes seconds, with the same
+  text.
+- A transition whose guard is one way through thousands of checks is
+  simplified without recursing once per check.
+- An error or warning that quotes several lines (a YAML syntax error) is
+  printed on one line, with `\n` where the lines broke.
+
 ### Security
 
 - A small tree can no longer make the analysis run for minutes or use up the
@@ -101,45 +141,146 @@ listed here under **Changed** or **Removed**.
   written out. Its pattern for the atoms of a free-form rule is read in one
   pass; a rule with 400 spaces after `at(` took 27 s.
 
+## [0.11.1] - 2026-12-17
+
+### Changed
+
+- The published schema of version 2 documents (`action-graph-2.json`:
+  `beehave schema --document-version 2`, `beehave.json_schema(version=2)`,
+  and the copy on the docs site) changed: `operator` on nodes,
+  `operator_label` and `text` on guard terms, and `phase_view` are now
+  optional. Beehave 0.7 and 0.8 added them without a new version, and the
+  schema required them, so it refused the documents Beehave 0.5.0, 0.6.0 and
+  0.7.0 wrote. It now accepts a version 2 document of every release that
+  wrote one (0.5.0 to 0.10.0; one of each is validated in the tests). A
+  reader of version 2 must not rely on those four fields. Version 3, what
+  Beehave writes, is unchanged.
+- `beehave stats` counts a node the walk reports with `runtime-error` (a
+  loop preset without its flag port, a `Parallel` whose thresholds cannot be
+  met…) under `approximated`, as `beehave lint` and the live tracker already
+  did, and it counts nodes: a node with two diagnostics is one node. There
+  is now one definition of "approximated" (`beehave.diagnostics`:
+  `APPROXIMATING`, `INEXACT`, `approximations`, `approximated_paths`) that
+  `stats`, `lint`, the tracker and the LTL spike share. The `approximated`
+  line of a tree with such a node changes; none of the example or public
+  trees has one, so no pinned output changed. The LTL spike now lists
+  unknown custom nodes and run-time errors among its assumptions.
+- `examples/beehave.yaml` lists `LandNow` under `safety: actions:`. It had
+  `kind: safety` in the ontology only, which is a tag for operators and does
+  not make a safety action, so with the examples' config the drone's gap was
+  a warning and `beehave lint --exit-code --fail-on error` exited with 0.
+  It is now the `safety-fall-through` error the lint guide shows, and that
+  command exits with 3. Without `-c` nothing changes.
+- A new info diagnostic, `ontology-safety-kind`, says when an action of the
+  tree has an ontology entry with `kind: safety` and is not listed under
+  `safety.actions`. `beehave.apply_ontology` takes the safety actions as an
+  optional `safety=` argument for this; `beehave.analyze` passes the
+  config's.
+
 ### Fixed
 
-- A trace line whose `t` is `NaN`, `Infinity` or a number too large for a
-  float is a `TraceError` with its line number, not a `ValueError` further
-  on.
-- `beehave replay --sync-period` refuses `nan`, `inf` and negative numbers
-  as a usage error.
-- Input that used to end in a Python traceback is now a one-line error and
-  exit code 1:
-  - a tree file in an encoding the XML parser does not read (`UTF-7`,
-    `shift_jis`, an unknown name) is a `ParseError`;
-  - elements nested more than 256 deep are a `ParseError` with the line
-    (the deepest public tree in the test corpus nests 14), and a tree that
-    is too deep for a later step is a `FlattenError` or a `BeehaveError`
-    instead of a `RecursionError`. Before, up to about 320 levels worked
-    for some nodes and fewer for others, depending on how deep the caller
-    already was;
-  - a config file that is not UTF-8, is nested too deeply or holds a number
-    YAML cannot build is a `ConfigError`;
-  - a trace line that is nested too deeply or holds a number with thousands
-    of digits, and a trace file that is not UTF-8, are a `TraceError`;
-  - `-o` into a folder that does not exist, on every command, is
-    `cannot write FILE: No such file or directory`.
-- A tracker that runs for days no longer grows with what the link sends.
-  `Tracker.unknown` lists the first 1,000 distinct ids that are not in the
-  tree (and finds one in constant time: 60,000 of them took 11 s), with the
-  transitions on further ones counted in `Tracker.unknown_more`;
-  `Tracker.deviations` holds the 10,000 most recent deviations
-  (`max_deviations`, `None` to keep all), and `Tracker.deviation_count`
-  counts every one. `replay` keeps every deviation of its trace, so its
-  report and its exit code are unchanged.
-- `beehave replay` writes the timeline of a long run in one pass. An action
-  that started and stopped 100,000 times in one run took minutes (each step
-  searched all the steps before it); it now takes seconds, with the same
-  text.
-- A transition whose guard is one way through thousands of checks is
-  simplified without recursing once per check.
-- An error or warning that quotes several lines (a YAML syntax error) is
-  printed on one line, with `\n` where the lines broke.
+- Nested loops of one kind no longer print guards that read as a
+  contradiction or say one check for two. With a `RetryUntilSuccessful`
+  inside another (or a `Repeat` inside a `Repeat`), an edge can carry both
+  counts, and with equal counts it read
+  `3 attempts failed and fewer than 3 attempts failed`. Each count is now
+  written with its loop, by name or stable path:
+  `leg: 3 attempts failed and mission: fewer than 3 attempts failed`. This
+  is the text of the guard in every output (text, Mermaid, DOT, the JSON
+  `text` and `condition` of the term, the viewer, replay hints). A loop that
+  is not inside another of its kind reads as before; keys, the graph hash
+  and `beehave diff` do not change.
+- `beehave graph -f json --view phases` no longer fails with "the phase view
+  needs an ontology" when the config has none, or gives no action a phase.
+  JSON always carries both views, so it now succeeds like `-f json` does and
+  writes `"phase_view": null`.
+- `beehave ids` shows the vertex of a `Parallel` node (`r1`) in the `VERTEX`
+  column and in the `vertex` field of `--json`; it showed `-` and `null`,
+  although the graph has a region for it. `ActionGraph.vertex_for` already
+  returned the region; its documentation now says so.
+- The phase view example in the Python API guide showed three transitions out
+  of the drone's `Takeoff`; there are four since 0.11.0 (the fourth is the
+  halted edge to the failsafe). A test now keeps that example in step.
+- Live status: the tracker no longer flags a `guard` deviation for a run the
+  graph allows, in one case a property test found. Inside a parallel region
+  a branch can end on a check alone, with no status change; the tracker
+  works that step out when the next action starts, and it judged it on the
+  last answer of the condition, which another node may have asked again on a
+  later tick. Example: a `ReactiveFallback` watching `C0` beside a
+  `KeepRunningUntilFailure` over a `Parallel` whose second branch is `C0`.
+  For the edges of a region, a guard term is now ruled out only when no
+  answer seen since the run entered the region agrees with it. A check that
+  never held is still a deviation. The graph and the reference interpreter
+  were right; nothing changes outside regions.
+- `beehave diff` no longer reports the count of a loop as a guard removed
+  and added when only a node above the loop changed. Removing the
+  `ForceSuccess` around the drone's survey printed
+  `guard - [fewer than 3 attempts failed]` and
+  `guard + [fewer than 3 attempts failed]` for the retry inside it: the
+  count's key holds the loop's stable path, which had moved with its
+  action. A check of a node that moved along with a moved action is now
+  matched, when that is unambiguous.
+- The graph hash was described as "the same for two trees with the same
+  graph" without saying what "same" means. It is over the graph as printed
+  and reads the order of the actions, of the edges and of the checks in a
+  guard, so `<C0/><C1/>` and `<C1/><C0/>` have two hashes although
+  `beehave diff` reports no change. The hash is unchanged; the wording in
+  `beehave.hashing`, the Python API guide and the output formats guide now
+  says this. `beehave diff` prints one line when it finds no change between
+  two graphs whose hashes differ (`note: the graph hashes differ: …`, also
+  in Markdown), and its JSON has `only_hash_differs`
+  (`GraphDiff.only_hash_differs`). The exit code of `--exit-code` still
+  follows `changed`.
+- The HTML viewer no longer writes labels across the rail of halted
+  transitions. The rail stood at a fixed distance from the boxes, and the
+  labels of the arcs on the right ran through it and over its stubs: on the
+  drone example with a phase open, "battery critical", "interrupted because
+  battery not critical" and "battery too low for the survey". The rails now
+  stand to the right of every arc label, a label moves down past a stub
+  instead of sitting on it, and the reason of a rail is written to the right
+  of all rails. The JavaScript API is unchanged; the page can be wider.
+- A reactive node whose earlier child starts a `Parallel` that can end in
+  the tick it starts is reported as approximated, as before, and now also
+  when it is a `Parallel` in one of its branches that can end at once and
+  take the outer one with it
+  (`ReactiveFallback(Sequence(C, Parallel(A, Parallel(B, D))), E)`). Such a
+  tree was drawn as exact, with halted edges a run does not follow. Found
+  by running the tracker property test with 20,000 examples.
+- Live status: an action halted by its region is no longer taken to follow
+  a halted edge of its own. When a branch fails a region that one failure
+  fails, the region halts what still runs; if a loop then starts the region
+  again with an action that the halted one also has a halted edge to, the
+  tracker took that edge, did not see the region start anew, and flagged the
+  next branch ("Scan started while Go was still running"). A result that
+  ends its region for certain is now remembered until the region is left.
+  Found by running the tracker property test with 20,000 examples.
+- A `Parallel` that a loop can start again without an action having run is
+  reported as approximated: `RetryUntilSuccessful(Parallel(C, A))`, where a
+  failing `C` fails the region before `A` starts and the retry starts it
+  again. The graph of such a tree has a way round with no action on it
+  (`Parallel --[failure]--> Parallel` through `branch failed`), which the
+  walk's own rule calls a wait and not a transition; it was drawn as exact.
+  A region whose first branch starts an action is unchanged. Found when a
+  property test did not end: its graph follower went round that cycle for
+  ever, and now stops with a message after 500 steps between two events.
+- Version 2 documents were written by Beehave 0.5 to 0.10, not "0.5 to 0.9"
+  as the 0.11.0 notes, the guides and `beehave.schema` said: 0.10.0 also
+  writes `"version": 2`.
+- `beehave lint`: `fall-through` and `safety-fall-through` see through
+  parallel regions. In 0.11.0 they stopped at a region's boundary, so three
+  gaps were not reported: a failure that enters a region
+  (`Stop --[failure]--> Parallel`), a failed branch whose region then fails
+  onto the nominal path, and a safety action whose failure the region
+  tolerates because it needs more than one failed branch to fail (now a
+  `safety-fall-through`: the region goes on "as if it had worked"). A tree
+  with a `Parallel` can get findings it did not get before; none of the
+  public trees or the examples does.
+- `beehave lint`: `unhandled-safety-failure` is no longer silenced by a plain
+  retry. A `RetryUntilSuccessful` over a safety action tries the same action
+  again; when the last attempt fails the tree still ends with `FAILURE`, and
+  the action is reported ("it is only tried again…") with the edge back and
+  the exit as witnesses. `unhandled-failure` is unchanged: there a retried
+  action still counts as handled.
 
 ## [0.11.0] - 2026-12-16
 
@@ -195,7 +336,7 @@ listed here under **Changed** or **Removed**.
   `if halted because IsBatteryCritical -> LandNow`. A new example trace,
   `examples/aerial/traces/failsafe.jsonl`, shows a halt in flight.
 - `beehave schema --document-version 2` and `beehave.json_schema(version=2)`
-  give the schema of the documents Beehave 0.5 to 0.9 wrote.
+  give the schema of the documents Beehave 0.5 to 0.10 wrote.
 
 ### Changed
 
@@ -209,7 +350,7 @@ listed here under **Changed** or **Removed**.
   (and is now an open list), a node's `kind` can be `parallel`,
   `branch_success` or `branch_failure`, and the edges can form cycles. The
   phase view has `halted` edges, `branch`, and `regions`. The schema of
-  version 2 stays shipped and published for the documents Beehave 0.5 to 0.9
+  version 2 stays shipped and published for the documents Beehave 0.5 to 0.10
   wrote: `beehave schema --document-version 2`,
   `beehave.json_schema(version=2)`.
 - These nodes are no longer reported as approximated when the walk can draw
@@ -328,8 +469,13 @@ listed here under **Changed** or **Removed**.
 - Python: `Diagnostic.path`, the stable path of the node a diagnostic of the
   walk is about. It is not in the JSON output.
 
-The graph hash, graph equality and `beehave diff` ignore operator labels, so
-none of them changes when a config gains an ontology.
+### Changed
+
+- Nothing released before changes incompatibly. One commit of this release is
+  marked as a breaking change: `NextAction.guard` and
+  `NextAction.operator_guard` are the formula as text instead of a tuple of
+  terms, also in `NextAction.to_dict()`. It reshaped `beehave.live` while it
+  was being written, and 0.9.0 is the first release that has `beehave.live`.
 
 ## [0.8.0] - 2026-12-16
 
@@ -385,8 +531,15 @@ none of them changes when a config gains an ontology.
   `PhaseEdge`, `View` and `to_html`; `Analysis.phase_view` and
   `ActionGraph.phases`.
 
-The graph hash, graph equality and `beehave diff` ignore operator labels and
-phases, so none of them changes when a config gains an ontology.
+### Changed
+
+- Nothing released before changes incompatibly. Two commits of this release
+  are marked as breaking changes: `PhaseEdge.guard` became a `beehave.Guard`
+  (and `PhaseEdge.exact` now says whether that guard is the whole condition),
+  and `beehave schema`, `beehave.json_schema()` and the schema's `$id` give
+  `action-graph-2.json` instead of a draft `action-graph-1.json`. Both
+  reshaped the phase view and the schema while they were being written, and
+  0.8.0 is the first release that has either.
 
 ## [0.7.0] - 2026-12-16
 
@@ -491,11 +644,6 @@ none of them changes when a config gains an ontology.
 
 ### Added
 
-- Bookkeeping actions: `bookkeeping:` in `beehave.yaml` lists actions that do
-  not act on the world (logging, blackboard helpers). They are left out of the
-  graph and the edges through them are joined up, so the next action named on
-  an edge is a real one. When one may fail, its result is a guard on those
-  edges (`LogMessage succeeded`); `never_fails: true` drops the guard.
 - Graph diff: `beehave diff OLD NEW` and `beehave.diff_graphs(old, new)`
   compare two action graphs, matching actions by stable path: actions added,
   removed, moved or changed, transitions added and removed, changed guards,
@@ -617,7 +765,8 @@ BehaviorTree.CPP v3 and v4 and for py_trees.
   metrics recorded in the docs; on 39 public v4 trees, with v3/v4 pairs that
   must give the same graph; and on the py_trees demos.
 
-[Unreleased]: https://github.com/guilyx/beehave/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/guilyx/beehave/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/guilyx/beehave/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/guilyx/beehave/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/guilyx/beehave/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/guilyx/beehave/compare/v0.8.0...v0.9.0

@@ -1485,3 +1485,86 @@ def test_a_preset_that_behaves_like_a_parallel_can_have_a_label() -> None:
                 "ontology": {"conditions": {"SearchAndTrack": "searching"}},
             }
         )
+
+
+# ---------------------------------- kind: safety is not a safety action ---
+
+SAFETY_KIND = {
+    "actions": {
+        "Land": {"label": "Emergency landing", "kind": "safety"},
+        "FlyTo": {"label": "Flying", "kind": "motion"},
+    }
+}
+
+
+SAFETY_KIND_MESSAGE = (
+    "Land: its ontology entry has the kind 'safety', but it is not listed under "
+    "safety.actions, so the lint safety rules do not apply to it; add it there if "
+    "the robot relies on it to stay safe"
+)
+
+
+def _safety_diagnostics(config: Config) -> list[tuple[str, Severity, str]]:
+    flat = flatten(parse_string(tree_xml(MISSION, extra=HOME + MODEL), config=config))
+    graph = apply_ontology(build_graph(flat), flat, config.ontology, safety=config.safety)
+    return [
+        (d.code, d.severity, d.message)
+        for d in graph.diagnostics
+        if d.code == "ontology-safety-kind"
+    ]
+
+
+def test_an_entry_of_kind_safety_that_is_not_a_safety_action_is_pointed_out() -> None:
+    # The trap: `kind` is a free tag for operators, and lint does not read it.
+    assert _safety_diagnostics(_config(SAFETY_KIND)) == [
+        (
+            "ontology-safety-kind",
+            Severity.INFO,
+            SAFETY_KIND_MESSAGE,
+        )
+    ]
+
+
+def test_a_safety_action_of_kind_safety_is_what_is_meant() -> None:
+    by_type = _config(SAFETY_KIND, safety={"actions": ["Land"]})
+    by_name = _config(SAFETY_KIND, safety={"actions": ["land_now"]})
+
+    assert _safety_diagnostics(by_type) == []
+    flat = flatten(
+        parse_string(tree_xml('<Sequence><Land name="land_now"/></Sequence>'), config=by_name)
+    )
+    graph = apply_ontology(build_graph(flat), flat, by_name.ontology, safety=by_name.safety)
+    assert "ontology-safety-kind" not in _codes(graph)
+
+
+def test_the_kind_is_read_whatever_its_case_and_only_for_actions_of_this_tree() -> None:
+    shouting = {"actions": {"Land": {"kind": " Safety "}, "Elsewhere": {"kind": "safety"}}}
+
+    (found,) = _safety_diagnostics(_config(shouting))
+
+    assert found[2].startswith("Land: ")
+
+
+def test_the_safety_kind_is_only_checked_when_the_safety_actions_are_given() -> None:
+    # apply_ontology on its own does not know the config's safety section.
+    assert "ontology-safety-kind" not in _codes(_labelled(ontology=SAFETY_KIND))
+
+
+def test_analyze_points_out_a_safety_kind_without_a_safety_action(tmp_path: Path) -> None:
+    tree, config = _write(tmp_path, SAFETY_KIND)
+
+    result = beehave.analyze(tree, config=load_config(config))
+
+    assert "ontology-safety-kind" in _codes(result.graph)
+
+
+def test_the_example_config_tags_its_failsafe_as_a_safety_action() -> None:
+    config = load_config(EXAMPLES / "beehave.yaml")
+
+    result = beehave.analyze(EXAMPLES / "aerial" / "drone_mission.xml", config=config)
+
+    assert config.safety == {"LandNow"}
+    assert "ontology-safety-kind" not in _codes(result.graph)
+    report = beehave.find_gaps(result.graph, result.tree, config=config)
+    first = report.findings[0]
+    assert (first.rule.name, first.severity) == ("safety-fall-through", Severity.ERROR)

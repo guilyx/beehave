@@ -414,3 +414,42 @@ def test_cli_ids_names_the_vertex_of_each_action(capsys: pytest.CaptureFixture[s
     assert len(vertices) == len(
         beehave.analyze(EXAMPLES / "aerial" / "drone_mission.xml").graph.actions
     )
+
+
+REGION_TREE = (
+    '<root main_tree_to_execute="Main"><BehaviorTree ID="Main"><Sequence>'
+    '<Parallel name="scan" success_threshold="2" failure_threshold="1"><A/><B/></Parallel><C/>'
+    "</Sequence></BehaviorTree></root>"
+)
+
+
+def test_cli_ids_names_the_vertex_of_a_parallel_region(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tree = tmp_path / "region.xml"
+    tree.write_text(REGION_TREE, encoding="utf-8")
+
+    assert main(["ids", str(tree), "-q"]) == 0
+    table = [line.split() for line in capsys.readouterr().out.splitlines()]
+    assert main(["ids", str(tree), "--json", "-q"]) == 0
+    data = json.loads(capsys.readouterr().out)
+
+    # The Parallel is the region r1 in the graph: a status change of node 2 is about r1.
+    assert [row[:3] for row in table[1:]] == [
+        ["1", "control", "-"],
+        ["2", "control", "r1"],
+        ["3", "action", "a1"],
+        ["4", "action", "a2"],
+        ["5", "action", "a3"],
+    ]
+    assert [node["vertex"] for node in data["nodes"]] == [None, "r1", "a1", "a2", "a3"]
+
+
+def test_vertex_for_finds_a_parallel_region_by_the_id_of_its_node() -> None:
+    graph = build_graph(flatten(parse_string(REGION_TREE)))
+
+    region = graph.vertex_for(2)
+
+    assert region is not None
+    assert (region.id, region.kind.value) == ("r1", "parallel")
+    assert graph.vertex_for(1) is None  # the Sequence is no vertex

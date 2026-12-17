@@ -99,7 +99,7 @@ def test_docs_site_serves_the_same_schema_at_its_id() -> None:
 
 def test_every_published_schema_is_shipped_and_served() -> None:
     # Version 1 documents never had a published schema, so there is no file for it.
-    # Version 2 was written by Beehave 0.5 to 0.9: its schema stays, unchanged.
+    # Version 2 was written by Beehave 0.5 to 0.10: its schema stays published.
     shipped = sorted(p.name for p in (ROOT / "src" / "beehave" / "schemas").glob("*.json"))
     served = sorted(p.name for p in (ROOT / "docs" / "schema").glob("*.json"))
 
@@ -115,27 +115,79 @@ def test_every_published_schema_is_shipped_and_served() -> None:
 # ------------------------------------------- version 2 stays what it was ---
 
 RELEASED_V2 = FIXTURES / "schema" / "action-graph-2-drone-0.9.0.json"
-"""`graph -f json` of the drone example with its ontology, as Beehave 0.9.0 wrote it."""
+"""`graph -f json --raw-guards` of the drone example, as Beehave 0.9.0 wrote it."""
+V2_RELEASES = ("0.5.0", "0.6.0", "0.7.0", "0.8.0", "0.9.0", "0.10.0")
+"""Every release that wrote version 2. One document of each is kept: the drone
+example, written by that release installed from PyPI (0.9.0 with raw guards
+and no config, the others with the ``examples/beehave.yaml`` of their tag)."""
+ADDED_IN_V2 = {
+    "0.7.0": ("operator", "operator_label"),
+    "0.8.0": ("phase_view", "text"),
+}
+"""The fields version 2 gained without a new version, by the release that added them."""
 
 
-def test_the_version_2_schema_is_the_file_that_was_released() -> None:
-    # Beehave 0.5.0 to 0.9.0 wrote version 2 documents against this very file.
+def _released(release: str) -> dict[str, Any]:
+    path = FIXTURES / "schema" / f"action-graph-2-drone-{release}.json"
+    document: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return document
+
+
+def test_the_version_2_schema_is_pinned() -> None:
+    # Any change to a published schema is a visible change: it must be meant,
+    # and said in the changelog. The fields 0.7 and 0.8 added became optional
+    # after 0.11.0, so that the schema describes every version 2 document.
     text = schema_text(version=2)
 
     assert hashlib.sha256(text.encode()).hexdigest() == (
-        "550584371d188ede9e51fa8c71ad6277d9d06b1b06c1a4f209df53aec52c1e0f"
+        "368e74d0e93af05b9bfc849a3514e2a6547d4ccccb91ab12548f15714700e03c"
     )
     assert beehave.json_schema(version=2)["properties"]["version"]["const"] == 2
     assert beehave.json_schema(version=3) == SCHEMA_DATA
 
 
-def test_a_released_version_2_document_still_matches_the_version_2_schema() -> None:
-    document = json.loads(RELEASED_V2.read_text(encoding="utf-8"))
+@pytest.mark.parametrize("release", V2_RELEASES)
+def test_a_document_of_every_release_that_wrote_version_2_matches_its_schema(
+    release: str,
+) -> None:
+    document = _released(release)
     version_2 = beehave.json_schema(version=2)
 
     assert document["version"] == 2
     assert schema_check.errors(document, version_2) == []
     assert schema_check.errors(document, schema_check.strict(version_2)) == []
+
+
+def test_the_kept_documents_show_what_version_2_gained() -> None:
+    def fields(release: str) -> set[str]:
+        document = _released(release)
+        terms = [t for e in document["edges"] for alternative in e["guard"] for t in alternative]
+        actions = [n for n in document["nodes"] if n["kind"] == "action"]
+        assert terms
+        assert actions
+        return set(document) | set.union(*map(set, terms)) | set.union(*map(set, actions))
+
+    added = {field for names in ADDED_IN_V2.values() for field in names}
+    assert not fields("0.5.0") & added
+    assert not fields("0.6.0") & added
+    assert fields("0.7.0") & added == set(ADDED_IN_V2["0.7.0"])
+    for release in ("0.8.0", "0.9.0", "0.10.0"):
+        assert fields(release) & added == added
+
+
+def test_the_fields_version_2_gained_are_optional_and_still_checked() -> None:
+    version_2 = beehave.json_schema(version=2)
+    document = _released("0.10.0")
+    term = next(a[0] for e in document["edges"] for a in e["guard"] if a)
+
+    document["phase_view"] = "none"
+    document["nodes"][1]["operator"] = "Landing"
+    term["text"] = 3
+    term["operator_label"] = 3
+
+    found = "\n".join(schema_check.errors(document, version_2))
+    for where in ("$.phase_view", "$.nodes[1].operator", ".text", ".operator_label"):
+        assert where in found
 
 
 def test_a_version_2_document_is_refused_by_the_version_3_schema() -> None:

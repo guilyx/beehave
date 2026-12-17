@@ -71,6 +71,15 @@ ports, notes and subtrees), the diff reports a move and names the action by
 its new path everywhere else; when several could pair up, it reports them as
 removed and added. Guard terms are matched by their condition key.
 
+A check that belongs to one node has that node's path in its key: the count
+of a loop is `RetryUntilSuccessful@mission/survey/RetryUntilSuccessful#3`.
+When a node above the loop is removed or renamed, the loop's path changes
+with the paths of the actions below it. The moved actions tell the diff
+where the loop went, so its count is still the same check, and
+`fewer than 3 attempts failed` is not reported as a guard removed and added.
+As for actions, this is only done when it is unambiguous: the check's old
+key is gone and its new key is new.
+
 Both graphs have [simplified guards](guards.md) unless you pass
 `--raw-guards`, which compares one edge per way through each tree. When a
 step is in both graphs and one only gains an alternative, the new
@@ -92,6 +101,23 @@ Two identical graphs score 1, and so do two empty ones.
 `-f markdown` writes a summary table and the changes as lists, for a
 pull-request comment. `-f json` writes a document (schema
 `beehave.graph-diff`, version 1) with the same content and both graph hashes.
+
+The diff and the [graph hash](output-formats.md#hashes) do not compare the
+same thing. The diff matches actions by path and compares a guard as a set
+of terms; the hash is over the graph as printed, and also reads the order
+of the actions, of the transitions and of the checks in a guard. Two trees
+that make the same two checks in the other order are "no change" with two
+hashes. The diff says so, in one line, instead of leaving two different
+hashes next to an empty result:
+
+```text
+no change
+note: the graph hashes differ: the hash also reads the order of the actions, of the transitions and of the checks in a guard, which this diff does not compare
+```
+
+In JSON this is `"only_hash_differs": true` next to `"changed": false`
+(`GraphDiff.only_hash_differs` in Python). It does not change the exit
+code: `--exit-code` is about `changed`.
 `--exit-code` exits with 3 when the graphs differ, so a CI job can flag a
 behaviour change:
 

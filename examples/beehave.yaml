@@ -7,6 +7,15 @@
 conditions:
   - Check
 
+# The actions the robot relies on to stay safe. `beehave lint` holds them to
+# more: a failure of one must not lead back to the nominal path
+# (`safety-fall-through`, an error) and must have a second line of defence.
+# The `kind: safety` further down is a tag for operators; it is this list
+# that lint reads.
+safety:
+  actions:
+    - LandNow
+
 # What the nodes mean to an operator. The graph keeps the names above; these
 # labels are shown with `beehave graph --labels operator`, and are always in
 # the JSON output next to the node names, with the phase, kind and target.

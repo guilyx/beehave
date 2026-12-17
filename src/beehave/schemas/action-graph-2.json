@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://guilyx.github.io/beehave/schema/action-graph-2.json",
   "title": "Beehave action graph, version 2",
-  "description": "What `beehave graph -f json` writes: the actions of a behavior tree, the transitions between them and the guards on those transitions. `version` is the major version. Within one major version fields are only added, so a reader must ignore the fields it does not know.",
+  "description": "What `beehave graph -f json` writes: the actions of a behavior tree, the transitions between them and the guards on those transitions. `version` is the major version. Within one major version fields are only added, so a reader must ignore the fields it does not know. Version 2 was written by Beehave 0.5 to 0.10 and gained fields on the way: `operator` and `operator_label` in 0.7, `phase_view` and `text` in 0.8. They are optional here, so a document of any of those releases is valid; a reader of version 2 must not rely on them.",
   "type": "object",
   "required": [
     "schema",
@@ -14,8 +14,7 @@
     "guards",
     "nodes",
     "edges",
-    "diagnostics",
-    "phase_view"
+    "diagnostics"
   ],
   "properties": {
     "schema": {
@@ -62,7 +61,7 @@
       "items": { "$ref": "#/definitions/diagnostic" }
     },
     "phase_view": {
-      "description": "The graph collapsed into the task phases of the project's ontology; `null` when no action has a phase.",
+      "description": "The graph collapsed into the task phases of the project's ontology; `null` when no action has a phase. Written since Beehave 0.8; absent from older documents.",
       "oneOf": [{ "$ref": "#/definitions/phase_view" }, { "type": "null" }]
     }
   },
@@ -110,7 +109,7 @@
         "location": { "$ref": "#/definitions/location" },
         "tree_node": { "$ref": "#/definitions/tree_node" },
         "operator": {
-          "description": "What the action means to an operator, from the project's ontology; `null` when the ontology has no entry for it.",
+          "description": "What the action means to an operator, from the project's ontology; `null` when the ontology has no entry for it. Written since Beehave 0.7; absent from older documents.",
           "oneOf": [{ "$ref": "#/definitions/operator" }, { "type": "null" }]
         }
       },
@@ -118,7 +117,7 @@
         "properties": { "kind": { "const": "action" } }
       },
       "then": {
-        "required": ["type", "ports", "notes", "subtrees", "location", "tree_node", "operator"]
+        "required": ["type", "ports", "notes", "subtrees", "location", "tree_node"]
       }
     },
     "operator": {
@@ -171,7 +170,7 @@
     "guard_term": {
       "description": "One check that must hold (`holds: true`) or must not hold. Two terms are about the same check, and always agree, only when they have the same `key` and the same `epoch`.",
       "type": "object",
-      "required": ["condition", "key", "epoch", "holds", "text", "tree_node", "operator_label"],
+      "required": ["condition", "key", "epoch", "holds", "tree_node"],
       "properties": {
         "condition": {
           "description": "How the tree names the check.",
@@ -188,12 +187,12 @@
         },
         "holds": { "type": "boolean" },
         "text": {
-          "description": "The term in the tree's words, already negated when `holds` is false: what the text output shows, e.g. `not IsBatteryOK`.",
+          "description": "The term in the tree's words, already negated when `holds` is false: what the text output shows, e.g. `not IsBatteryOK`. Written since Beehave 0.8; absent from older documents.",
           "type": "string"
         },
         "tree_node": { "$ref": "#/definitions/tree_node" },
         "operator_label": {
-          "description": "The term in the operator's words, already negated when `holds` is false; `null` when the ontology has no entry for the check.",
+          "description": "The term in the operator's words, already negated when `holds` is false; `null` when the ontology has no entry for the check. Written since Beehave 0.7; absent from older documents.",
           "type": ["string", "null"]
         }
       }

@@ -1,6 +1,13 @@
 # Phase 1: the action graph
 
-**Status:** in progress · **Format:** BehaviorTree.CPP v3 · **Output:** action graph
+!!! note "Historical document"
+
+    This is the specification Phase 1 was built from, released as 0.1.0. It
+    is kept for the record and is no longer updated, apart from its example
+    graph, which is regenerated with the others. For what Beehave does today,
+    see [The walk and node support](walk.md).
+
+**Status:** released in 0.1.0 · **Format:** BehaviorTree.CPP v3 · **Output:** action graph
 
 ## Problem
 

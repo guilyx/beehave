@@ -41,7 +41,7 @@ from beehave.ids import IdScheme, runtime_ids
 from beehave.live import DEFAULT_SYNC_PERIOD, TraceError, load_trace, parse_trace, replay
 from beehave.parsers import parse_file
 from beehave.parsers.pytrees import from_py_trees, load_py_trees
-from beehave.phases import require_phase_view
+from beehave.phases import phase_view, require_phase_view
 from beehave.render import FORMATS, Labels, View, to_html
 from beehave.render.html import normalise_origin
 from beehave.render.json import node_ref
@@ -421,7 +421,12 @@ def _graph(args: argparse.Namespace) -> int:
         output = f"graph {graph_hash(result.graph)}\ntree  {tree_hash(result.tree)}\n"
     else:
         html = args.format == "html"
-        if html or args.view == View.PHASES.value:
+        if args.format == "json":
+            # JSON has both views whatever --view says, and `null` for the phase
+            # view when there is none: nothing to require.
+            if args.view == View.PHASES.value:
+                _warn(phase_view(result.graph).diagnostics, quiet=args.quiet)
+        elif html or args.view == View.PHASES.value:
             _warn(_phases(args, result).diagnostics, quiet=args.quiet)
         labels = args.labels or (Labels.OPERATOR if html else Labels.NODE).value
         if html:
@@ -459,7 +464,8 @@ def _ids(args: argparse.Namespace) -> int:
     _warn(result.graph.diagnostics, quiet=args.quiet)
     scheme = IdScheme(args.scheme)
     nodes = runtime_ids(result.tree, scheme)
-    vertices = {v.node.path: v.id for v in result.graph.actions if v.node}
+    # An action or a parallel region; the two ends of a region's branches have no node.
+    vertices = {v.node.path: v.id for v in result.graph.vertices if v.node}
     if args.json:
         data = {
             "schema": "beehave.runtime-ids",

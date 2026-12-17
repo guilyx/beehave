@@ -12,6 +12,8 @@ from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
 
 from beehave._escape import text_lines
+from beehave.diagnostics import approximations
+from beehave.ids import node_refs
 from beehave.model import NodeKind
 from beehave.ontology import OntologyCoverage, ontology_coverage
 
@@ -20,9 +22,9 @@ if TYPE_CHECKING:
 
     from beehave.flatten import FlatTree
     from beehave.graph import ActionGraph
+    from beehave.ids import NodeRef
+    from beehave.model import Node
     from beehave.ontology import Ontology
-
-_BREAKAGE_CODES = frozenset({"approximated", "unknown-control", "unknown-decorator"})
 
 
 @dataclass(frozen=True)
@@ -39,7 +41,10 @@ class Stats:
         reduction: ``1 - actions / nodes``: how much smaller the view is.
         longest_guard: Terms in the longest guard, counted over all its alternatives.
         simplified_guards: Whether the guards were simplified and edges merged.
-        approximated: Node types Phase 1 could not model exactly, with counts.
+        approximated: The types of the nodes the graph is not exact around,
+            with how many nodes of each: the same nodes ``beehave lint`` and
+            the live tracker call approximated
+            (:func:`beehave.diagnostics.approximations`).
         ontology: How many actions and conditions the project's ontology
             labels, and which types it does not; ``None`` without an ontology.
     """
@@ -115,9 +120,9 @@ def compute_stats(tree: FlatTree, graph: ActionGraph, *, ontology: Ontology | No
     kinds = Counter(node.kind.value for node in tree.root.walk())
     nodes = sum(kinds.values())
     actions = len(graph.actions)
-    breakage = Counter(
-        d.node_type for d in graph.diagnostics if d.code in _BREAKAGE_CODES and d.node_type
-    )
+    by_path, _ = approximations(graph, tree)
+    types = {ref.path: node.type for node, ref in _placed(tree)}
+    breakage = Counter(types[path] for path in by_path if path in types)
     return Stats(
         tree=graph.tree,
         format=graph.format,
@@ -131,3 +136,14 @@ def compute_stats(tree: FlatTree, graph: ActionGraph, *, ontology: Ontology | No
         simplified_guards=graph.simplified,
         ontology=ontology_coverage(tree, graph) if ontology else None,
     )
+
+
+def _placed(tree: FlatTree) -> list[tuple[Node, NodeRef]]:
+    refs = node_refs(tree)
+    placed = []
+    stack: list[tuple[Node, tuple[int, ...]]] = [(tree.root, ())]
+    while stack:
+        node, at = stack.pop()
+        placed.append((node, refs[at]))
+        stack += [(child, (*at, index)) for index, child in enumerate(node.children)]
+    return placed

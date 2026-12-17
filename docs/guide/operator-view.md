@@ -274,11 +274,15 @@ terms, each with its `key` and `epoch`), whether the guards are simplified
 or raw (`guards`), the approximation flags (`diagnostics`) and the phase
 view.
 
-Beehave writes version 3. The schema of version 2, which Beehave 0.5 to 0.9
-wrote, is still shipped and published, unchanged, next to it
+Beehave writes version 3. The schema of version 2, which Beehave 0.5 to 0.10
+wrote, is still shipped and published next to it
 ([action-graph-2.json](https://guilyx.github.io/beehave/schema/action-graph-2.json),
 `beehave schema --document-version 2`, `beehave.json_schema(version=2)`): a
-document one of those releases wrote still validates against it. Version 1
+document one of those releases wrote validates against it. Version 2 gained
+fields without a new version: `operator` on nodes and `operator_label` on
+guard terms in 0.7, `phase_view` and `text` on guard terms in 0.8. The
+schema has those four as optional, so a reader of version 2 documents must
+not rely on them; everything else is required. Version 1
 documents (a guard as one flat list of terms) were written before any schema
 was published, so there is no `action-graph-1.json`.
 

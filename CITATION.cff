@@ -3,21 +3,23 @@ message: "If you use Beehave in your work, please cite it using these metadata."
 type: software
 title: "Beehave"
 abstract: >-
-  Beehave reads BehaviorTree.CPP behavior trees and shows only the actions a
-  robot can take, in order, with the conditions that lead to each one. It
-  turns BehaviorTree.CPP v3 XML into an action graph rendered as text,
-  Mermaid, Graphviz DOT or JSON.
+  Beehave reads robot behavior trees (BehaviorTree.CPP v3 and v4 XML, and
+  py_trees) and shows only the actions a robot can take, in order, with the
+  conditions that lead to each one. It turns a tree into an action graph
+  rendered as text, Mermaid, Graphviz DOT, JSON or a self-contained HTML page.
 authors:
   - given-names: Erwin
     family-names: Lejeune
 repository-code: "https://github.com/guilyx/beehave"
 url: "https://guilyx.github.io/beehave/"
 license: Apache-2.0
-version: 0.1.0.dev0
-date-released: "2026-10-14"
+# The release workflow sets these two (scripts/release.py citation).
+version: 0.11.1
+date-released: "2026-12-17"
 keywords:
   - behavior trees
   - BehaviorTree.CPP
+  - py_trees
   - robotics
   - ROS 2
   - static analysis

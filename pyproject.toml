@@ -5,7 +5,7 @@ build-backend = "uv_build"
 [project]
 # "beehave" is taken on PyPI; the import name and the CLI are still `beehave`.
 name = "beehave-bt"
-version = "0.11.0"
+version = "0.11.1"
 description = "Reads robot behavior trees (BehaviorTree.CPP v3 and v4, py_trees) and shows only the actions your robot can take, in order, with the conditions that lead to each one."
 readme = "README.md"
 license = "Apache-2.0"
@@ -63,13 +63,22 @@ test = [
   "hypothesis>=6.120",
   "syrupy>=4.8",
   "py_trees>=2.2",
+  # Cross-checks tests/schema_check.py against the reference validator. For the
+  # tests only: the package itself needs nothing but PyYAML.
+  "jsonschema>=4.0",
 ]
+# mypy checks the tests too, so it needs what they import.
 lint = [
   "ruff>=0.15",
   "mypy>=1.15",
   "types-PyYAML>=6.0",
   "prek>=0.5",
-  "py_trees>=2.2",
+  { include-group = "test" },
+]
+# The viewer in a headless browser (tests/integration/test_viewer_browser.py).
+# Not in `dev`: Chromium is a large download. CI has its own job for it.
+browser = [
+  "playwright>=1.49",
 ]
 docs = [
   "zensical>=0.0.70",
@@ -165,6 +174,6 @@ docstring-code-format = true
 [tool.mypy]
 python_version = "3.10"
 strict = true
-files = ["src", "tests", "experiments"]
+files = ["src", "tests", "experiments", "scripts"]
 warn_unreachable = true
 enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]

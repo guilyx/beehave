@@ -51,7 +51,7 @@ def to_text(
     notes = [(names[v.id], note) for v in graph.vertices for note in v.notes]
     if notes:
         lines += ["", "notes:"] + [f"  {name}: {note}" for name, note in notes]
-    return text_lines(lines)
+    return text_lines(lines) or "\n"
 
 
 def _phases(graph: ActionGraph, labels: Labels | str) -> str:
@@ -67,4 +67,4 @@ def _phases(graph: ActionGraph, labels: Labels | str) -> str:
         lines.append(f"{sources} {link} {names[arrow.target]}")
     lines += ["", "phases:"]
     lines += [f"  {p.label}: {', '.join(actions[a] for a in p.actions)}" for p in view.phases]
-    return text_lines(lines)
+    return text_lines(lines) or "\n"

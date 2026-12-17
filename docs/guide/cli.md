@@ -39,7 +39,7 @@ Builds the action graph of one tree.
 | `--kwargs JSON` | Arguments for the `--py-trees` function, as a JSON object, e.g. `'{"level": "all"}'`. |
 | `-f`, `--format FORMAT` | `text` (default), `mermaid`, `dot`, `json` or `html`. `html` is one self-contained page that draws the phase view and takes live status events ([the viewer](operator-view.md#the-viewer)); it needs phases, like `--view phases`. |
 | `--labels LABELS` | `node` (default): the names the tree uses. `operator`: the labels of the [ontology](configuration.md#operator-labels) in the config, where it has one, in the same guard formulas (`failure and (battery low or not GPS OK)`). Works with `--raw-guards`. JSON always has both; `html` starts with `operator` and has a button to switch. |
-| `--view VIEW` | `actions` (default): one box per action. `phases`: the graph collapsed into [phase visits](operator-view.md#the-phase-view), from the phases the ontology gives the actions. Fails with a message that says what to add when there is no ontology or no action has a phase. With `--raw-guards` the phase view is the same picture; only the transitions behind each arrow are the raw ones. JSON always has both. |
+| `--view VIEW` | `actions` (default): one box per action. `phases`: the graph collapsed into [phase visits](operator-view.md#the-phase-view), from the phases the ontology gives the actions. Fails with a message that says what to add when there is no ontology or no action has a phase. With `--raw-guards` the phase view is the same picture; only the transitions behind each arrow are the raw ones. JSON always has both: `-f json` never fails for want of phases, with or without `--view phases`, and writes `"phase_view": null` when there are none. |
 | `--allowed-origin ORIGIN` | `html`: the origin of the page that embeds this one in an `<iframe>`, such as `https://gcs.example`. The page then takes status events from its parent window at that origin only. Without it, any window that holds a reference to the page can send events ([Who can send events](operator-view.md#who-can-send-events)). |
 | `-o`, `--output FILE` | Write to a file instead of stdout. |
 | `--print-hash` | Print the graph hash and the tree hash instead of the graph ([Hashes](output-formats.md#hashes)). |
@@ -51,7 +51,13 @@ Builds the action graph of one tree.
 ## `beehave stats`
 
 Prints the Phase 1 metrics for one tree: node counts, actions, reduction,
-transitions, longest guard and the approximated node types. When the config
+transitions, longest guard and the approximated node types: the types of
+the nodes the graph is not exact around, with how many nodes of each. These
+are the nodes [`beehave lint`](lint.md#under-approximation) names under
+`approximated:` and the [live tracker](live-status.md) calls approximated: a
+node the walk drew the closest way it could (`approximated`), a custom node
+it had to guess (`unknown-control`, `unknown-decorator`), and a node that
+fails when it is ticked (`runtime-error`). When the config
 has an [ontology](configuration.md#operator-labels), it also says how many
 actions and conditions have an operator label, and which node types have
 none. `--json` prints
@@ -159,7 +165,7 @@ ReturnToLaunch
 Prints the JSON Schema (draft-07) of the document `beehave graph -f json`
 writes (version 3). `NAME` is the document; `action-graph` is the default
 and the only one for now. `-o FILE` writes it to a file.
-`--document-version 2` prints the schema of the documents Beehave 0.5 to 0.9
+`--document-version 2` prints the schema of the documents Beehave 0.5 to 0.10
 wrote. See [The JSON Schema](operator-view.md#the-json-schema) for what a
 version means.
 

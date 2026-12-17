@@ -651,6 +651,136 @@ def test_several_running_actions_are_all_in_the_state() -> None:
     ]
 
 
+WATCHED_BESIDE_A_LOOP = """
+<Parallel success_threshold="-1" failure_threshold="1">
+  <ReactiveFallback>
+    <Inverter><IsReady/></Inverter>
+    <Hold/>
+  </ReactiveFallback>
+  <KeepRunningUntilFailure>
+    <Parallel success_threshold="1" failure_threshold="1">
+      <Scan/>
+      <IsReady/>
+    </Parallel>
+  </KeepRunningUntilFailure>
+</Parallel>
+"""
+# uid: 1 Parallel, 2 ReactiveFallback, 3 Inverter, 4 IsReady, 5 Hold,
+#      6 KeepRunningUntilFailure, 7 Parallel, 8 Scan, 9 IsReady
+
+
+@BOTH
+@pytest.mark.parametrize("resets", [False, True], ids=["v3", "v4"])
+def test_a_branch_that_ended_unseen_is_not_judged_on_a_later_answer(
+    raw: bool, resets: bool
+) -> None:
+    # Found by the property test. Tick 1: IsReady holds, so the inner region
+    # succeeds on its second branch (a check: no status change says so) and
+    # halts Scan. Tick 2: IsReady no longer holds; the other branch of the
+    # outer region sees it first and halts Hold. Then the loop starts Scan
+    # again. The way there is "branch 2 and IsReady": true when it was taken,
+    # one tick ago, and false by the last answer.
+    track = tracker(WATCHED_BESIDE_A_LOOP, raw=raw)
+    assert not track.graph.diagnostics
+    idle = [(4, IDLE), (9, IDLE)] if resets else []
+
+    events = feed(
+        track,
+        (4, S),
+        (5, R),
+        (8, R),
+        (9, S),
+        (8, IDLE),
+        *idle,
+        (4, F),
+        (5, IDLE),
+        (8, R),
+        (9, F),
+        (8, IDLE),
+        (1, F),
+    )
+
+    assert not track.deviations
+    assert [(e.action, e.status) for e in events if e.action] == [
+        ("a1", "running"),
+        ("a2", "running"),
+        ("a2", "idle"),
+        ("a1", "idle"),
+        ("a2", "running"),
+        ("a2", "idle"),
+    ]
+    assert track.terminal == "FAILURE"
+    # The check is shown as it is: seen, with an answer that does not decide the step.
+    again = [e for e in events if e.action == "a2" and e.status == "running"][1]
+    assert [(check.label, check.seen) for check in again.checks] == [("IsReady", True)]
+
+
+def test_an_answer_that_never_agreed_still_rules_a_branch_out() -> None:
+    track = tracker(WATCHED_BESIDE_A_LOOP)
+
+    # As above, but IsReady never held: the inner region cannot have
+    # succeeded, so Scan cannot have been started again.
+    feed(track, (4, F), (8, R), (9, F), (8, IDLE), (8, R))
+
+    (deviation,) = track.deviations
+    assert deviation.reason is Reason.GUARD
+    assert deviation.message == "Parallel#2 -> Scan: the run shows that IsReady did not hold"
+
+
+TRIED_AGAIN = """
+<RetryUntilSuccessful num_attempts="3">
+  <Parallel success_threshold="-1" failure_threshold="1">
+    <ReactiveFallback>
+      <Sequence><IsReady/><Go/></Sequence>
+      <Hold/>
+    </ReactiveFallback>
+    <Scan/>
+  </Parallel>
+</RetryUntilSuccessful>
+"""
+# uid: 1 RetryUntilSuccessful, 2 Parallel, 3 ReactiveFallback, 4 Sequence,
+#      5 IsReady, 6 Go, 7 Hold, 8 Scan
+
+
+@BOTH
+def test_an_action_halted_by_its_region_does_not_follow_its_own_halted_edge(raw: bool) -> None:
+    # Found by the property test. Go fails and Hold takes over; Scan fails,
+    # which fails the region at once, and the region halts Hold. The retry
+    # starts the region again: Go, then Scan. Hold also has a halted edge to
+    # Go (IsReady holds again while it runs). Taken for that edge, the start
+    # of Go left the region as it was, and Scan could not start a second time.
+    track = tracker(TRIED_AGAIN, raw=raw)
+    assert not track.graph.diagnostics
+    hold = [e for e in track.graph.edges if e.source == "a2" and e.outcome is Outcome.HALTED]
+    assert [e.target for e in hold] == ["a1"]
+
+    events = feed(track, (5, S), (6, R), (8, R), (6, F), (7, R), (8, F), (7, IDLE), (6, R), (8, R))
+
+    assert not track.deviations
+    assert [(e.action, e.status) for e in events][-3:] == [
+        ("a2", "idle"),
+        ("a1", "running"),
+        ("a3", "running"),
+    ]
+    assert track.active_regions == {"r1": ("a1", "a3")}
+
+
+def test_an_action_halted_in_a_region_that_goes_on_follows_its_halted_edge() -> None:
+    # The same tree with a region that needs two failed branches: Scan's
+    # failure ends nothing, so Hold going idle is its own halted edge to Go.
+    lenient = TRIED_AGAIN.replace('failure_threshold="1"', 'failure_threshold="2"').replace(
+        'success_threshold="-1"', 'success_threshold="1"'
+    )
+    track = tracker(lenient)
+    assert not track.graph.diagnostics
+
+    events = feed(track, (5, F), (7, R), (8, R), (8, F), (5, S), (7, IDLE), (6, R))
+
+    assert not track.deviations
+    assert events[-1].action == "a1"
+    assert track.active_regions == {"r1": ("a1",)}
+
+
 def test_a_region_that_fails_halts_what_still_runs_in_it() -> None:
     track = tracker(f"<Fallback>{PARALLEL}<Land/></Fallback>")
     # uid: 1 Fallback, 2 Parallel, 3 Scan, 4 Fly, 5 Land
