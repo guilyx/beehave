@@ -1,4 +1,4 @@
-"""Every action graph shown in the README and the docs is real Beehave output.
+"""Every action graph shown in the docs and in the README of the examples is real Beehave output.
 
 Each ``mermaid`` block that starts with Beehave's front matter must equal what
 ``beehave graph <example> -f mermaid`` prints today. To refresh one, run that
@@ -17,7 +17,6 @@ from beehave.config import load_config
 from tests.helpers import EXAMPLES, ROOT
 
 PAGES = [
-    "README.md",
     "examples/README.md",
     "docs/index.md",
     "docs/guide/examples.md",

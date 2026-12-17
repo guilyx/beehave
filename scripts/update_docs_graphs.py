@@ -1,4 +1,4 @@
-"""Refresh the action graphs embedded in the README and the docs.
+"""Refresh the action graphs embedded in the docs and in the README of the examples.
 
 Every ``mermaid`` block whose ``%% Beehave action graph: <Tree>`` line names one
 of the examples is replaced with what Beehave prints for that example today.
@@ -21,7 +21,6 @@ import beehave
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGES = (
-    "README.md",
     "examples/README.md",
     "docs/index.md",
     "docs/guide/examples.md",

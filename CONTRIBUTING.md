@@ -175,7 +175,7 @@ tests/
 
 examples/             # aerial, mobile and manipulation trees, tested in tests/unit/test_examples.py
 experiments/          # spikes that are not part of the package (ltl/: temporal safety rules)
-scripts/              # the release script; refresh the graphs, the examples page and the brand assets of the docs
+scripts/              # the release script; refresh the graphs, the examples page, the README screenshots and the brand assets of the docs
 
 docs/
 ├── guide/            # user documentation
@@ -412,6 +412,9 @@ exist.
   do not update it.
 - Write short sentences and show real output. If you add an example, run it
   and paste what Beehave actually prints.
+- The screenshots at the top of the README are made by
+  `scripts/readme_hero.py` (it needs Playwright and Pillow); run it again
+  when the viewer changes how it looks.
 - **Design decisions are recorded as ADRs** in `docs/design/adr/`. A change to
   the architecture, the tree model, the walk, or the public API needs an ADR:
   copy `docs/design/adr/template.md`, take the next number, and open it as its

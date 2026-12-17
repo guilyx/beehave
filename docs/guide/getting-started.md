@@ -103,6 +103,7 @@ See [Configuration](configuration.md).
 
 ## Next steps
 
+- [Where it helps](where-it-helps.md): reviews, CI checks, migrations.
 - [Command line](cli.md): every option.
 - [Output formats](output-formats.md): what the JSON contains.
 - [Python API](python-api.md): use Beehave from code.
