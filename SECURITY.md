@@ -139,13 +139,41 @@ of actions, or thousands of checks in a row): give the job a timeout.
 
 Every release on PyPI is published from GitHub Actions with trusted
 publishing and carries PEP 740 attestations. The files attached to each
-GitHub Release are also signed with Sigstore; the `.sigstore.json` bundles
-next to them can be checked with:
+GitHub Release are also signed with Sigstore, and the `.sigstore.json`
+bundles are next to them.
+
+The signature is made by the `github-release` job of
+`.github/workflows/release.yml`, with the identity GitHub gives that
+workflow run. A release is normally made by a run that a push to `main`
+started (the run creates the version commit and the tag itself, and a tag
+pushed by the workflow's own token starts no second run). The identity is
+then the workflow **on the `main` branch**, not on the tag, and it is the
+same for every release:
 
 ```sh
 python -m pip install sigstore
 python -m sigstore verify github \
-  --cert-identity "https://github.com/guilyx/beehave/.github/workflows/release.yml@refs/tags/vX.Y.Z" \
+  --cert-identity "https://github.com/guilyx/beehave/.github/workflows/release.yml@refs/heads/main" \
   --bundle beehave_bt-X.Y.Z-py3-none-any.whl.sigstore.json \
   beehave_bt-X.Y.Z-py3-none-any.whl
 ```
+
+Only a release made by pushing a `vX.Y.Z` tag by hand is signed as
+`…/release.yml@refs/tags/vX.Y.Z`; no release so far was made that way.
+
+> **Not checked against a published bundle yet.** This recipe is read off
+> the workflow file. Earlier versions of this page gave `@refs/tags/vX.Y.Z`
+> for every release, which cannot verify a release made from `main`. If the
+> command fails, print the identity the bundle was signed with, compare it
+> with the workflow, and tell us:
+
+```sh
+jq -r '.verificationMaterial | (.certificate // .x509CertificateChain.certificates[0]) | .rawBytes' \
+  beehave_bt-X.Y.Z-py3-none-any.whl.sigstore.json \
+  | base64 -d | openssl x509 -inform der -noout -ext subjectAltName
+```
+
+Because the identity does not name the version, check the version another
+way: the file name, and the digest of the file against the one PyPI shows
+for that release. The signature tells you the file was built by this
+repository's release workflow on `main`; it does not tell you for which tag.

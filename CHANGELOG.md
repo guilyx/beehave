@@ -90,6 +90,11 @@ listed here under **Changed** or **Removed**.
   element, the parser's message or a line number. `SECURITY.md` and the
   subtrees guide now say what an include can reach and what a tree's author
   can learn from the errors; `SECURITY.md` also lists the limits above.
+- `SECURITY.md` gives the Sigstore identity that releases are really signed
+  with. A release is made by a workflow run on `main`, so the identity is
+  `…/release.yml@refs/heads/main`; the page said `@refs/tags/vX.Y.Z`, which
+  cannot verify any release made so far. The new recipe is read off the
+  workflow and says so; it also shows how to print the identity of a bundle.
 
 ### Fixed
 
