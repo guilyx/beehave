@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the idea. Beehave grows in phases, and each phase has a gate we must pass before the next one starts; see the [roadmap](https://github.com/guilyx/beehave/blob/main/docs/design/roadmap.md). Ideas for later phases are welcome: we label them and come back to them when that phase starts.
+        Thanks for the idea. The [roadmap](https://github.com/guilyx/beehave/blob/main/docs/design/roadmap.md) lists what is planned, track by track, and what each item needs first. Ideas that are not on it are welcome: we label them and agree on the approach here before any code.
 
         Not sure it is a feature yet? Start a thread in [Discussions](https://github.com/guilyx/beehave/discussions) instead.
 
@@ -38,7 +38,7 @@ body:
       label: Which roadmap phase does this belong to?
       description: Your best guess is fine; we will adjust it during triage.
       options:
-        - "Phase 1: action graph (current)"
+        - "Phase 1: action graph"
         - "Phase 2: guards and metrics"
         - "Phase 3: operator view"
         - "Phase 4: LTL checks (optional)"

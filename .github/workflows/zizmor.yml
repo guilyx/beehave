@@ -13,6 +13,9 @@ on:
       - ".github/workflows/**"
       - ".github/actions/**"
       - ".github/dependabot.yml"
+  # The online audits learn about new problems in the actions we already use.
+  schedule:
+    - cron: "41 4 * * 1" # Mondays, 04:41 UTC
   workflow_dispatch:
 
 permissions: {}

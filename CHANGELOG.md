@@ -22,7 +22,6 @@ listed here under **Changed** or **Removed**.
   wrote one (0.5.0 to 0.10.0; one of each is validated in the tests). A
   reader of version 2 must not rely on those four fields. Version 3, what
   Beehave writes, is unchanged.
-
 - `beehave stats` counts a node the walk reports with `runtime-error` (a
   loop preset without its flag port, a `Parallel` whose thresholds cannot be
   met…) under `approximated`, as `beehave lint` and the live tracker already
@@ -33,7 +32,6 @@ listed here under **Changed** or **Removed**.
   line of a tree with such a node changes; none of the example or public
   trees has one, so no pinned output changed. The LTL spike now lists
   unknown custom nodes and run-time errors among its assumptions.
-
 - `examples/beehave.yaml` lists `LandNow` under `safety: actions:`. It had
   `kind: safety` in the ontology only, which is a tag for operators and does
   not make a safety action, so with the examples' config the drone's gap was
@@ -135,7 +133,6 @@ listed here under **Changed** or **Removed**.
 - Version 2 documents were written by Beehave 0.5 to 0.10, not "0.5 to 0.9"
   as the 0.11.0 notes, the guides and `beehave.schema` said: 0.10.0 also
   writes `"version": 2`.
-
 - `beehave lint`: `fall-through` and `safety-fall-through` see through
   parallel regions. In 0.11.0 they stopped at a region's boundary, so three
   gaps were not reported: a failure that enters a region
@@ -339,8 +336,13 @@ listed here under **Changed** or **Removed**.
 - Python: `Diagnostic.path`, the stable path of the node a diagnostic of the
   walk is about. It is not in the JSON output.
 
-The graph hash, graph equality and `beehave diff` ignore operator labels, so
-none of them changes when a config gains an ontology.
+### Changed
+
+- Nothing released before changes incompatibly. One commit of this release is
+  marked as a breaking change: `NextAction.guard` and
+  `NextAction.operator_guard` are the formula as text instead of a tuple of
+  terms, also in `NextAction.to_dict()`. It reshaped `beehave.live` while it
+  was being written, and 0.9.0 is the first release that has `beehave.live`.
 
 ## [0.8.0] - 2026-12-16
 
@@ -396,8 +398,15 @@ none of them changes when a config gains an ontology.
   `PhaseEdge`, `View` and `to_html`; `Analysis.phase_view` and
   `ActionGraph.phases`.
 
-The graph hash, graph equality and `beehave diff` ignore operator labels and
-phases, so none of them changes when a config gains an ontology.
+### Changed
+
+- Nothing released before changes incompatibly. Two commits of this release
+  are marked as breaking changes: `PhaseEdge.guard` became a `beehave.Guard`
+  (and `PhaseEdge.exact` now says whether that guard is the whole condition),
+  and `beehave schema`, `beehave.json_schema()` and the schema's `$id` give
+  `action-graph-2.json` instead of a draft `action-graph-1.json`. Both
+  reshaped the phase view and the schema while they were being written, and
+  0.8.0 is the first release that has either.
 
 ## [0.7.0] - 2026-12-16
 
@@ -502,11 +511,6 @@ none of them changes when a config gains an ontology.
 
 ### Added
 
-- Bookkeeping actions: `bookkeeping:` in `beehave.yaml` lists actions that do
-  not act on the world (logging, blackboard helpers). They are left out of the
-  graph and the edges through them are joined up, so the next action named on
-  an edge is a real one. When one may fail, its result is a guard on those
-  edges (`LogMessage succeeded`); `never_fails: true` drops the guard.
 - Graph diff: `beehave diff OLD NEW` and `beehave.diff_graphs(old, new)`
   compare two action graphs, matching actions by stable path: actions added,
   removed, moved or changed, transitions added and removed, changed guards,

@@ -27,6 +27,6 @@ For output changes, mention the snapshot files you updated. -->
 - [ ] I reviewed every snapshot diff (if `--snapshot-update` was used).
 - [ ] The docs are updated for any user-visible change.
 - [ ] `CHANGELOG.md` has a line under `## [Unreleased]` (if users would notice).
-- [ ] The change stays within the current roadmap phase, or was agreed in the
-      linked issue.
+- [ ] The change fixes a bug, implements a roadmap item whose needs are met,
+      or was agreed in the linked issue.
 - [ ] Design changes come with an ADR in `docs/design/adr/`.

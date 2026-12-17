@@ -42,7 +42,7 @@ jobs:
           enable-cache: false
 
       - name: Build the site
-        run: uv run --locked --python 3.13 --group docs zensical build --clean
+        run: uv run --locked --python 3.13 --group docs zensical build --clean --strict
 
       - name: Upload the site
         if: ${{ github.ref == 'refs/heads/main' }}
