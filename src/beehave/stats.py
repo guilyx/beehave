@@ -1,8 +1,7 @@
-"""Pilot metrics for one tree.
+"""Metrics for one tree.
 
-These are the Phase 1 numbers from the design plan: how much smaller the graph
-is than the tree (size, reduction), how long the guards get, and which
-nodes Phase 1 could only approximate (breakage).
+How much smaller the graph is than the tree (size, reduction), how long the
+guards get, and which nodes the walk could only approximate (breakage).
 """
 
 from __future__ import annotations
@@ -107,7 +106,7 @@ class Stats:
 
 
 def compute_stats(tree: FlatTree, graph: ActionGraph, *, ontology: Ontology | None = None) -> Stats:
-    """Compute the pilot metrics for a flattened tree and its graph.
+    """Compute the metrics for a flattened tree and its graph.
 
     Args:
         tree: The flattened tree.

@@ -44,7 +44,7 @@ class Analysis:
 
     @cached_property
     def stats(self) -> Stats:
-        """The pilot metrics for this tree."""
+        """The metrics for this tree: size, reduction, longest guard, breakage."""
         return compute_stats(self.tree, self.graph, ontology=self.ontology)
 
     @cached_property

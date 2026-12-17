@@ -1,6 +1,6 @@
 """The action graph must agree with actually running the tree.
 
-Hypothesis generates random trees made of the node types Phase 1 models
+Hypothesis generates random trees made of the node types the walk models
 exactly, plus random values for every condition and random outcomes for every
 action. A small reference interpreter runs the tree; following the action graph
 with the same values must visit the same actions, in the same order, and end

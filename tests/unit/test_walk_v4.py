@@ -327,7 +327,7 @@ def test_wait_value_update_waits_then_ticks_its_child() -> None:
 
 def test_an_outcome_that_depends_on_skipped_siblings_is_reported() -> None:
     # After Visit, the loop returns SKIPPED; whether the Sequence then skips
-    # depends on whether A was skipped before it. Phase 1 draws one case.
+    # depends on whether A was skipped before it. The walk draws one case.
     g = graph(
         '<Sequence><A _skipIf="x"/>'
         '<LoopInt queue="{q}" if_empty="SKIPPED"><Visit/></LoopInt></Sequence>'

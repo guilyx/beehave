@@ -1140,7 +1140,7 @@ class _Walker:
                 else ("the loop is" if loops else "those edges are")
             )
             self._report(node, path, "approximated", f"{'; '.join(notes)}; {hidden} not shown yet")
-        # Phase 1 walks "tick it again" as if the child's own result went through.
+        # "Tick it again" is walked as if the child's own result went through.
         targets = {"SUCCESS": s, "FAILURE": f}
         return self._child(
             node, path, targets.get(on_success, s), targets.get(on_failure, f), k, ctx
@@ -1184,7 +1184,7 @@ class _Walker:
         k: _Target,
         ctx: _Ctx,
     ) -> _Target:
-        # Phase 1 folds the loop: after the child, the queue is taken as empty.
+        # The loop is folded: after the child, the queue is taken as empty.
         otherwise = node.ports.get("if_empty", "SUCCESS").strip().upper()
         empty = {"SUCCESS": s, "FAILURE": f, "SKIPPED": k}.get(otherwise, s)
         child = self._child(node, path, empty, f, empty, ctx)

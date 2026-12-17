@@ -1,4 +1,4 @@
-"""Pilot metrics (size, reduction, breakage) and the high-level API."""
+"""Metrics (size, reduction, breakage) and the high-level API."""
 
 from __future__ import annotations
 
