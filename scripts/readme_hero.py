@@ -14,6 +14,7 @@ Playwright and Pillow are not dependencies of Beehave; install them first::
 
 from __future__ import annotations
 
+import importlib
 import io
 import sys
 import tempfile
@@ -48,9 +49,10 @@ def _page() -> str:
 
 def main() -> int:
     """Write ``viewer-light.png`` and ``viewer-dark.png`` under ``docs/assets/readme/``."""
+    # Imported by name: neither is installed where mypy checks this folder.
     try:
-        from PIL import Image  # noqa: PLC0415
-        from playwright.sync_api import sync_playwright  # noqa: PLC0415
+        image_module = importlib.import_module("PIL.Image")
+        sync_playwright = importlib.import_module("playwright.sync_api").sync_playwright
     except ImportError as error:
         print(f"{error}: pip install playwright pillow", file=sys.stderr)
         return 1
@@ -61,8 +63,12 @@ def main() -> int:
         source.write_text(_page(), encoding="utf-8")
         browser = playwright.chromium.launch()
         for theme in ("light", "dark"):
+            # Reduced motion: the ring around the running action does not pulse, so
+            # two runs give the same picture.
             tab = browser.new_page(
-                viewport={"width": WIDTH, "height": 600}, device_scale_factor=SCALE
+                viewport={"width": WIDTH, "height": 600},
+                device_scale_factor=SCALE,
+                reduced_motion="reduce",
             )
             tab.goto(source.as_uri())
             tab.evaluate("theme => document.documentElement.dataset.theme = theme", theme)
@@ -77,7 +83,7 @@ def main() -> int:
             shot = tab.screenshot(full_page=True)
             tab.close()
             # A flat drawing: a small palette loses nothing and a third of the bytes.
-            image = Image.open(io.BytesIO(shot)).convert("RGB")
+            image = image_module.open(io.BytesIO(shot)).convert("RGB")
             target = TARGET_DIR / f"viewer-{theme}.png"
             image.quantize(COLOURS, dither=0).save(target, optimize=True)
             print(f"{target.relative_to(ROOT)}: {image.width}x{image.height}")
