@@ -13,8 +13,8 @@ import beehave
 from beehave.cli import main
 from beehave.config import load_config
 from beehave.graph import Outcome
-from beehave.render._common import phase_arrows, phase_edge_labels
 from beehave.render.json import to_dict
+from beehave.render.labels import phase_arrows, phase_edge_labels
 from tests.conftest import EXAMPLES, FIXTURES, ROOT, tree_xml
 from tests.guards import assignments
 from tests.integration.test_public_trees import NAV2_MODELS, V3_TREES, V4_TREES

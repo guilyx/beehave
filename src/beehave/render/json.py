@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from beehave.hashing import graph_hash
 from beehave.phases import phase_view
-from beehave.render._common import Labels, View
+from beehave.render.labels import Labels, View
 from beehave.schema import ACTION_GRAPH_VERSION
 
 if TYPE_CHECKING:

@@ -95,7 +95,7 @@ from beehave.graph import (
 )
 from beehave.ids import is_under, walk_nodes
 from beehave.model import NodeKind, Semantics
-from beehave.render._common import Labels, display_names, guard_label, outcome_label
+from beehave.render.labels import Labels, display_names, guard_label, outcome_label
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

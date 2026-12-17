@@ -30,7 +30,7 @@ from beehave.graph import (
 )
 from beehave.model import Node, NodeKind, Semantics
 from beehave.parsers import parse_string
-from beehave.render._common import display_names, edge_label
+from beehave.render.labels import display_names, edge_label
 from beehave.rules import RULES
 from beehave.simplify import simplify_guards
 from beehave.walk import build_graph

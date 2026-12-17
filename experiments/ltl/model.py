@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from beehave.diagnostics import INEXACT
 from beehave.graph import VertexKind
-from beehave.render._common import edge_label
+from beehave.render.labels import edge_label
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

@@ -25,7 +25,7 @@ from beehave.ontology import (
 )
 from beehave.parsers import parse_string
 from beehave.render import to_dot, to_json, to_mermaid, to_text
-from beehave.render._common import edge_label
+from beehave.render.labels import edge_label
 from beehave.walk import build_graph
 from tests.conftest import EXAMPLES, tree_xml
 

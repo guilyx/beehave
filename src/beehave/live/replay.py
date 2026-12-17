@@ -23,7 +23,7 @@ from beehave.live.tracker import (
     next_actions,
 )
 from beehave.live.wire import Encoder
-from beehave.render._common import Labels, display_names
+from beehave.render.labels import Labels, display_names
 from beehave.simplify import simplify_guards
 from beehave.walk import build_graph
 

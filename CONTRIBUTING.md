@@ -142,7 +142,7 @@ src/beehave/
 │   ├── trace.py      #    trace lines: a recorded run as JSON Lines
 │   └── replay.py     #    a trace through the tracker: timeline, events, frames
 ├── phases.py         # the phase view: the graph collapsed into phase visits
-├── render/           # 5. Render: text, Mermaid, DOT, JSON, HTML
+├── render/           # 5. Render: text, Mermaid, DOT, JSON, HTML; labels.py words vertices, guards and edges
 ├── viewer/           # the HTML viewer's template, style sheet and script (package data)
 ├── schema.py         # the JSON Schemas of the JSON output
 ├── schemas/          # the schema files (package data; a copy is served from docs/schema/)

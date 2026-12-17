@@ -61,7 +61,7 @@ from beehave.graph import BRANCH_END_OUTCOMES, FAILURE, START, SUCCESS, Outcome,
 from beehave.hashing import graph_hash
 from beehave.ids import is_under, walk_nodes
 from beehave.model import NodeKind, Semantics
-from beehave.render._common import Labels, display_names, edge_label
+from beehave.render.labels import Labels, display_names, edge_label
 from beehave.rules import (
     DEAD_BRANCH,
     FALL_THROUGH,

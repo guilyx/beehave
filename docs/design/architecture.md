@@ -174,6 +174,10 @@ Failure edges are always dashed and halted edges thick, so the graph still
 reads in greyscale and for colour-blind readers. A parallel region is drawn as
 a frame around its actions.
 
+How a vertex, a guard and a transition are worded is in one module,
+`beehave.render.labels`, which is public: the gap report, the replay and the
+live tracker write with it too, so an edge reads the same everywhere.
+
 Text, Mermaid and DOT show the tree's names, or the operator labels of the
 project's ontology with `labels="operator"`. The labels are an annotation on
 the graph, outside its hash; JSON always carries both. `analyze()` labels the
