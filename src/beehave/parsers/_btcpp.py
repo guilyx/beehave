@@ -191,7 +191,9 @@ def load_string(
 ) -> Document:
     """Parse XML held in memory with ``dialect``."""
     loader = Loader(dialect, config or Config())
-    loader.load_text(xml, source, Path(base_dir) if base_dir else Path.cwd(), top_level=True)
+    folder = Path(base_dir) if base_dir else Path.cwd()
+    loader.own_folders.append(folder.resolve())
+    loader.load_text(xml, source, folder, top_level=True)
     return loader.build()
 
 
@@ -242,6 +244,9 @@ class Loader:
     seen_files: set[Path] = field(default_factory=set)
     local_trees: list[str] = field(default_factory=list)
     ignored_builtins: set[str] = field(default_factory=set)
+    own_folders: list[Path] = field(default_factory=list)
+    """The folders the user pointed at: those of the input files, and the
+    packages. An include may leave them, but then says less when it fails."""
 
     # ------------------------------------------------------------- loading ---
 
@@ -252,21 +257,60 @@ class Loader:
         if resolved in self.seen_files:
             return
         self.seen_files.add(resolved)
+        if top_level:
+            self.own_folders.append(resolved.parent)
         try:
             data = path.read_bytes()
         except OSError as exc:
             msg = f"cannot read {path}: {exc.strerror}"
             raise ParseError(msg, included_from) from exc
-        self.load_text(data, source_name(path), path.parent, top_level=top_level)
+        elsewhere = not top_level and not any(
+            folder == resolved or folder in resolved.parents for folder in self._own_folders()
+        )
+        self.load_text(
+            data,
+            source_name(path),
+            path.parent,
+            top_level=top_level,
+            quiet_from=included_from if elsewhere else None,
+        )
+
+    def _own_folders(self) -> list[Path]:
+        return [*self.own_folders, *(Path(p).resolve() for p in self.config.packages.values())]
 
     def load_text(
-        self, data: str | bytes, source: str | None, base_dir: Path, *, top_level: bool
+        self,
+        data: str | bytes,
+        source: str | None,
+        base_dir: Path,
+        *,
+        top_level: bool,
+        quiet_from: SourceLocation | None = None,
     ) -> None:
-        root = read_xml(data, source)
+        """Read one file.
+
+        ``quiet_from`` is the ``<include>`` that led to a file outside the
+        folders the user pointed at. If that file is not a tree file, the
+        error does not say what it is instead: a tree from someone else could
+        otherwise read the top element, or the place of the first syntax
+        error, of any file on the machine.
+        """
+        try:
+            root = read_xml(data, source)
+            if root.tag != "root":
+                here = SourceLocation(source, root.line)
+                msg = f"expected <root> as the top element, found <{root.tag}>"
+                raise ParseError(msg, here)
+        except ParseError:
+            if quiet_from is None:
+                raise
+            msg = (
+                f"included file is not a behavior tree file: {source} (it is outside the "
+                "folders of the input files and of the packages, so the reason is not "
+                "shown; pass the file itself to see it)"
+            )
+            raise ParseError(msg, quiet_from) from None
         here = SourceLocation(source, root.line)
-        if root.tag != "root":
-            msg = f"expected <root> as the top element, found <{root.tag}>"
-            raise ParseError(msg, here)
         self._check_format(root, here)
         self._reject_py_trees(root, source)
 
@@ -404,6 +448,7 @@ class Loader:
             # A package path is final: anchor it now, so a relative package directory
             # (`packages: {pkg: .}`) is not re-read from the including file's folder.
             target = (directory / target).absolute()
+            self.own_folders.append(directory.resolve())
             where = f' (in package "{package}" at {source_name(directory)})'
         if not target.is_absolute():
             target = base_dir / target

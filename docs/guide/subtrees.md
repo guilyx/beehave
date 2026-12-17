@@ -39,6 +39,21 @@ Beehave follows all three.
 The path is relative to the including file. Includes can include other files,
 and each file is read once, so include cycles are harmless.
 
+An include is followed wherever it points, as in BT.CPP: out of the folder
+of the including file (`../subtrees/dock.xml`), to an absolute path, through
+a symbolic link. Beehave does not confine includes to a folder. That matters
+when the tree is not yours, for example in a CI job that analyses pull
+requests from forks: the author of the tree can find out whether a path
+exists and can be read on the runner (the error says `included file not
+found`, `Permission denied`, or something else), and any file there whose top
+element is `<root>` is read as a tree file and shows up in the output. For a
+file outside the folders of your input files and of your packages that is
+not a tree file, the error says only `included file is not a behavior tree
+file`: not its top element, not where its syntax breaks. Pass such a file as
+an input itself to see the reason. Run untrusted trees in a job that has no
+secrets to read; see the
+[security policy](https://github.com/guilyx/beehave/blob/main/SECURITY.md#what-a-tree-file-can-make-beehave-read).
+
 ### `<include ros_pkg="…" path="…"/>`
 
 ```xml
@@ -65,7 +80,8 @@ packages:
   my_robot_bt: src/my_robot_bt
 ```
 
-As in BT.CPP, an absolute `path` ignores `ros_pkg`, with a warning. Includes in
+As in BT.CPP, an absolute `path` ignores `ros_pkg`, with a warning, and a
+`path` with `..` in it can leave the package. Includes in
 other forms, such as AutoAPMS's `<include autoapms="…"/>`, are reported and
 skipped.
 

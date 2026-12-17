@@ -378,3 +378,81 @@ def test_a_relative_path_is_named_as_it_was_given(
     document = parse_file("../trees/main.xml")
 
     assert _files(document) == {"../trees/main.xml", "../trees/../subtrees/dock.xml"}
+
+
+# ------------------------------------- includes that leave the project ---
+
+
+def _including(tmp_path: Path, target: str, attrs: str = "") -> Path:
+    return write(
+        tmp_path / "proj" / "main.xml",
+        f'<root><include {attrs}path="{target}"/><BehaviorTree ID="M"><A/></BehaviorTree></root>',
+    )
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "root:x:0:0:root:/root:/bin/bash\n",  # not XML at all
+        "<Secrets>\n<Token value='hunter2'/>\n</Secrets>",  # XML, but not a tree file
+        "<!DOCTYPE fontconfig SYSTEM 'urn:fontconfig:fonts.dtd'><fontconfig/>",
+        '<?xml version="1.0" encoding="UTF-7"?><root/>',
+        "<root><BehaviorTree ID='X'>\n\n<broken",
+    ],
+)
+def test_an_include_outside_the_project_that_is_not_a_tree_file_says_nothing_about_it(
+    content: str, tmp_path: Path
+) -> None:
+    outside = write(tmp_path / "elsewhere" / "secret.conf", content)
+    main = _including(tmp_path, str(outside))
+
+    with pytest.raises(ParseError) as info:
+        parse_file(main)
+
+    message = str(info.value)
+    assert message.startswith(f"{main.as_posix()}:1: included file is not a behavior tree file")
+    for leaked in ("Secrets", "fontconfig", "DOCTYPE", "invalid token", "encoding", "found <"):
+        assert leaked not in message
+    assert "secret.conf:" not in message  # no line of the other file
+
+
+def test_a_relative_include_that_leaves_the_project_is_as_quiet(tmp_path: Path) -> None:
+    write(tmp_path / "elsewhere" / "secret.conf", "<Secrets/>")
+
+    with pytest.raises(ParseError, match="is not a behavior tree file") as info:
+        parse_file(_including(tmp_path, "../elsewhere/secret.conf"))
+    assert "Secrets" not in str(info.value)
+
+
+def test_a_package_include_that_leaves_the_package_is_as_quiet(tmp_path: Path) -> None:
+    write(tmp_path / "elsewhere" / "secret.conf", "<Secrets/>")
+    main = _including(tmp_path, "../elsewhere/secret.conf", 'ros_pkg="my_robot_bt" ')
+    (tmp_path / "bt").mkdir()
+    config = Config(packages={"my_robot_bt": tmp_path / "bt"})
+
+    with pytest.raises(ParseError, match="is not a behavior tree file") as info:
+        parse_file(main, config=config)
+    assert "Secrets" not in str(info.value)
+
+
+def test_a_broken_include_inside_the_project_or_a_package_still_says_why(tmp_path: Path) -> None:
+    write(tmp_path / "proj" / "sub" / "dock.xml", "<Secrets>\n</Secrets>")
+    write(tmp_path / "bt" / "trees" / "dock.xml", "<root>\n<BehaviorTree")
+    config = Config(packages={"my_robot_bt": tmp_path / "bt"})
+
+    with pytest.raises(ParseError, match=r"sub/dock\.xml:1: expected <root>.*found <Secrets>"):
+        parse_file(_including(tmp_path, "sub/dock.xml"))
+    with pytest.raises(ParseError, match=r"trees/dock\.xml:2: not well-formed XML"):
+        parse_file(_including(tmp_path, "trees/dock.xml", 'ros_pkg="my_robot_bt" '), config=config)
+
+
+def test_a_tree_file_outside_the_project_is_still_included(tmp_path: Path) -> None:
+    # No containment: trees/ including ../subtrees/dock.xml is a common layout.
+    write(tmp_path / "subtrees" / "dock.xml", DOCK.replace(' BTCPP_format="4"', ""))
+    main = write(
+        tmp_path / "trees" / "main.xml",
+        '<root main_tree_to_execute="M"><include path="../subtrees/dock.xml"/>'
+        '<BehaviorTree ID="M"><SubTree ID="Dock"/></BehaviorTree></root>',
+    )
+
+    assert actions(main) == ["PlanToDock", "DockRobot"]

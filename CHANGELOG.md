@@ -82,6 +82,14 @@ listed here under **Changed** or **Removed**.
   what an embedding page should do. A text of many events is drawn once and
   messages are drawn at most once per frame, so a flood of events no longer
   freezes the page. The JavaScript API is unchanged.
+- An `<include>` still goes wherever it points (containment would break
+  trees that include `../subtrees/x.xml`), but it says less about files that
+  are not yours. For an included file outside the folders of the input files
+  and of the packages, that is not XML or whose top element is not `<root>`,
+  the error is `included file is not a behavior tree file`, without the top
+  element, the parser's message or a line number. `SECURITY.md` and the
+  subtrees guide now say what an include can reach and what a tree's author
+  can learn from the errors; `SECURITY.md` also lists the limits above.
 
 ### Fixed
 

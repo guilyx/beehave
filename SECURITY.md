@@ -52,19 +52,88 @@ problem publicly. We aim to do so within 90 days of the report.
 ## Scope
 
 Beehave reads files that may come from other people: BehaviorTree.CPP XML
-(and every file it `<include>`s) and `beehave.yaml`. It writes text, Mermaid,
-DOT and JSON that may be rendered in a browser. In scope, for example:
+(and every file it `<include>`s), `beehave.yaml` and recorded traces. It
+writes text, Markdown, Mermaid, DOT, JSON and an HTML page that may be shown
+on a terminal, in a pull-request comment or in a browser. In scope, for
+example:
 
 - crashes, hangs or excessive memory use caused by a crafted tree or config
   file (Beehave is meant to refuse DTDs and entity tricks outright);
 - reading files the user did not ask for;
 - output that injects markup or script when a generated Mermaid or DOT
-  diagram is rendered;
+  diagram, Markdown report or HTML page is rendered, or control sequences
+  when text output is printed;
 - problems in our release pipeline or GitHub Actions workflows.
 
 Out of scope: vulnerabilities in BehaviorTree.CPP itself or in the robots that
 run the trees, and issues that require an attacker to already control the
 machine running Beehave.
+
+### What a tree file can make Beehave read
+
+An `<include>` is followed wherever it points, as BehaviorTree.CPP does: a
+relative path that leaves the folder of the including file
+(`../subtrees/dock.xml` is a common layout), an absolute path, a path
+through a symbolic link, and a `ros_pkg` path with `..` in it. Beehave does
+not confine includes to a folder. Only regular files are opened, each one
+once, and nothing is ever written or run. If you analyse a tree from someone
+you do not trust (a pull request from a fork), this is what its author can
+learn about the machine, through the output and the error message:
+
+- **Whether a path exists and can be read.** A missing file is `included
+  file not found`, an unreadable one `cannot read …: Permission denied`, and
+  anything else was there and readable.
+- **The content of files that are tree files.** A file whose top element is
+  `<root>` is read as a tree file wherever it is: its trees are merged into
+  the document and show up in the output, and an error in it is reported
+  with its line, like an error in any tree.
+- **Nothing else about a file outside the folders you pointed at.** When an
+  included file is outside the folders of the input files and of the
+  packages (`packages:` in the config, `--package`, or a sourced ROS
+  workspace for that `ros_pkg`), and it is not XML or its top element is not
+  `<root>`, the error is `included file is not a behavior tree file`,
+  without the top element, the parser's message or a line number. Inside
+  those folders the error says what is wrong and where.
+
+So run Beehave on untrusted trees in a job that holds no secrets and can
+read nothing it should not: a container, or a CI job without credentials.
+
+### What ends up in the output
+
+File names in locations are written relative to the current folder when the
+file is under it; a file outside it keeps its absolute path, which then
+appears in the JSON document, in the HTML page and in messages. Run Beehave
+from a folder that holds every file it reads before you publish its output.
+
+Names, labels, port values and messages from a tree, a config or a trace are
+data. In text output and in warnings, control characters in them are written
+out (`\n`, `\x1b`), so they cannot drive a terminal or start a line of a CI
+log. In Mermaid and DOT they only appear inside quoted labels, and in a
+one-line comment. In the Markdown reports names are code spans and messages
+are escaped, so a tree cannot add a heading, a link, an image, HTML or a
+mention to a pull-request comment. In the HTML page they are embedded as
+JSON and written as text. JSON output escapes what JSON escapes; C1 control
+characters (U+0080 to U+009F) are valid in JSON strings and are written as
+they are, so do not print untrusted JSON to a terminal that obeys them.
+
+### Limits
+
+A crafted input is bounded rather than trusted to be small:
+
+| What | Limit | When it is reached |
+| --- | --- | --- |
+| Nodes of a tree once its subtrees are inlined | 100,000 (`max_nodes`) | `FlattenError` |
+| Steps of the search for transitions, over one graph | 1,000,000 (`max_steps`) | the graph is truncated, with a `too-many-paths` warning |
+| Guarded transitions out of one action outcome | 1,024 (`max_paths`) | the same warning |
+| Elements nested in one XML file | 256 | `ParseError` |
+| Checks in a guard that is simplified | 16 (`max_guard_atoms`) | the guard is left as it is, with a note |
+| Periodic HELLO and STATE pairs in the frames of a replay | 10,000 | a longer gap gets one pair |
+| Deviations a live tracker keeps | 10,000 (`max_deviations`) | the oldest are dropped, and counted |
+| Unknown ids a live tracker lists | 1,000 | further ones are counted |
+
+There is no limit on the size of an input file, and the time of `lint` and of
+the JSON output grows faster than the size of a very large tree (thousands
+of actions, or thousands of checks in a row): give the job a timeout.
 
 ## Verifying releases
 
