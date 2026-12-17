@@ -10,6 +10,8 @@ listed here under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+## [0.11.2] - 2026-12-17
+
 ### Changed
 
 - File names in locations (`location.file` in the JSON documents and in the
@@ -765,7 +767,8 @@ BehaviorTree.CPP v3 and v4 and for py_trees.
   metrics recorded in the docs; on 39 public v4 trees, with v3/v4 pairs that
   must give the same graph; and on the py_trees demos.
 
-[Unreleased]: https://github.com/guilyx/beehave/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/guilyx/beehave/compare/v0.11.2...HEAD
+[0.11.2]: https://github.com/guilyx/beehave/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/guilyx/beehave/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/guilyx/beehave/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/guilyx/beehave/compare/v0.9.0...v0.10.0
