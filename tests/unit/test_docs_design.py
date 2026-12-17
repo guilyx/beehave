@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
+import argparse
 import re
 
-import pytest
-
-from beehave.cli import main
+from beehave.cli import _parser
 from beehave.parsers import btcpp_v3
 from tests.conftest import ROOT
 
@@ -50,13 +49,15 @@ def test_the_page_explains_every_code_the_walk_reports() -> None:
         assert f"| `{code}` |" in WALK, code
 
 
-def test_the_architecture_page_lists_every_cli_command(capsys: pytest.CaptureFixture[str]) -> None:
+def test_the_architecture_page_lists_every_cli_command() -> None:
     architecture = (ROOT / "docs" / "design" / "architecture.md").read_text(encoding="utf-8")
     listed = re.search(r"\(`beehave ([a-z| \n]+)`\)", architecture)
     assert listed is not None
-    with pytest.raises(SystemExit):
-        main(["--help"])
-    commands = re.findall(r"^    ([a-z]+) ", capsys.readouterr().out, re.MULTILINE)
+    # Read the commands from the parser, not from the help text: Python 3.14 colours it.
+    subparsers = [
+        action for action in _parser()._actions if isinstance(action, argparse._SubParsersAction)
+    ]
+    commands = list(subparsers[0].choices)
 
     assert len(commands) >= 8
     assert set(listed[1].replace("\n", " ").split(" | ")) == set(commands)
