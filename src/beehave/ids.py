@@ -36,6 +36,8 @@ from typing import TYPE_CHECKING
 from beehave.model import NodeKind
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from beehave.flatten import FlatTree
     from beehave.model import Node, SourceLocation
 
@@ -151,26 +153,45 @@ def runtime_ids(flat: FlatTree, scheme: IdScheme = IdScheme.BTCPP_V4) -> dict[in
     """
     refs = node_refs(flat)
     nodes: dict[int, RuntimeNode] = {}
-
-    def visit(node: Node, at: TreePath, parent: int | None) -> None:
-        ref = refs[at]
+    for node, at, ref in walk_nodes(flat, refs):
         own = ref.runtime_id(scheme)
-        is_subtree = node.kind is NodeKind.SUBTREE
         nodes[own] = RuntimeNode(
             own,
             ref,
-            parent,
+            refs[at[:-1]].runtime_id(scheme) if at else None,
             node.kind,
             node.type,
             node.name,
-            node.ref if is_subtree else None,
+            node.ref if node.kind is NodeKind.SUBTREE else None,
             node.location,
         )
-        for index, child in enumerate(node.children):
-            visit(child, (*at, index), own)
-
-    visit(flat.root, (), None)
     return nodes
+
+
+def walk_nodes(
+    flat: FlatTree, refs: dict[TreePath, NodeRef] | None = None
+) -> Iterator[tuple[Node, TreePath, NodeRef]]:
+    """Yield every node of a flattened tree with its tree path and its identifiers.
+
+    In pre-order, the order of the runtime ids: a node, then its children.
+
+    Args:
+        flat: The instantiated tree.
+        refs: The result of :func:`node_refs` for it, when the caller has it already.
+    """
+    refs = node_refs(flat) if refs is None else refs
+    stack: list[tuple[Node, TreePath]] = [(flat.root, ())]
+    while stack:
+        node, at = stack.pop()
+        yield node, at, refs[at]
+        stack.extend(
+            (child, (*at, index)) for index, child in reversed(tuple(enumerate(node.children)))
+        )
+
+
+def is_under(path: str, ancestor: str) -> bool:
+    """Whether the stable path ``path`` names ``ancestor`` or a node below it."""
+    return path == ancestor or path.startswith(ancestor + "/")
 
 
 def _runtime_path(node: Node, prefix: str, uid: int) -> str:
@@ -209,4 +230,13 @@ def _escape(segment: str) -> str:
     return segment.replace("%", "%25").replace("/", "%2F").replace("#", "%23")
 
 
-__all__ = ["IdScheme", "NodeRef", "RuntimeNode", "TreePath", "node_refs", "runtime_ids"]
+__all__ = [
+    "IdScheme",
+    "NodeRef",
+    "RuntimeNode",
+    "TreePath",
+    "is_under",
+    "node_refs",
+    "runtime_ids",
+    "walk_nodes",
+]

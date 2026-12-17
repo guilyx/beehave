@@ -59,7 +59,7 @@ from beehave.config import Config
 from beehave.diagnostics import TRUNCATED, UNKNOWN_NODES, Severity, approximated_paths
 from beehave.graph import FAILURE, START, SUCCESS, Outcome, VertexKind
 from beehave.hashing import graph_hash
-from beehave.ids import node_refs
+from beehave.ids import is_under, walk_nodes
 from beehave.model import NodeKind, Semantics
 from beehave.render._common import Labels, display_names, edge_label
 from beehave.rules import (
@@ -452,8 +452,7 @@ class _Analysis:
         self.findings: list[Finding] = []
         self.notes: list[str] = []
         self.dead: list[str] = []
-        refs = node_refs(tree)
-        self.nodes = [(node, at, refs[at].path) for node, at in _nodes(tree.root, ())]
+        self.nodes = [(node, at, ref.path) for node, at, ref in walk_nodes(tree)]
         self.paths = {at: path for _, at, path in self.nodes}
         # The nodes the graph is not exact around: one definition, shared with
         # `beehave stats` and the live tracker (beehave.diagnostics).
@@ -599,7 +598,7 @@ class _Analysis:
     def guessed(self, vertex: Vertex) -> bool:
         """Whether the action sits under a custom node of unknown behaviour."""
         path = _path(vertex)
-        return path is not None and any(_under(path, unknown) for unknown in self.unknown)
+        return path is not None and any(is_under(path, unknown) for unknown in self.unknown)
 
     def is_safety(self, vertex: Vertex) -> bool:
         return bool({vertex.type, vertex.label} & self.config.safety)
@@ -636,7 +635,7 @@ class _Analysis:
         if whole_tree or self.truncated:
             rests_on = list(self.approximated)
         else:
-            rests_on = [a for a in self.approximated if any(_under(p, a) for p in involved)]
+            rests_on = [a for a in self.approximated if any(is_under(p, a) for p in involved)]
         if self.truncated:
             rests_on.append("(too many paths: some transitions are not shown)")
         self.findings.append(
@@ -675,7 +674,7 @@ def _masks(a: _Analysis) -> list[tuple[Node, str, list[Edge]]]:
         if forced:
             # Actions, and regions with the ends of their branches: a failure
             # that only ends a branch has not left the decorator.
-            inside = {v.id for v in a.graph.vertices if v.node and _under(v.node.path, path)}
+            inside = {v.id for v in a.graph.vertices if v.node and is_under(v.node.path, path)}
             inside |= {v.id for v in a.graph.vertices if v.region in inside}
         elif node.semantics is Semantics.INVERTER:
             # Directly over an action: a parallel region is not one.
@@ -708,7 +707,7 @@ def _dead_branch(a: _Analysis) -> None:
             needs, verb = 1, "fail"
         else:
             continue
-        if node.kind is not NodeKind.CONTROL or any(_under(a.paths[at], d) for d in a.dead):
+        if node.kind is not NodeKind.CONTROL or any(is_under(a.paths[at], d) for d in a.dead):
             continue
         blocker = next((i for i, c in enumerate(node.children) if not _outcomes(c)[needs]), None)
         if blocker is None or blocker == len(node.children) - 1:
@@ -876,7 +875,7 @@ def _unreachable(a: _Analysis) -> None:
     if a.enabled(UNREACHABLE_ACTION):
         for vertex in a.graph.actions:
             path = _path(vertex)
-            if vertex.id in a.reachable or (path and any(_under(path, d) for d in a.dead)):
+            if vertex.id in a.reachable or (path and any(is_under(path, d) for d in a.dead)):
                 continue
             a.report(
                 UNREACHABLE_ACTION,
@@ -1079,19 +1078,8 @@ _GRAPH_CHECKS: tuple[Callable[[_Analysis], None], ...] = (
 # --------------------------------------------------------------- helpers ---
 
 
-def _nodes(node: Node, at: TreePath) -> Iterator[tuple[Node, TreePath]]:
-    yield node, at
-    for index, child in enumerate(node.children):
-        yield from _nodes(child, (*at, index))
-
-
 def _step(edge: Edge) -> _Step:
     return edge.source, edge.outcome, edge.branch, edge.target
-
-
-def _under(path: str, ancestor: str) -> bool:
-    """Whether ``path`` is ``ancestor`` or a node below it."""
-    return path == ancestor or path.startswith(ancestor + "/")
 
 
 def _label(node: Node) -> str:

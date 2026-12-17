@@ -71,7 +71,7 @@ from beehave.graph import (
 )
 from beehave.hashing import tree_hash
 from beehave.ids import node_refs
-from beehave.model import Node, NodeKind, Semantics
+from beehave.model import Node, NodeKind, Semantics, display_value
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -1188,7 +1188,7 @@ class _Walker:
         otherwise = node.ports.get("if_empty", "SUCCESS").strip().upper()
         empty = {"SUCCESS": s, "FAILURE": f, "SKIPPED": k}.get(otherwise, s)
         child = self._child(node, path, empty, f, empty, ctx)
-        queue = _display(node.ports.get("queue", "queue"))
+        queue = display_value(node.ports.get("queue", "queue"))
         has_items = Condition(
             f"{node.type}@{self.refs[path].path}", f"{queue} has items", node=self.refs[path]
         )
@@ -1204,7 +1204,7 @@ class _Walker:
             self._error(node, path, f"no port '{port}' holds the flag; it is never set")
             flag: Condition | None = None
         else:
-            flag = self._at(_script(_display(value)), path)
+            flag = self._at(_script(display_value(value)), path)
         done = s if node.options.get("exit", "success") == "success" else f
         # The flag is checked before each tick of the child: when the child
         # starts, on every tick while it runs, and before each new pass.
@@ -1711,20 +1711,13 @@ def _script(code: str) -> Condition:
 def _updated(node: Node, path: str) -> Condition:
     # Each node remembers the version of the entry it saw last, so the check
     # belongs to the node: two nodes watching one entry are two conditions.
-    entry = _display(node.ports.get("entry", "entry"))
+    entry = display_value(node.ports.get("entry", "entry"))
     return Condition(f"{node.type}@{path}", f"{entry} updated")
 
 
 def _equals(left: str, right: str) -> Condition:
-    a, b = _display(left), _display(right)
+    a, b = display_value(left), display_value(right)
     return Condition(f"{left} == {right}", f"{a} == {b}", f"{a} != {b}")
-
-
-def _display(value: str) -> str:
-    value = value.strip()
-    if len(value) > 2 and value[0] == "{" and value[-1] == "}":
-        return value[1:-1]
-    return value
 
 
 def _positive(value: str | None) -> bool:

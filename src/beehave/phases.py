@@ -322,13 +322,10 @@ def _with_regions(
         actions inside each region.
     """
     name_of = dict(of_action)
-    outer = {vertex.id: vertex.region for vertex in graph.vertices}
     inside: dict[str, list[str]] = {region.id: [] for region in graph.regions}
     for vertex in graph.actions:
-        around = vertex.region
-        while around is not None:  # an action is in every region around it
+        for around in graph.regions_around(vertex.id):  # an action is in every region around it
             inside[around].append(vertex.id)
-            around = outer[around]
     split = []
     for region in graph.regions:  # in document order: a region before those inside it
         names = {of_action.get(action) for action in inside[region.id]}
@@ -336,7 +333,7 @@ def _with_regions(
         if not names:
             # A region that runs no action (its branches only wait) goes
             # with the region around it.
-            name = name_of.get(outer[region.id] or "")
+            name = name_of.get(graph.vertex(region.id).region or "")
         if name is None:
             split.append(region.id)
             continue
@@ -434,7 +431,7 @@ def _diagnostics(
             dict.fromkeys(
                 of_action.get(vertex.id, "none")
                 for vertex in graph.actions
-                if _is_inside(graph, vertex.region, region_id)
+                if region_id in graph.regions_around(vertex.id)
             )
         )
         what = (
@@ -456,14 +453,6 @@ def _diagnostics(
             )
         )
     return tuple(diagnostics)
-
-
-def _is_inside(graph: ActionGraph, region: str | None, outer: str) -> bool:
-    while region is not None:
-        if region == outer:
-            return True
-        region = graph.vertex(region).region
-    return False
 
 
 __all__ = ["Phase", "PhaseEdge", "PhaseView", "phase_view", "require_phase_view"]

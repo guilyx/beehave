@@ -82,7 +82,7 @@ from typing import TYPE_CHECKING, Any
 
 from beehave.diagnostics import INEXACT, approximations
 from beehave.graph import FAILURE, SKIPPED, START, SUCCESS, ActionGraph, Outcome, VertexKind
-from beehave.ids import node_refs
+from beehave.ids import is_under, walk_nodes
 from beehave.model import NodeKind, Semantics
 from beehave.render._common import Labels, display_names, guard_label, outcome_label
 from beehave.walk import plain_condition, writes_blackboard
@@ -645,7 +645,7 @@ class Tracker:
         a region inside another one is listed under both.
         """
         return {
-            region: tuple(v for v in self._running if region in self._around(v))
+            region: tuple(v for v in self._running if region in self.graph.regions_around(v))
             for region in self._active
         }
 
@@ -842,7 +842,7 @@ class Tracker:
             self._emit(events, t, vertex, new, step)
         elif previous is Status.RUNNING:  # halted: it stops without a result
             self._running.remove(vertex)
-            halted_with = self._over.intersection(self._around(vertex))
+            halted_with = self._over.intersection(self.graph.regions_around(vertex))
             if self._doomed.pop(vertex, None) is None and not halted_with:
                 # What starts next follows a halted edge. The checks that
                 # halted it were made just before: they are kept. Not so when
@@ -1002,15 +1002,6 @@ class Tracker:
 
     # ------------------------------------------------- routes in the graph ---
 
-    def _around(self, vertex: str) -> tuple[str, ...]:
-        """The parallel regions a vertex is in, innermost first."""
-        regions = []
-        region = self._region_of.get(vertex)
-        while region is not None:
-            regions.append(region)
-            region = self._region_of.get(region)
-        return tuple(regions)
-
     def _routes(self, target: str, live: list[str], *, terminal: bool) -> Iterator[_Route]:
         """Every way the graph gives from where the run is to ``target``, likeliest first."""
         # 1. From something that ended: its edges for that outcome. An action
@@ -1019,7 +1010,9 @@ class Tracker:
         for end in reversed(self._ends):
             sources = [end.vertex]
             if end.outcome is Outcome.HALTED:
-                sources += [r for r in self._around(end.vertex) if not self._runs_in(r, live)]
+                sources += [
+                    r for r in self.graph.regions_around(end.vertex) if not self._runs_in(r, live)
+                ]
             for index, source in enumerate(sources):
                 for hop in self._out.get(source, ()):
                     if hop.outcome is end.outcome and hop.branch is None:
@@ -1037,8 +1030,12 @@ class Tracker:
         # 3. A halted edge of an action that still runs, or of a region around
         #    it: a reactive node starts the next action, then halts the old one.
         for vertex in live:
-            for index, source in enumerate((vertex, *self._around(vertex))):
-                doomed = [v for v in live if v == vertex or (index and source in self._around(v))]
+            for index, source in enumerate((vertex, *self.graph.regions_around(vertex))):
+                doomed = [
+                    v
+                    for v in live
+                    if v == vertex or (index and source in self.graph.regions_around(v))
+                ]
                 rest = [v for v in live if v not in doomed]
                 for hop in self._out.get(source, ()):
                     if hop.outcome is Outcome.HALTED and hop.branch is None:
@@ -1079,7 +1076,7 @@ class Tracker:
                         yield (hop, *hops)
 
     def _runs_in(self, region: str, live: list[str]) -> bool:
-        return any(region in self._around(vertex) for vertex in live)
+        return any(region in self.graph.regions_around(vertex) for vertex in live)
 
     def _take(self, route: _Route, target: str) -> None:
         """Move the run along a route: loose ends, regions and halts follow."""
@@ -1106,12 +1103,16 @@ class Tracker:
     def _leave(self, region: str) -> None:
         """The run left a region: its branches and what ended in them are done with."""
         for active in list(self._active):
-            if active == region or region in self._around(active):
+            if active == region or region in self.graph.regions_around(active):
                 del self._active[active]
         self._over = {
-            over for over in self._over if over != region and region not in self._around(over)
+            over
+            for over in self._over
+            if over != region and region not in self.graph.regions_around(over)
         }
-        self._ends = [end for end in self._ends if region not in self._around(end.vertex)]
+        self._ends = [
+            end for end in self._ends if region not in self.graph.regions_around(end.vertex)
+        ]
 
     # ---------------------------------------------------------------- guards ---
 
@@ -1252,7 +1253,7 @@ def _index(graph: ActionGraph, tree: FlatTree | None) -> _Index:
         return index
 
     index.complete = True
-    for ref, node in _placed(tree):
+    for node, _, ref in walk_nodes(tree):
         root = ref.uid == 1
         tracked = _Tracked(
             ref.path,
@@ -1295,7 +1296,7 @@ def _own_check(node: Node, ref: NodeRef) -> str | None:
 
 
 def _inside(path: str | None, region: str) -> bool:
-    return path is not None and (path == region or path.startswith(region + "/"))
+    return path is not None and is_under(path, region)
 
 
 def _approximated(
@@ -1309,7 +1310,7 @@ def _approximated(
     # Which diagnostics count, and which nodes they are about, is defined once
     # (beehave.diagnostics); what each node accounts for is the tracker's own.
     by_path, unplaced = approximations(graph, tree, INEXACT)
-    placed = {} if tree is None else {ref.path: node for ref, node in _placed(tree)}
+    placed = {} if tree is None else {ref.path: node for node, _, ref in walk_nodes(tree)}
     regions: dict[str, frozenset[str]] = {}
     for path, diagnostics in by_path.items():
         node = placed.get(path)
@@ -1330,20 +1331,6 @@ def _kinds(node: Node) -> set[str]:
     if node.semantics in _LOOPING | _CONCURRENT:
         kinds.add("between")
     return kinds or {"any"}
-
-
-def _placed(tree: FlatTree) -> list[tuple[NodeRef, Node]]:
-    """Every node of the tree with its identifiers, in pre-order."""
-    refs = node_refs(tree)
-    nodes: list[tuple[NodeRef, Node]] = []
-
-    def visit(node: Node, at: tuple[int, ...]) -> None:
-        nodes.append((refs[at], node))
-        for position, child in enumerate(node.children):
-            visit(child, (*at, position))
-
-    visit(tree.root, ())
-    return nodes
 
 
 __all__ = [

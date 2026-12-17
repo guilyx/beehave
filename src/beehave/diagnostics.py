@@ -13,14 +13,13 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING
 
-from beehave.ids import node_refs
+from beehave.ids import walk_nodes
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterator
+    from collections.abc import Collection
 
     from beehave.flatten import FlatTree
     from beehave.graph import ActionGraph
-    from beehave.ids import TreePath
     from beehave.model import Node, SourceLocation
 
 UNKNOWN_NODES = frozenset({"unknown-control", "unknown-decorator"})
@@ -101,8 +100,7 @@ def approximations(
             paths = []
         else:
             if nodes is None:
-                refs = node_refs(tree)
-                nodes = [(refs[at].path, node) for node, at in _nodes(tree.root, ())]
+                nodes = [(ref.path, node) for node, _, ref in walk_nodes(tree)]
             paths = [
                 path
                 for path, node in nodes
@@ -124,9 +122,3 @@ def approximated_paths(
     See :func:`approximations` for how a diagnostic is matched to nodes.
     """
     return tuple(sorted(approximations(graph, tree, codes)[0]))
-
-
-def _nodes(node: Node, at: TreePath) -> Iterator[tuple[Node, TreePath]]:
-    yield node, at
-    for index, child in enumerate(node.children):
-        yield from _nodes(child, (*at, index))

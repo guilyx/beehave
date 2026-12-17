@@ -175,6 +175,14 @@ class Node:
             yield from child.walk()
 
 
+def display_value(value: str) -> str:
+    """Return a port value as it reads to a person: ``{key}`` as ``key``, the rest as written."""
+    value = value.strip()
+    if len(value) > 2 and value[0] == "{" and value[-1] == "}":
+        return value[1:-1]
+    return value
+
+
 @dataclass(frozen=True)
 class Tree:
     """A named tree (a ``<BehaviorTree>`` in BT.CPP)."""
