@@ -249,7 +249,6 @@ class Vertex:
         node: For actions and parallel regions, the node's stable path and runtime ids.
         region: The ID of the parallel region the vertex is in, if any (the
             innermost one).
-        node: For actions, the node's stable path and runtime ids.
         operator: For actions the project's ontology describes, what the
             action means to an operator.
     """
@@ -380,10 +379,12 @@ class ActionGraph:
         return next((v for v in self.vertices if v.node and v.node.path == path), None)
 
     def vertex_for(self, runtime_id: int, scheme: IdScheme = IdScheme.BTCPP_V4) -> Vertex | None:
-        """Return the action whose node has this runtime id, if it is one.
+        """Return the vertex whose node has this runtime id, if there is one.
 
-        Ids of controls, decorators and conditions give ``None``; use
-        :func:`beehave.runtime_ids` to find those nodes.
+        That is an action, or the parallel region a ``Parallel`` node became
+        (:attr:`VertexKind.PARALLEL`). Ids of other controls, of decorators and
+        of conditions give ``None``; use :func:`beehave.runtime_ids` to find
+        those nodes.
         """
         return next(
             (v for v in self.vertices if v.node and v.node.runtime_id(scheme) == runtime_id),

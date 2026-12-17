@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import json
 from typing import TYPE_CHECKING, Any
+from xml.sax.saxutils import quoteattr
 
 import pytest
 from syrupy.extensions.single_file import SingleFileSnapshotExtension, WriteMode
 
+from beehave.config import config_from_dict
 from beehave.flatten import flatten
+from beehave.live import next_actions
+from beehave.ontology import apply_ontology
 from beehave.parsers import parse_file, parse_string
 from beehave.render import to_dot, to_json, to_mermaid, to_text
 from beehave.simplify import simplify_guards
@@ -429,3 +433,102 @@ def test_json_of_a_graph_without_regions_has_an_empty_list() -> None:
     assert data["regions"] == []
     assert {node["region"] for node in data["nodes"]} == {None}
     assert {edge["branch"] for edge in data["edges"]} == {None}
+
+
+# ------------------------------------------- nested loops of one kind ---
+
+
+def test_every_renderer_says_which_of_two_nested_loops_a_count_belongs_to() -> None:
+    walked = _graph(
+        '<Fallback><RetryUntilSuccessful name="mission" num_attempts="3">'
+        '<RetryUntilSuccessful name="leg" num_attempts="3"><A/></RetryUntilSuccessful>'
+        "</RetryUntilSuccessful><B/></Fallback>"
+    )
+    merged = simplify_guards(walked)
+    both = "leg: 3 attempts failed and mission: fewer than 3 attempts failed"
+
+    assert f"A --[failure and {both}]--> A" in to_text(walked)
+    assert both in to_mermaid(walked)
+    assert both in to_dot(walked)
+    # The HTML viewer writes its arcs and sentences from these texts: the page
+    # embeds this document unchanged.
+    terms = [
+        [term["text"] for term in alternative]
+        for edge in json.loads(to_json(walked))["edges"]
+        for alternative in edge["guard"]
+    ]
+    assert both.split(" and ") in terms
+    assert both in [hint.guard for hint in next_actions(walked, "a1")]
+    # Merged, the two ways back are one edge, and no term is said twice or contradicts another.
+    assert (
+        "A --[failure and (leg: fewer than 3 attempts failed or "
+        "mission: fewer than 3 attempts failed)]--> A"
+    ) in to_text(merged)
+    assert "A --[failure and leg: 3 attempts failed and mission: 3 attempts failed]--> B" in (
+        to_text(merged)
+    )
+
+
+# ------------------------------------------------ hostile names (comments) ---
+
+DOT_BREAKOUT = (
+    'M\ndigraph pwn { a [label="click me", URL="javascript:alert(document.domain)", '
+    'image="/etc/hostname"] }\n//'
+)
+MERMAID_BREAKOUT = 'M\n%%{init: {"themeCSS": ".node rect { fill: red }", "fontFamily": "x"}}%%\n%% '
+
+
+def _xml_named(tree_id: str) -> str:
+    body = "<Sequence><A/><B/></Sequence>"
+    return f"<root><BehaviorTree ID={quoteattr(tree_id)}>{body}</BehaviorTree></root>"
+
+
+def _named(tree_id: str) -> ActionGraph:
+    return build_graph(flatten(parse_string(_xml_named(tree_id))))
+
+
+@pytest.mark.parametrize("tree_id", [DOT_BREAKOUT, "M\rdigraph x {}", "M\u2028digraph x {}"])
+def test_a_tree_id_cannot_end_the_comment_of_a_dot_file(tree_id: str) -> None:
+    graph = _named(tree_id)
+    assert graph.tree == tree_id
+
+    lines = to_dot(graph).split("\n")
+
+    assert lines[0].startswith("// Beehave action graph: M\\")
+    assert lines[1].startswith('digraph "M')
+    # One graph, and every line after the comment is Beehave's own.
+    assert sum(line.lstrip().startswith(("digraph", "//")) for line in lines) == 2
+    assert all(line.startswith(("  ", "}")) for line in lines[2:-1])
+
+
+def test_a_tree_id_cannot_add_a_mermaid_directive() -> None:
+    graph = _named(MERMAID_BREAKOUT)
+
+    lines = to_mermaid(graph).split("\n")
+
+    comment = next(i for i, line in enumerate(lines) if line.startswith("%% Beehave"))
+    assert lines[comment + 1] == "flowchart TD"
+    assert "\\n" in lines[comment]
+    assert "%%{" not in lines[comment]
+    assert "}%%" not in lines[comment]
+    assert not any("init" in line for line in lines[comment + 1 :])
+
+
+def test_a_phase_view_comment_is_as_safe_as_the_action_graph_one() -> None:
+    config = config_from_dict({"ontology": {"actions": {"A": {"phase": "Go"}}}})
+    flat = flatten(parse_string(_xml_named(DOT_BREAKOUT), config=config))
+    graph = apply_ontology(build_graph(flat), flat, config.ontology)
+
+    dot = to_dot(graph, view="phases").split("\n")
+    mermaid = to_mermaid(graph, view="phases").split("\n")
+
+    assert dot[0].startswith("// Beehave phase view: M\\ndigraph pwn")
+    assert dot[1].startswith('digraph "M')
+    assert sum(line.startswith("%%") for line in mermaid) == 1
+
+
+def test_the_comment_of_an_ordinary_tree_is_unchanged() -> None:
+    graph = _named("Mission 100% (v2)")
+
+    assert to_dot(graph).split("\n")[0] == "// Beehave action graph: Mission 100% (v2) (btcpp-v3)"
+    assert "%% Beehave action graph: Mission 100% (v2) (btcpp-v3)" in to_mermaid(graph)

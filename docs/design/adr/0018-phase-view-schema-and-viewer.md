@@ -244,8 +244,25 @@ RT8. Both sides meet at this event and at the vertex ids of the document.
 `halted` outcome and the kinds of a parallel region to the graph. Both lists
 were closed, so the promise above applied as written: the document became
 version 3 with `action-graph-3.json`, and `action-graph-2.json` stays shipped
-and served next to it, unchanged, for the documents Beehave 0.5 to 0.9 wrote.
+and served next to it for the documents Beehave 0.5 to 0.10 wrote.
 This is the first time there is an old schema to keep. In version 3 `outcome`
 is an open list; `kind`, `severity` and `guards` stay closed. The same ADR
 says what the phase view and the viewer do with loops, halted transitions and
 regions.
+
+## Follow-up: version 2 describes every release that wrote it
+
+`action-graph-2.json` was written for the 0.8 document and listed as
+required four fields that version 2 had gained on the way without a new
+version: `operator` and `operator_label` (0.7), `phase_view` and `text`
+(0.8). Checked against documents written by the releases themselves, it
+refused those of 0.5.0, 0.6.0 and 0.7.0, which contradicts "a document one
+of those releases wrote validates". Two ways out: say the schema describes
+0.8 to 0.10 only, or make the four fields optional. The second was taken.
+The schema stays useful (every other field is still required, and the four
+are still type-checked when present), and it now says what is true for a
+reader: a version 2 document may come without them. The file changed once
+because of this; its hash is pinned by a test, and one document of each
+release from 0.5.0 to 0.10.0 is kept under `tests/fixtures/schema/` and
+validated. The lesson for version 3 and later: a field added within a
+version is added to the schema as optional, in the same change.

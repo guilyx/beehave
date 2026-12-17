@@ -92,6 +92,17 @@ frame, because the link is not authenticated, and would triple the size of
 the frame. If your link can be written to by others, authenticate it at the
 link.
 
+What someone who can write to an unauthenticated link can do, so that you
+can decide: forge HELLO, STATE and DELTA frames outright, since the hash is
+worked out from the tree and the tree is often public; blind a receiver
+with one HELLO that carries another hash, because the receiver then shows
+nothing from the sender until the next HELLO that matches (at most one sync
+period later); and replay a recorded DELTA, which is taken as a new frame
+once the sequence number has moved on by more than the 16 frames a late
+frame is recognised within. The hash and the session byte identify a graph
+and a sender's start; neither is a secret, and no decision should rest on
+them.
+
 ### DELTA (type 1): one change
 
 3 bytes for a graph of up to 31 actions; 4 bytes up to 4,095 actions.

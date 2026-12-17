@@ -109,6 +109,13 @@ tracker.statuses  # {'a1': 'idle', 'a2': 'success', ...}
 tracker.deviations  # the steps that are not edges of the graph
 ```
 
+A tracker is made to run for as long as the link is up, so what it remembers
+is bounded: `tracker.deviations` holds the 10,000 most recent deviations
+(`Tracker(..., max_deviations=N)`, or `None` to keep them all, which is what
+`replay` does for a recorded trace) and `tracker.deviation_count` counts every
+one; `tracker.unknown` lists the first 1,000 distinct ids that are not in the
+tree. A normal run is far from both numbers.
+
 `feed(node, status, t=None, scheme=None)` takes one status change and returns
 the status events it causes: usually none, since most nodes are not actions.
 The tracker is pure: no clock, no thread, and the same changes always give
@@ -142,7 +149,7 @@ The tracker does not pick one.
 | a condition, or a bookkeeping action that may fail | is remembered until the next action finishes, and tells whether the guard of the step can have held ([Guards in a run](#guards-in-a-run)). Only with the tree given, and only for a node without scripts |
 | a blackboard write: a `Script`, `SetBlackboard`, a bookkeeping action | is counted until the next action finishes: the same condition before and after a write is two checks. Only with the tree given |
 | anything else: a control, a decorator, a subtree node | is ignored, and counted in `tracker.ignored` |
-| not in the tree | is recorded in `tracker.unknown` (when the tree is given) |
+| not in the tree | is recorded in `tracker.unknown` (when the tree is given): the first 1,000 distinct ids; transitions on any further one are counted in `tracker.unknown_more` |
 
 Details that matter when you write an adapter:
 
@@ -289,6 +296,13 @@ that ends without running an action. It accepts a region that ends when one
 of its branches ends the way the region does (a branch that succeeds for a
 region that succeeds), and never while an action still runs inside it.
 
+One case needs no counting. When a result of an action can only end its
+branch one way, and one branch ending that way is enough for the region (it
+fails on one failure, or succeeds on one success), the region has ended for
+certain. An action of that region that goes idle after that was halted by
+the region. What starts next follows the region's own transition, not a
+halted edge that this action may also have.
+
 ### A step that is not an edge
 
 ```console
@@ -413,6 +427,17 @@ branch, the way out) is made of several edges. For those the tracker only
 matches checks made before any blackboard write. Inside a region it reads no
 check at all once a write was seen there: it cannot tell which branch a
 write belongs to. Such checks are "not shown".
+
+Inside a region the last answer is not always the one a step was decided on.
+A branch can end, and its region with it, on a check alone: no status change
+says when. The tracker works that step out when the next action starts,
+which can be ticks later, after another node (in another branch, or a
+reactive node above) asked the same question and got another answer. So for
+the edges of a region, and for halted steps while the run is in a region, a
+term is ruled out only when **no answer seen since the run entered the
+region agrees with it**. One that held earlier and does not hold now is
+shown as seen, and does not make the step a `guard` deviation. A term that
+never held still does.
 
 **What is not evaluated.** The count is only as good as the feed. When the
 tracker cannot know how many writes there were, it stops reading conditions

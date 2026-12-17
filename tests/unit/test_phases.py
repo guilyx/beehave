@@ -1325,6 +1325,49 @@ def test_cli_says_when_there_is_no_config(
     )
 
 
+def test_cli_json_has_both_views_and_needs_no_ontology_for_either(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # "JSON always has both": --view changes nothing, so it must not fail either.
+    monkeypatch.chdir(tmp_path)
+    tree = str(EXAMPLE_TREES[0])
+
+    assert main(["graph", tree, "-f", "json", "-q"]) == 0
+    plain = capsys.readouterr()
+    assert main(["graph", tree, "-f", "json", "--view", "phases", "-q"]) == 0
+    phases = capsys.readouterr()
+
+    assert phases.err == plain.err == ""
+    assert phases.out == plain.out
+    assert json.loads(phases.out)["phase_view"] is None
+
+
+def test_cli_json_with_an_ontology_that_gives_no_phase_has_no_phase_view(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = tmp_path / "beehave.yaml"
+    config.write_text("ontology:\n  actions:\n    Arm: Arming\n", encoding="utf-8")
+    drone = str(EXAMPLES / "aerial" / "drone_mission.xml")
+
+    code = main(["graph", drone, "-f", "json", "--view", "phases", "-c", str(config), "-q"])
+
+    assert code == 0
+    assert json.loads(capsys.readouterr().out)["phase_view"] is None
+
+
+def test_cli_json_still_reports_what_the_phase_view_found(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    drone = str(EXAMPLES / "aerial" / "drone_mission.xml")
+    config = str(EXAMPLES / "beehave.yaml")
+
+    assert main(["graph", drone, "-f", "mermaid", "--view", "phases", "-c", config]) == 0
+    drawn = capsys.readouterr().err
+    assert main(["graph", drone, "-f", "json", "--view", "phases", "-c", config]) == 0
+
+    assert capsys.readouterr().err == drawn
+
+
 def test_cli_says_when_the_config_has_no_ontology(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

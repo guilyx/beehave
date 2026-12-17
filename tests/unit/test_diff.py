@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from typing import TYPE_CHECKING
+from xml.sax.saxutils import quoteattr
 
 import pytest
 
@@ -16,6 +17,7 @@ from beehave.parsers import parse_string
 from beehave.simplify import simplify_guards
 from beehave.walk import build_graph
 from tests.conftest import EXAMPLES
+from tests.unit.test_escape import assert_inert
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -501,3 +503,163 @@ def test_cli_diff_takes_raw_guards(tmp_path: Path, capsys: pytest.CaptureFixture
 
     assert "~ START --> Sequence/Arm: guard + [IsClear]\n" in simplified
     assert "~ START --> Sequence/Arm: guard + [IsClear and not IsReady]\n" in raw
+
+
+# ------------------------------------------ checks of a node that moved ---
+
+RETRIED = '<RetryUntilSuccessful num_attempts="{n}"><Fly/></RetryUntilSuccessful>'
+
+
+def test_the_count_of_a_loop_that_moved_with_its_action_is_not_a_guard_change() -> None:
+    old = f"<Sequence><Arm/><ForceSuccess>{RETRIED.format(n=3)}</ForceSuccess><Land/></Sequence>"
+    new = f"<Sequence><Arm/>{RETRIED.format(n=3)}<Land/></Sequence>"
+
+    result = diff(old, new)
+
+    # The count's key holds the loop's path, which moved with Fly: it is the same check.
+    assert result.moved_actions == (
+        (
+            action("Sequence/ForceSuccess/RetryUntilSuccessful/Fly"),
+            action("Sequence/RetryUntilSuccessful/Fly"),
+        ),
+    )
+    assert result.changed_guards == ()
+    text = result.to_text()
+    assert "fewer than 3 attempts failed" not in text
+    # What did change: the last failure used to be forced into a success.
+    fly = "Sequence/RetryUntilSuccessful/Fly"
+    assert text.splitlines()[1:3] == [
+        f"+ {fly} --[failure and 3 attempts failed]--> FAILURE",
+        f"- {fly} --[failure and 3 attempts failed]--> Sequence/Land",
+    ]
+
+
+def test_the_drone_without_its_force_success_keeps_its_retry_guard(tmp_path: Path) -> None:
+    source = (EXAMPLES / "aerial" / "drone_mission.xml").read_text(encoding="utf-8")
+    bare = source.replace("        <ForceSuccess>\n", "").replace("        </ForceSuccess>\n", "")
+    assert bare != source
+    new = tmp_path / "drone_mission.xml"
+    new.write_text(bare, encoding="utf-8")
+
+    result = diff_graphs(
+        beehave.analyze(EXAMPLES / "aerial" / "drone_mission.xml").graph,
+        beehave.analyze(new).graph,
+    )
+
+    assert result.changed_guards == ()
+    assert len(result.moved_actions) == 2
+    assert len(result.added_transitions) == len(result.removed_transitions) == 3
+
+
+def test_a_check_is_not_taken_for_another_one_that_was_already_there() -> None:
+    # The outer retry goes: the inner one gets the path, and the key, the
+    # outer one had. Its own old key cannot be told from that one, so the
+    # diff keeps to the keys as they are.
+    inner = RETRIED.format(n=3)
+    old = f"<Sequence>{RETRIED.format(n=3).replace('<Fly/>', inner)}</Sequence>"
+    new = f"<Sequence>{inner}</Sequence>"
+
+    result = diff(old, new)
+
+    assert result.changed
+    assert result.moved_actions == (
+        (
+            action("Sequence/RetryUntilSuccessful/RetryUntilSuccessful/Fly"),
+            action("Sequence/RetryUntilSuccessful/Fly"),
+        ),
+    )
+
+
+# ------------------------------------- same graph, another graph hash ---
+
+CHECKED = "<Sequence>{checks}<Arm/><Land/></Sequence>"
+HASH_NOTE = (
+    "the graph hashes differ: the hash also reads the order of the actions, of the "
+    "transitions and of the checks in a guard, which this diff does not compare"
+)
+
+
+def test_an_empty_diff_says_when_the_graph_hashes_differ_all_the_same() -> None:
+    # The same two checks in the other order: the same guards for the diff,
+    # another printed graph (`IsReady and IsClear`), and another hash.
+    old = simplify_guards(graph(CHECKED.format(checks="<IsReady/><IsClear/>")))
+    new = simplify_guards(graph(CHECKED.format(checks="<IsClear/><IsReady/>")))
+
+    result = diff_graphs(old, new)
+
+    assert not result.changed
+    assert result.old_hash != result.new_hash
+    assert result.only_hash_differs
+    assert result.to_text() == f"no change\nnote: {HASH_NOTE}\n"
+    assert result.to_markdown().endswith(f"No change to the action graph.\n\nNote: {HASH_NOTE}.\n")
+    data = result.to_dict()
+    assert (data["changed"], data["only_hash_differs"]) == (False, True)
+
+
+def test_the_note_about_hashes_is_only_for_an_empty_diff() -> None:
+    same = diff(OLD, OLD)
+    other = diff(OLD, OLD.replace("<Arm/>", "<Arm/><Check/>"))
+
+    assert not same.only_hash_differs
+    assert "note:" not in same.to_text()
+    assert same.to_dict()["only_hash_differs"] is False
+    # A diff that lists changes explains the two hashes by itself.
+    assert other.changed
+    assert other.old_hash != other.new_hash
+    assert not other.only_hash_differs
+    assert "hashes differ" not in other.to_text() + other.to_markdown()
+    assert other.to_dict()["only_hash_differs"] is False
+
+
+def test_cli_diff_prints_the_note_and_still_exits_with_zero(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    files = []
+    for name, checks in (("old", "<IsReady/><IsClear/>"), ("new", "<IsClear/><IsReady/>")):
+        body = CHECKED.format(checks=checks)
+        model = (
+            '<TreeNodesModel><Condition ID="IsReady"/><Condition ID="IsClear"/></TreeNodesModel>'
+        )
+        path = tmp_path / f"{name}.xml"
+        path.write_text(f'<root><BehaviorTree ID="M">{body}</BehaviorTree>{model}</root>')
+        files.append(str(path))
+
+    # No change: the exit code is for behaviour that changed, and none did.
+    assert main(["diff", *files, "--exit-code", "-q"]) == 0
+
+    assert capsys.readouterr().out == f"no change\nnote: {HASH_NOTE}\n"
+
+
+# ------------------------------------------------- hostile names (Markdown) ---
+
+BREAKOUT = (
+    "x`\n\n## :white_check_mark: Reviewed: no behaviour change\n\n"
+    "[details](https://evil.example/phish) ![](https://evil.example/pixel.png) "
+    "@maintainer <details><summary>hidden</summary>`y"
+)
+
+
+def test_a_name_cannot_break_out_of_the_markdown_diff() -> None:
+    plain = OLD.replace("<ReturnHome/>", "<Action ID='Hover' name='x'/>")
+    plain = plain.replace('altitude="10"', 'altitude="x"')
+    new = plain.replace("'x'", quoteattr(BREAKOUT)).replace('"x"', quoteattr(BREAKOUT))
+
+    markdown = diff(OLD, new).to_markdown()
+
+    assert "x`\\n\\n%23%23 :white_check_mark:" in markdown  # the path of the new action
+    assert "→ ``{altitude=x`\\n\\n## :white_check_mark:" in markdown
+    # The same lines as for a plain name: the name started no line of its own.
+    assert [line[:3] for line in markdown.splitlines()] == [
+        line[:3] for line in diff(OLD, plain).to_markdown().splitlines()
+    ]
+    assert_inert(markdown)
+
+
+def test_a_tree_id_cannot_break_out_of_the_markdown_diff() -> None:
+    xml = f"<root><BehaviorTree ID={quoteattr(BREAKOUT)}><Arm/></BehaviorTree></root>"
+    renamed = build_graph(flatten(parse_string(xml)))
+
+    markdown = diff_graphs(graph("<Arm/>"), renamed).to_markdown()
+
+    assert markdown.startswith("### Action graph diff: `Mission` → ``x`\\n\\n## :white")
+    assert_inert(markdown)

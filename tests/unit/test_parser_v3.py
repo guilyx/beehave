@@ -7,11 +7,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from beehave import parsers
 from beehave.config import Config
 from beehave.errors import ParseError, UnsupportedFormatError
 from beehave.model import NodeKind, Semantics
 from beehave.parsers.btcpp_v3 import parse_file, parse_string, source_name
-from tests.conftest import tree_xml
+from tests.conftest import EXAMPLES, tree_xml
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -401,3 +402,50 @@ def test_compact_subtree_reference_is_accepted_with_a_warning() -> None:
 
 def test_source_paths_use_forward_slashes_on_every_os() -> None:
     assert source_name(PureWindowsPath("nav2\\trees\\follow.xml")) == "nav2/trees/follow.xml"
+
+
+# -------------------------------------------- inputs that used to crash ---
+
+
+@pytest.mark.parametrize(
+    ("encoding", "reason"),
+    [
+        ("UTF-7", "multi-byte encodings are not supported"),
+        ("shift_jis", "multi-byte encodings are not supported"),
+        ("foo", "unknown encoding: foo"),
+    ],
+)
+def test_an_encoding_the_parser_cannot_read_is_a_parse_error(encoding: str, reason: str) -> None:
+    xml = f'<?xml version="1.0" encoding="{encoding}"?>' + tree_xml("<A/>")
+
+    with pytest.raises(
+        ParseError, match=f"enc.xml:1: cannot read the XML in the encoding.*{reason}"
+    ):
+        parse_string(xml.encode("ascii"), source="enc.xml")
+
+
+def test_elements_nested_too_deeply_are_refused_with_the_line() -> None:
+    def nested(levels: int) -> str:
+        # <root> and <BehaviorTree> are two of the levels.
+        body = "<Inverter>" * (levels - 3) + "<A/>" + "</Inverter>" * (levels - 3)
+        return "<root>\n<BehaviorTree ID='M'>\n" + body + "</BehaviorTree></root>"
+
+    assert parse_string(nested(256)).main_tree == "M"
+    with pytest.raises(ParseError, match=r"deep\.xml:3: elements are nested more than 256 deep"):
+        parse_string(nested(257), source="deep.xml")
+
+
+def test_running_out_of_stack_while_reading_is_a_parse_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A caller that is already deep in its own calls has less room than the limit assumes.
+    def out_of_stack(*_args: object, **_kwargs: object) -> None:
+        raise RecursionError
+
+    monkeypatch.setattr("beehave.parsers.btcpp_v3.parse_string", out_of_stack)
+    monkeypatch.setattr("beehave.parsers.btcpp_v3.parse_file", out_of_stack)
+
+    with pytest.raises(ParseError, match="nested too deeply to read"):
+        parsers.parse_string(tree_xml("<A/>"))
+    with pytest.raises(ParseError, match="nested too deeply to read"):
+        parsers.parse_file(EXAMPLES / "aerial" / "drone_mission.xml")

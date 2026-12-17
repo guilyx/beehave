@@ -22,6 +22,7 @@ reads it and never writes one during a mission.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -100,8 +101,10 @@ def load_trace(path: str | Path) -> Trace:
     """
     try:
         text = Path(path).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as exc:
-        raise TraceError(f"cannot read the trace {path}: {exc}") from exc
+    except OSError as exc:
+        raise TraceError(f"cannot read the trace {path}: {exc.strerror or exc}") from exc
+    except UnicodeDecodeError as exc:
+        raise TraceError(f"cannot read the trace {path}: it is not UTF-8 ({exc.reason})") from exc
     return parse_trace(text, name=str(path))
 
 
@@ -126,6 +129,11 @@ def parse_trace(text: str, *, name: str = "trace") -> Trace:
             line = json.loads(raw)
         except json.JSONDecodeError as exc:
             raise TraceError(f"{where}: not JSON ({exc.msg})") from exc
+        except RecursionError:
+            raise TraceError(f"{where}: not a trace line (nested too deeply)") from None
+        except ValueError as exc:  # a number with thousands of digits
+            reason = "a number in it is too long to read"
+            raise TraceError(f"{where}: not a trace line ({reason})") from exc
         if not isinstance(line, dict):
             raise TraceError(f"{where}: a trace line is a JSON object")
         if header is None:
@@ -183,6 +191,8 @@ def _transition(line: dict[str, Any], default: Scheme, where: str) -> Transition
     t = line.get("t")
     if t is not None and (isinstance(t, bool) or not isinstance(t, (int, float))):
         raise TraceError(f"{where}: t must be a number of seconds")
+    if t is not None and not math.isfinite(t):
+        raise TraceError(f"{where}: t must be a finite number of seconds")
     return Transition(node, status, None if t is None else float(t), scheme)
 
 

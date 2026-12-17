@@ -38,3 +38,17 @@ changed.
   together cannot be told apart and show the same way.
 - Reachability ignores guard satisfiability, so an edge whose guard can never
   hold still counts as a way through.
+
+## Follow-up: checks of a node that moved
+
+"Keyed by that node's path" has a cost that showed once loops were drawn
+([ADR 0021](0021-loops-halted-edges-and-parallel-regions.md)): the count of
+a loop is a check keyed `Type@path#count`, and a loop is not an action, so
+nothing paired it when a node above it was removed. Taking the
+`ForceSuccess` off the drone's survey reported the retry's guard
+`fewer than 3 attempts failed` as removed and added, although it had not
+changed. The diff now derives where the nodes above a moved action went
+(the two paths of the action end the same way from that node down) and
+reads a check of such a node by its new key, when the old key is gone and
+the new key is new. Nothing else about matching changed, and the graph hash
+is not involved.

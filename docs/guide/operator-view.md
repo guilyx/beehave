@@ -274,11 +274,15 @@ terms, each with its `key` and `epoch`), whether the guards are simplified
 or raw (`guards`), the approximation flags (`diagnostics`) and the phase
 view.
 
-Beehave writes version 3. The schema of version 2, which Beehave 0.5 to 0.9
-wrote, is still shipped and published, unchanged, next to it
+Beehave writes version 3. The schema of version 2, which Beehave 0.5 to 0.10
+wrote, is still shipped and published next to it
 ([action-graph-2.json](https://guilyx.github.io/beehave/schema/action-graph-2.json),
 `beehave schema --document-version 2`, `beehave.json_schema(version=2)`): a
-document one of those releases wrote still validates against it. Version 1
+document one of those releases wrote validates against it. Version 2 gained
+fields without a new version: `operator` on nodes and `operator_label` on
+guard terms in 0.7, `phase_view` and `text` on guard terms in 0.8. The
+schema has those four as optional, so a reader of version 2 documents must
+not rely on them; everything else is required. Version 1
 documents (a guard as one flat list of terms) were written before any schema
 was published, so there is no `action-graph-1.json`.
 
@@ -444,7 +448,8 @@ The same JSON lines arrive through `window.postMessage`:
 
 The message is either one event object or text with one JSON event per line.
 The viewer posts `{"beehave": "ready", "graph_hash": …}` to its parent when
-it can take events.
+it can take events. Read [Who can send events](#who-can-send-events) before
+you put this on a page that others can frame.
 
 !!! note "Where the events come from"
 
@@ -462,9 +467,47 @@ them as text, never as markup. The page carries a content security policy
 that allows its own style sheet and script (by hash) and nothing else, so it
 cannot load or send anything.
 
-The viewer accepts `postMessage` events from any window. An event can only
-move a highlight. If the page that embeds the viewer is itself exposed to
-untrusted frames, call the API from your own code instead.
+#### Who can send events
+
+By default the viewer takes `postMessage` events from any window: any page
+that holds a reference to the viewer's window can send them. That is the
+page that embeds it, every other frame on that page, a page that opened it,
+and any site that puts your published `mission.html` in a frame of its own.
+Such a window cannot read or change the page, but it can do everything the
+events can do:
+
+- show an action as running or finished, and show the mission as ended
+  (`{"terminal": "SUCCESS"}`), whatever the robot is doing;
+- hide the real status, by sending an event with another `graph_hash`: the
+  viewer then shows nothing until a matching event or a reset, and prints
+  the first 22 characters of the hash it was sent in its warning banner;
+- learn the `graph_hash` of the page, from the `ready` message, if it is the
+  viewer's parent.
+
+On an operator's screen the highlight is the picture of what the robot is
+doing, so treat it as you treat the link to the robot. If the page can be
+framed or opened by anything you do not control, name the page that embeds
+it: `beehave graph -f html --allowed-origin https://gcs.example` (in Python,
+`to_html(graph, allowed_origin="https://gcs.example")`) writes the origin on
+the page's root element (`data-allowed-origin`). The viewer then takes a
+message only when `event.origin` is that origin *and* `event.source` is its
+parent window, and it posts `ready` to that origin only.
+
+The origin is a scheme, a host and a port if it is not the default one,
+written as the browser reports it; `*` and `null` are refused. A page opened
+from disk (`file://`) has no origin to name, so this needs the host page to
+be served. Calling `window.beehaveViewer` from your own code, in a
+same-origin iframe, does not close the `postMessage` channel: name your
+origin as well.
+
+On your side, post to the viewer's origin rather than to `"*"` when the page
+is served (`frame.contentWindow.postMessage(event, "https://viewer.example")`),
+and check `message.origin` and `message.source === frame.contentWindow`
+before you trust a `ready` message.
+
+A text with many events is drawn once, and everything that arrives by
+`postMessage` is drawn at most once per frame, so a window that sends
+events faster than the screen refreshes does not keep the page busy.
 
 ### Limits
 

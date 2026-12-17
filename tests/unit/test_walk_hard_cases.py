@@ -199,6 +199,86 @@ def test_nested_loops_keep_their_own_counts() -> None:
     ]
 
 
+NESTED = (
+    '<Fallback><RetryUntilSuccessful{outer} num_attempts="3">'
+    '<RetryUntilSuccessful{inner} num_attempts="{n}"><A/></RetryUntilSuccessful>'
+    "</RetryUntilSuccessful><B/></Fallback>"
+)
+
+
+def test_two_loops_of_one_kind_around_an_action_say_which_count_is_whose() -> None:
+    g = graph(NESTED.format(outer="", inner="", n=3))
+
+    # Unqualified, the second line would read "3 attempts failed and fewer
+    # than 3 attempts failed", and the third would show one check for two.
+    outer = "Fallback/RetryUntilSuccessful"
+    inner = "Fallback/RetryUntilSuccessful/RetryUntilSuccessful"
+    assert edges(g) == [
+        "START -> A",
+        "A -success-> SUCCESS",
+        f"A -failure-> A [{inner}: fewer than 3 attempts failed]",
+        f"A -failure-> A [{inner}: 3 attempts failed and {outer}: fewer than 3 attempts failed]",
+        f"A -failure-> B [{inner}: 3 attempts failed and {outer}: 3 attempts failed]",
+        "B -success-> SUCCESS",
+        "B -failure-> FAILURE",
+    ]
+    # The checks themselves are what they were: only how they read changed.
+    assert [lit.condition.key for lit in g.edges[4].guard.literals] == [
+        f"RetryUntilSuccessful@{inner}#3",
+        f"RetryUntilSuccessful@{outer}#3",
+    ]
+
+
+def test_nested_loops_are_told_apart_by_their_names_when_they_have_one() -> None:
+    g = graph(NESTED.format(outer=' name="mission"', inner=' name="leg"', n=3))
+
+    assert edges(g)[2:5] == [
+        "A -failure-> A [leg: fewer than 3 attempts failed]",
+        "A -failure-> A [leg: 3 attempts failed and mission: fewer than 3 attempts failed]",
+        "A -failure-> B [leg: 3 attempts failed and mission: 3 attempts failed]",
+    ]
+
+
+def test_nested_loops_with_one_name_for_both_are_told_apart_by_their_paths() -> None:
+    g = graph(NESTED.format(outer=' name="try"', inner=' name="try"', n=3))
+
+    assert edges(g)[3] == (
+        "A -failure-> A [Fallback/try/try: 3 attempts failed and "
+        "Fallback/try: fewer than 3 attempts failed]"
+    )
+
+
+def test_nested_loops_with_different_counts_are_told_apart_too() -> None:
+    # "2 attempts failed and fewer than 3 attempts failed" reads like one count.
+    g = graph(NESTED.format(outer=' name="mission"', inner=' name="leg"', n=2))
+
+    assert edges(g)[3] == (
+        "A -failure-> A [leg: 2 attempts failed and mission: fewer than 3 attempts failed]"
+    )
+
+
+def test_the_count_of_a_single_loop_reads_as_before() -> None:
+    alone = graph('<RetryUntilSuccessful name="leg" num_attempts="3"><A/></RetryUntilSuccessful>')
+    beside = graph(
+        '<Sequence><RetryUntilSuccessful num_attempts="3"><A/></RetryUntilSuccessful>'
+        '<RetryUntilSuccessful num_attempts="3"><B/></RetryUntilSuccessful></Sequence>'
+    )
+    # A loop that goes round once, or for ever, has no count to mix up.
+    around_one = graph(
+        '<RetryUntilSuccessful num_attempts="1"><RetryUntilSuccessful num_attempts="3"><A/>'
+        "</RetryUntilSuccessful></RetryUntilSuccessful>"
+    )
+    around_forever = graph(
+        '<RetryUntilSuccessful num_attempts="-1"><RetryUntilSuccessful num_attempts="3"><A/>'
+        "</RetryUntilSuccessful></RetryUntilSuccessful>"
+    )
+
+    for g in (alone, beside, around_one, around_forever):
+        labels = {str(lit) for e in g.edges for lit in e.guard.literals}
+        assert labels <= {"fewer than 3 attempts failed", "3 attempts failed"}
+        assert labels
+
+
 def test_a_count_read_from_the_blackboard_is_reported() -> None:
     g = graph('<RetryUntilSuccessful num_attempts="{n}"><A/></RetryUntilSuccessful>')
 
@@ -501,6 +581,17 @@ def test_a_bt_cpp_retry_goes_round_within_the_tick_and_a_py_trees_one_on_the_nex
             ),
             "a child before the one that runs starts a parallel node that can end in the same tick",
         ),
+        (
+            # Found by the property test: the region that can end at once is a
+            # branch of the one the reactive node starts. The inner one fails on
+            # D in the tick it starts, and takes the outer one with it.
+            (
+                '<ReactiveFallback><Sequence><C/><Parallel success_threshold="2"><A/>'
+                '<Parallel success_threshold="2"><E/><D/></Parallel>'
+                "</Parallel></Sequence><B/></ReactiveFallback>"
+            ),
+            "a child before the one that runs starts a parallel node that can end in the same tick",
+        ),
     ],
 )
 def test_reactive_nodes_that_cannot_be_drawn_exactly_are_reported(body: str, reason: str) -> None:
@@ -510,6 +601,70 @@ def test_reactive_nodes_that_cannot_be_drawn_exactly_are_reported(body: str, rea
     assert reason in messages(g)[0]
     assert "with no edges for halted actions" in messages(g)[0]
     assert not any(e.outcome is Outcome.HALTED for e in g.edges)
+
+
+IDLE_REGION = "it can end in the tick it starts without running an action"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # The check fails the region before A starts, and the retry starts it again.
+        (
+            '<RetryUntilSuccessful num_attempts="-1"><Parallel success_threshold="2"><C/><A/>'
+            "</Parallel></RetryUntilSuccessful>"
+        ),
+        (
+            '<RetryUntilSuccessful num_attempts="3"><Parallel success_threshold="2"><C/><A/>'
+            "</Parallel></RetryUntilSuccessful>"
+        ),
+        # The check succeeds the region before A starts, and the repeat starts it again.
+        '<Repeat num_cycles="-1"><Parallel success_threshold="1"><C/><A/></Parallel></Repeat>',
+        # Through a second region that can end at once.
+        (
+            '<RetryUntilSuccessful num_attempts="-1"><Fallback>'
+            '<Parallel success_threshold="2"><C/><A/></Parallel>'
+            '<Parallel success_threshold="2"><D/><B/></Parallel>'
+            "</Fallback></RetryUntilSuccessful>"
+        ),
+    ],
+)
+def test_a_loop_round_a_region_that_can_end_without_an_action_is_reported(body: str) -> None:
+    # A way round a loop that runs no action is a wait, not a transition. Inside
+    # one edge the walk drops it; through a region's vertex it cannot.
+    g = graph(body)
+
+    assert g.regions
+    assert {d.code for d in g.diagnostics} == {"approximated"}
+    assert all(IDLE_REGION in message for message in messages(g))
+    assert all(d.node_type == "Parallel" for d in g.diagnostics)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # An action starts before the check is made: every way round runs one.
+        (
+            '<RetryUntilSuccessful num_attempts="-1"><Parallel success_threshold="2"><A/><C/>'
+            "</Parallel></RetryUntilSuccessful>"
+        ),
+        # The check alone cannot fail a region that needs two failures.
+        (
+            '<RetryUntilSuccessful num_attempts="-1">'
+            '<Parallel success_threshold="1" failure_threshold="2"><C/><A/></Parallel>'
+            "</RetryUntilSuccessful>"
+        ),
+        # It can end at once, but nothing starts it again.
+        '<Sequence><Parallel success_threshold="2"><C/><A/></Parallel><B/></Sequence>',
+        # It fails at once, and the repeat only goes round on a success.
+        '<Repeat num_cycles="-1"><Parallel success_threshold="2"><C/><A/></Parallel></Repeat>',
+    ],
+)
+def test_a_region_whose_every_way_round_runs_an_action_is_exact(body: str) -> None:
+    g = graph(body)
+
+    assert g.regions
+    assert not g.diagnostics
 
 
 def test_a_loop_that_can_go_round_idle_under_a_reactive_node_is_reported() -> None:

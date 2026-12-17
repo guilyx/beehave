@@ -72,7 +72,9 @@ The rules read them this way:
   one is reachable.
 - **An edge back is a retry.** A failure that leads back to the action, or
   to an earlier one of its loop, is "tried again": neither a fall-through nor
-  an unhandled failure, also when the last attempt ends the tree. A tree
+  an unhandled failure, also when the last attempt ends the tree (a
+  [safety action](#unhandled-safety-failure) is held to more: a retry is not
+  a second line of defence). A tree
   that can go round a loop with no count for ever (`Repeat` with `-1`,
   `KeepRunningUntilFailure`) is written to run forever, and is not told that
   it never ends with `SUCCESS`; a loop with a count does not excuse it.
@@ -83,6 +85,22 @@ The rules read them this way:
   then reads `Go --[failure]--> Parallel: branch failed`. An `Inverter` over
   a `Parallel` is not reported: "list it under `conditions`" is advice for an
   action.
+- **A failure is followed through a region.** `fall-through` and
+  `safety-fall-through` see three things at a region's boundary:
+    - a failure that *enters* a region is a fall-through like one that enters
+      an action: `when Stop fails, Parallel runs next, although it otherwise
+      starts only when not IsLow`;
+    - a failure that ends a branch of a region that one failed branch fails
+      leads where the region's failure leads. If that is the nominal path,
+      the finding names the action, and its witness edges are the two steps:
+      `Go --[failure]--> Parallel: branch failed`, then
+      `Parallel --[failure]--> Arm`;
+    - a region that needs more than one failed branch to fail *tolerates* the
+      failure of one. That is what its threshold says, so it is not a finding
+      for an ordinary action. For a [safety action](#safety-actions) it is a
+      `safety-fall-through`: `when safety action Go fails, Parallel goes on
+      with its other branches as if it had worked: it fails only when 2
+      branches fail`.
 - The rules do not count a region's thresholds against what its branches can
   do. A branch that can never start because an earlier one always ends the
   region first is not found.
@@ -280,12 +298,30 @@ For an action tagged as a [safety action](#safety-actions), a failure must
 lead to another attempt, to a recovery or to `FAILURE`. This rule reports a
 failed safety action followed by an action of the nominal path, with or
 without a bypassed guard, and a tree that ends with `SUCCESS` although the
-safety action failed (a `ForceSuccess` over it).
+safety action failed (a `ForceSuccess` over it). A `Parallel` that goes on
+with its other branches after the safety action failed, because it needs
+more than one failed branch to fail, is reported as well: nothing reacts to
+the failure.
 
 ### unhandled-safety-failure
 
 For a safety action, every failure edge goes straight to `FAILURE`: when it
 does not work, the tree has no second line of defence.
+
+A retry is not a second line of defence. `RetryUntilSuccessful` over a safety
+action tries the same thing again, and when the last attempt fails the tree
+ends all the same, so the action is reported with both edges as witnesses:
+
+```text
+warning: safety action Stop has no second line of defence: it is only tried again, and when it keeps failing the tree ends with FAILURE [unhandled-safety-failure BH206]
+    edge: Stop --[failure and fewer than 3 attempts failed]--> Stop
+    edge: Stop --[failure and 3 attempts failed]--> FAILURE
+```
+
+This is where the rule differs from [`unhandled-failure`](#unhandled-failure),
+which takes a retried action as "something else was tried". A safety action
+retried with no limit (`num_attempts="-1"`) never ends the tree and is not
+reported.
 
 ## Safety actions
 
@@ -300,10 +336,13 @@ safety:
     - EmergencyStop
 ```
 
-The drone's gap is then an error:
+The examples' config,
+[`examples/beehave.yaml`](https://github.com/guilyx/beehave/blob/main/examples/beehave.yaml),
+lists `LandNow`. With it the drone's gap is an error, and
+`beehave lint --exit-code --fail-on error` exits with 3:
 
 ```console
-$ beehave lint examples/aerial/drone_mission.xml -q
+$ beehave lint examples/aerial/drone_mission.xml -c examples/beehave.yaml -q
 examples/aerial/drone_mission.xml:14: error: when safety action LandNow fails, Arm runs next: the tree carries on with the nominal path [safety-fall-through BH205]
     node: mission_with_failsafe/failsafe/LandNow
     edge: LandNow --[failure]--> Arm
@@ -354,8 +393,27 @@ $ beehave lint trees/mission.xml -q --exit-code --fail-on error  # fails on erro
 $ beehave lint trees/mission.xml -f markdown -o gaps.md --exit-code
 ```
 
+The tree may come from someone else's pull request, and the comment is posted
+under your bot's name. So every name from a tree is written as a code span
+that nothing inside it can end, and line breaks and control characters in a
+name are written out (`\n`). A tree cannot put a heading, a link, an image,
+HTML or an `@mention` in the comment: GitHub leaves code spans alone. The
+message of a finding is a sentence with names in it: its Markdown characters
+are escaped, and a word with `@`, `://` or `www.` in it is written as a code
+span, because GitHub links mentions and bare URLs after the Markdown is
+rendered, where an escape no longer shows.
+What a name can still do is read like a sentence, inside its code span.
+
 `-t`, `--py-trees`, `--kwargs`, `-c`, `--package`, `--raw-guards` and `-q`
 work like in `beehave graph`.
+
+In a CI job that checks pull requests, pass `-c` with the config of the
+base branch (for example `git show origin/main:beehave.yaml > base.yaml`,
+then `-c base.yaml`: next to the original, so that relative package folders
+still resolve). Without `-c`, Beehave reads `./beehave.yaml` from
+the checkout, and that file is part of the pull request: it can turn a rule off
+(`lint: {unhandled-failure: off}`), call a failing action `bookkeeping`, or
+point a package at other files.
 
 ### Operator labels
 
@@ -363,11 +421,13 @@ A finding is written for whoever maintains the tree, so it always names its
 node the way the tree does and gives its stable path. A project with an
 [ontology](configuration.md#operator-labels) gets exactly the same findings
 as one without. `--labels operator` only changes how the witness edges read,
-to match what `beehave graph --labels operator` prints:
+to match what `beehave graph --labels operator` prints (the finding is the
+error of the section above: the examples' config also lists `LandNow` as a
+safety action):
 
 ```console
 $ beehave lint examples/aerial/drone_mission.xml -c examples/beehave.yaml --labels operator -q
-examples/aerial/drone_mission.xml:14: warning: when LandNow fails, Arm runs next, although it otherwise starts only when not IsBatteryCritical [fall-through BH204]
+examples/aerial/drone_mission.xml:14: error: when safety action LandNow fails, Arm runs next: the tree carries on with the nominal path [safety-fall-through BH205]
     node: mission_with_failsafe/failsafe/LandNow
     edge: Emergency landing --[failure]--> Arming the motors
     edge: START --[battery not critical]--> Arming the motors
@@ -383,6 +443,13 @@ An ontology entry and a safety tag are independent. An action can have both;
 the ontology's `kind` is a free tag for operators, so `kind: safety` does not
 make an action a safety action: only
 [`safety.actions`](configuration.md#lint-rules-and-safety-actions) does.
+Because that is easy to get wrong, Beehave says so in an info line when an
+action of the tree has an ontology entry of kind `safety` and is not a safety
+action (`ontology-safety-kind`):
+
+```text
+beehave: mission.xml:14: info: LandNow: its ontology entry has the kind 'safety', but it is not listed under safety.actions, so the lint safety rules do not apply to it; add it there if the robot relies on it to stay safe [ontology-safety-kind]
+```
 
 ### From Python
 

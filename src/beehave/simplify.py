@@ -78,7 +78,11 @@ def simplify_guards(graph: ActionGraph, *, max_atoms: int = DEFAULT_MAX_GUARD_AT
                 )
             )
             continue
-        guard = _minimise(alternatives, _in_check_order(alternatives, list(atoms)))
+        # One way makes its checks in the order it lists them: no need to work it out.
+        order = list(atoms)
+        if len(alternatives) > 1:
+            order = _in_check_order(alternatives, order)
+        guard = _minimise(alternatives, order)
         if guard is not None:
             edges.append(Edge(source, target, outcome, guard, branch))
     return replace(
@@ -132,6 +136,15 @@ def _minimise(
     alternatives: Sequence[tuple[Literal, ...]], atoms: Sequence[Condition]
 ) -> Guard | None:
     """Return the minimised disjunction, or ``None`` if no alternative can hold."""
+    if len(alternatives) == 1:
+        # One way through the tree is its own minimal form: its checks once
+        # each, in order. Worked out directly, because the general method
+        # recurses once per check and one way can make thousands of them.
+        holds: dict[Condition, bool] = {}
+        for literal in alternatives[0]:
+            if holds.setdefault(literal.condition, literal.positive) != literal.positive:
+                return None
+        return Guard((tuple(Literal(atom, holds[atom]) for atom in atoms if atom in holds),))
     number = {condition: index for index, condition in enumerate(atoms)}
     cubes = minimise(
         tuple((number[lit.condition], lit.positive) for lit in alt) for alt in alternatives

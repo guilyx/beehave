@@ -17,7 +17,7 @@ the tree, a safety rule) or bring it to the tools people already use.
 | --- | --- | --- |
 | [Phases](#phases-track) | What does the graph say? | 1, 2, 3, 4a, 4b |
 | [Formats](#formats-track) | Which trees can Beehave read? | F1 to F17 |
-| [Foundations](#foundations-track) | Can another tool point at one box of the graph? | FD1 to FD6 |
+| [Foundations](#foundations-track) | Can another tool point at one box of the graph? | FD1 to FD7 |
 | [Runs](#runs-track) | What did the robot actually do? | RT1 to RT10 |
 | [Tests](#tests-track) | Which transitions do the tests reach? | TC1 to TC9 |
 | [Quality](#quality-track) | Is the tree well built, and what changed? | QM1 to QM9 |
@@ -49,9 +49,15 @@ flowchart LR
     end
 ```
 
-Each arrow in the phases is a gate: we only move on when the question on it
-gets a "yes". The formats share one gate: **the same tree must give the same
-graph**, whatever format it is written in.
+Each arrow in the phases is a gate: the question to answer before moving on.
+The formats share one gate: **the same tree must give the same graph**,
+whatever format it is written in.
+
+Where things stand at 0.11.0: Phases 1, 2 and 3 are released, and so are the
+formats F1 to F3 and most of the foundations. The gates were not all passed
+in order: the Phase 1 gate, a reader who did not write the tree, is still
+open (QM7a), and Phase 2 still lacks its run on many real trees. Each track
+below marks what is done, what is partly done and what is left.
 
 Effort is for one maintainer: **S** is up to about two weeks, **M** two to six
 weeks, **L** more. These are estimates. Each item links the source that
@@ -59,9 +65,12 @@ motivates it.
 
 ## Milestones
 
-The milestones order the work by what each item needs, not by value alone.
-M1 and M2 need nothing from Phase 2, so they can ship while Phase 2 is being
-designed. M3 is Phase 2 and the Nav2 presets, with a concrete exit test.
+The milestones group the work by what each item needs, not by value alone.
+They were written before Phase 2 started and were not worked through in
+order: Phase 2 (M3) and Phase 3 (M5) are released, while M1's integrations
+(IN1 to IN5, IN9) and M2's log readers (RT1, RT2) are not. No milestone has
+passed its "done when" test yet. The table keeps the grouping and the exit
+tests; the tracks below say what is done.
 
 ```mermaid
 flowchart LR
@@ -84,12 +93,14 @@ flowchart LR
 | **M6** Proofs, ecosystems, editors | Phase 4b, SV9 to SV12, RT10, F8, F10, F11, QM6, QM9, IN15, IN16, IN18; decide D6 | A BehaVerify counterexample on a Nav2 tree points back to file and line. |
 | **On demand** | TC7 to TC9, F12 to F17, SV13 to SV16, QM7b, QM8, IN19, IN20 | A user, a certification or a paper needs it. |
 
-The first items to start, by value for the effort: SARIF output and GitHub
-annotations (IN3, IN2), the runtime IDs (FD1), the log readers and the drift
-check (RT1, RT3), the graph diff (QM4), the MCP server (IN8), coverage
+The list of first items, by value for the effort, was: SARIF output and
+GitHub annotations (IN3, IN2), the runtime IDs (FD1), the log readers and the
+drift check (RT1, RT3), the graph diff (QM4), the MCP server (IN8), coverage
 criteria leading to `beehave plan` (TC1, TC2), the Nav2 preset (F4a), graph
 safety rules (SV2), grading generated trees (QM5) and edge coverage over runs
-(RT5).
+(RT5). Of these, the runtime IDs and the graph diff are done, and the trace
+format of RT1 and the presets of F4a are partly done. The rows below say
+where each of the others stands.
 
 ## Open decisions
 
@@ -106,11 +117,13 @@ ADR before the items it blocks start.
 | **D6** | Read state machines too? | Build FD5 anyway, since Nav2 needs cycles. Add state-machine readers when users ask, YASMIN first. | F10 to F13 |
 | **D7** | Split Phase 4? | Yes: 4a, graph rules, scheduled; 4b, model checking, still optional. Beehave is documented as a review aid and never claims to be certified. | SV2, SV9, SV12 |
 | **D8** | How many optional dependencies? | New dependencies are extras only; the core stays the standard library plus PyYAML ([ADR 0005](adr/0005-python-minimal-dependencies.md)). The MCP extra needs Python 3.11 or newer. | RT2, QM9, IN8, IN15, RT10 |
-| **D9** | Run the Phase 1 gate now? | Yes, as QM7a in M1: Phase 2 waits on it. | Phase 2 and what follows |
+| **D9** | Run the Phase 1 gate now? | Yes, as QM7a in M1. Phase 2 was meant to wait on it and did not: the gate is still to run. | Phase 2 and what follows |
 
 ## Phases track
 
-### Phase 1: action graph (current)
+### Phase 1: action graph
+
+**Status:** released in 0.1.0. The gate is still open.
 
 **Goal:** turn a BT.CPP v3 tree into a graph of actions with success and
 failure edges, readable by someone who did not write the tree.
@@ -131,6 +144,9 @@ Details: [Phase 1 specification](phase-1.md).
 
 ### Phase 2: guards and metrics
 
+**Status:** released: simplified guards in 0.5.0, the gap report in 0.10.0,
+the exact hard cases in 0.11.0. Two items are open.
+
 - [x] Guard formulas as boolean expressions, simplified with a small BDD in
       the standard library; a guard over more than 16 checks is left raw and
       reported ([ADR 0016](adr/0016-simplified-guards.md),
@@ -138,23 +154,27 @@ Details: [Phase 1 specification](phase-1.md).
 - [x] Merge edges that share source, outcome and target; `--raw-guards`
       keeps one edge per way through the tree.
 - [x] Exact rules for the hard cases: preemption edges for reactive nodes,
-  self-loops for Retry and Repeat, grouped boxes for Parallel
-  ([ADR 0021](adr/0021-loops-halted-edges-and-parallel-regions.md), which
-  lists the cases that stay approximated and reported).
+      self-loops for Retry and Repeat, grouped boxes for Parallel
+      ([ADR 0021](adr/0021-loops-halted-edges-and-parallel-regions.md), which
+      lists the cases that stay approximated and reported).
 - [x] A model with cycles and named outcomes (FD5), which Nav2's `RecoveryNode`
-  and state machines need.
-- Gap report: actions with no failure path, unreachable actions, loops with
-  no exit. Done as [`beehave lint`](../guide/lint.md)
-  ([ADR 0020](adr/0020-gap-report-and-lint-rules.md),
-  [results](gap-report-results.md)), except loops with no exit: the graph
-  has loop edges now and the rules read them, but that rule still needs
-  tuning on real trees.
-- Run on many real trees and record the metrics: the corpus study (QM6) for
-  breadth, and conformance on real Nav2 logs (RT6) as the regression test.
-  Today, Nav2's default Jazzy tree (28 nodes, 16 actions) has 7 approximated
-  nodes.
+      and state machines need.
+- [x] Gap report: actions with no failure path, unreachable actions. Done as
+      [`beehave lint`](../guide/lint.md)
+      ([ADR 0020](adr/0020-gap-report-and-lint-rules.md),
+      [results](gap-report-results.md)).
+- [ ] Gap report: loops with no exit. The graph has loop edges now and the
+      rules read them, but that rule still needs tuning on real trees.
+- [ ] Run on many real trees and record the metrics: the corpus study (QM6)
+      for breadth, and conformance on real Nav2 logs (RT6) as the regression
+      test. Today, Nav2's default Jazzy tree (28 nodes, 16 actions) has 7
+      approximated nodes.
 
 ### Phase 3: operator view
+
+**Status:** released: operator labels in 0.7.0, the phase view, the schema
+and the viewer in 0.8.0, live status in 0.9.0. Live status has not run on a
+robot yet.
 
 - [x] Operator labels from a config file (an ontology: action, condition,
   target, task phase), so `ComputePathToPose` reads "Planning a route" and
@@ -183,6 +203,9 @@ Details: [Phase 1 specification](phase-1.md).
 
 ### Phase 4a: graph safety rules
 
+**Status:** not in the package. A spike under `experiments/ltl` tried it
+([research note](../research/ltl-model-checking.md)).
+
 - Safety rules written in YAML and checked on the action graph itself:
   precedence ("never take off before armed"), absence after ("no motion after
   an emergency stop"), response to failure ("every failure in flight ends in
@@ -200,6 +223,8 @@ Details: [Phase 1 specification](phase-1.md).
   yet.
 
 ### Phase 4b: model checking (optional)
+
+**Status:** not started.
 
 - Rules on data and timing, which the graph alone cannot decide, written in
   linear temporal logic.

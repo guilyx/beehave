@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from enum import Enum
 from typing import TYPE_CHECKING
 
+from beehave._escape import visible
 from beehave.graph import Outcome, VertexKind
 
 if TYPE_CHECKING:
@@ -225,9 +226,14 @@ def box_names(
 
 
 def header(graph: ActionGraph, view: View | str = View.ACTIONS) -> str:
-    """A one-line description of the graph, for comments in the output."""
+    r"""A one-line description of the graph, for comments in the output.
+
+    The tree's ID is not ours: a line break in it would end the comment and
+    the rest would be read as part of the diagram. Control characters are
+    written out (``\n``), so the result is always one line.
+    """
     what = "phase view" if View(view) is View.PHASES else "action graph"
-    return f"Beehave {what}: {graph.tree} ({graph.format})"
+    return visible(f"Beehave {what}: {graph.tree} ({graph.format})")
 
 
 def nested(graph: ActionGraph) -> Iterator[tuple[Vertex, int, bool, int]]:

@@ -44,6 +44,7 @@ from dataclasses import dataclass, field, replace
 from itertools import product
 from typing import TYPE_CHECKING, Any, TypeAlias
 
+import pytest
 from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
@@ -87,6 +88,9 @@ CONFIG = config_from_dict(
     }
 )
 MAX_TICKS = 24
+MAX_STEPS = 500
+"""The most transitions a follower takes between two events of a log. The
+trees have a handful of regions; a graph that needs more goes round."""
 
 SAME_TICK, NEXT_TICK_WHEN_IDLE, NEXT_TICK = "same tick", "next tick when idle", "next tick"
 LOOPS = (SAME_TICK, NEXT_TICK_WHEN_IDLE, NEXT_TICK)
@@ -521,6 +525,7 @@ class Follower:
         self.early: dict[int, int] = {}
         self.tick_start = -1
         self.position = 0
+        self.steps = 0
 
     # ------------------------------------------------------------- the log ---
 
@@ -528,6 +533,7 @@ class Follower:
         for position, event in enumerate(log):
             kind = event[0]
             self.position = position
+            self.steps = 0
             if kind == "check":
                 self.checks.append((position, *event[1:]))
                 continue
@@ -613,6 +619,14 @@ class Follower:
     def take(self, token: Token) -> bool:
         matching = self.matching(token)
         if matching:
+            # Between two events of the log the graph may take a few steps,
+            # through regions and the ends of their branches, and then it
+            # must come to rest. A graph that does not would hang the test.
+            self.steps += 1
+            assert self.steps <= MAX_STEPS, (
+                f"the graph goes round without running an action: {MAX_STEPS} transitions "
+                f"since the last event of the log, the last out of {token.leaving}"
+            )
             self.arrive(token, matching[0].target)
         return bool(matching)
 
@@ -971,3 +985,78 @@ def test_the_lint_rules_end_and_agree_on_graphs_with_cycles(
                 todo.append(edge.target)
     if SUCCESS in seen:
         assert not [f for f in raw.findings if f.rule.name == "unreachable-end"]
+
+
+# ------------------------------------------ found by the properties above ---
+
+# A random run sat in the follower for half an hour on this tree. When C0
+# does not hold, the Parallel fails on its first branch before its action
+# starts, and the retry starts it again: a way round that runs no action. The
+# walk drew it as exact, with `Parallel --[failure]--> Parallel`.
+IDLE_ROUND: Spec = (
+    "ReactiveFallback",
+    (
+        (
+            "Sequence",
+            (
+                ("C0", ()),
+                (
+                    "ReactiveFallback",
+                    (("C0", ()), ("Sequence", (("C0", ()), ("C0", ()))), ("C2", ())),
+                ),
+            ),
+        ),
+        (
+            "Sequence",
+            (
+                ("Inverter", (("C0", ()),)),
+                (
+                    "ReactiveSequence",
+                    (
+                        (
+                            "Fallback",
+                            (
+                                ("Inverter", (("C0", ()),)),
+                                ("IfThenElse", (("AlwaysSuccess", ()), ("Act", ()))),
+                            ),
+                        ),
+                        ("Act", ()),
+                    ),
+                ),
+            ),
+        ),
+        (
+            'RetryUntilSuccessful num_attempts="-1"',
+            (('Parallel success_threshold="-1" failure_threshold="1"', (("C0", ()), ("Act", ()))),),
+        ),
+    ),
+)
+IDLE_WORLD = World(
+    (
+        {"C0": False, "C1": False, "C2": True},
+        {"C0": False, "C2": False, "C1": True},
+        {"C0": False, "C2": False, "C1": False},
+    ),
+    (((2, True), (2, False), (3, False)), ((3, False), (3, False), (1, True)), ((1, False),)),
+    SAME_TICK,
+)
+
+
+def test_a_way_round_a_region_that_runs_no_action_is_not_drawn_as_exact() -> None:
+    # An explicit example cannot be pinned on the property itself: the walk
+    # now reports this tree, and the property assumes there is no diagnostic.
+    graph = graph_for(flat_tree(IDLE_ROUND), SAME_TICK)
+
+    assert [d.code for d in graph.diagnostics] == ["approximated"]
+    assert "without running an action" in graph.diagnostics[0].message
+
+
+def test_the_follower_gives_up_on_a_graph_it_cannot_come_to_rest_on() -> None:
+    # The graph of that tree, taken at its word: the follower must say that
+    # it goes round, in a moment, and not hang.
+    flat = flat_tree(IDLE_ROUND)
+    graph = replace(graph_for(flat, SAME_TICK), diagnostics=())
+    log = Machine(flat, IDLE_WORLD).run()
+
+    with pytest.raises(AssertionError, match="goes round without running an action"):
+        Follower(graph, flat).follow(log)

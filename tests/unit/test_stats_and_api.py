@@ -205,3 +205,22 @@ def test_analyze_py_trees_simplifies_guards_unless_told_not_to() -> None:
 
     assert len(raw.graph.outgoing("start")) == len(simplified.graph.outgoing("start")) + 1
     assert (simplified.graph.simplified, raw.graph.simplified) == (True, False)
+
+
+def test_analyze_takes_the_caps_on_the_tree_size_and_on_the_search(tmp_path: Path) -> None:
+    path = tmp_path / "t.xml"
+    checks = "".join(
+        f'<Fallback><Condition ID="p{i}"/><Condition ID="q{i}"/></Fallback>' for i in range(30)
+    )
+    path.write_text(
+        '<root><BehaviorTree ID="M"><Sequence><RetryUntilSuccessful num_attempts="-1">'
+        f"<Sequence>{checks}<AlwaysFailure/></Sequence></RetryUntilSuccessful><A/></Sequence>"
+        "</BehaviorTree></root>",
+        encoding="utf-8",
+    )
+
+    result = beehave.analyze(path, max_steps=1_000)
+
+    assert "too-many-paths" in {d.code for d in result.graph.diagnostics}
+    with pytest.raises(beehave.FlattenError, match="more than 10 nodes"):
+        beehave.analyze(path, max_nodes=10)

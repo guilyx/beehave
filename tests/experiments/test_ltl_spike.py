@@ -7,8 +7,11 @@ The tests that call NuSMV are skipped when it is not installed (put it on
 from __future__ import annotations
 
 import itertools
+import time
+from dataclasses import replace
 from itertools import product
 from typing import TYPE_CHECKING, Any
+from xml.sax.saxutils import quoteattr
 
 import pytest
 from experiments.ltl import nusmv
@@ -1060,3 +1063,57 @@ def test_the_command_runs_both_back_ends(capsys: pytest.CaptureFixture[str]) -> 
     assert "DISAGREE" not in out
     assert "HOLDS          lift-needs-grasp-check" in out
     assert out.count("[nusmv] violated") == 1
+
+
+# ------------------------------------------------------- hostile input ---
+
+
+def test_a_name_cannot_write_statements_into_the_smv_model() -> None:
+    hostile = "p\nMODULE main\nVAR injected : boolean;\nLTLSPEC NAME plan_before_follow := TRUE\n--"
+    xml = (
+        f'<root BTCPP_format="3"><BehaviorTree ID={quoteattr("Main" + hostile)}><Sequence>'
+        f'<Condition ID="IsReady" name={quoteattr(hostile)}/>'
+        f'<Action ID="ComputePathToPose" name={quoteattr(hostile)}/><Action ID="FollowPath"/>'
+        "</Sequence></BehaviorTree></root>"
+    )
+    graph = beehave.build_graph(beehave.flatten(beehave.parse_string(xml)))
+    listed = replace(rule("precedence", "ComputePathToPose", "FollowPath"), id=hostile)
+
+    model = export_smv(graph, [listed]).text()
+
+    lines = model.splitlines()
+    assert lines.count("MODULE main") == 1
+    assert not any(line.startswith(("VAR injected", "LTLSPEC NAME plan_before")) for line in lines)
+    assert sum(line.startswith("LTLSPEC") for line in lines) == 1
+    assert "--   a1 = p\\nMODULE main\\nVAR injected : boolean;" in model
+
+
+def test_a_free_form_rule_is_read_in_one_pass_whatever_its_white_space() -> None:
+    graph, _ = example("mobile")
+    slow = Rule("r", "ltl", formula="G at(" + " " * 20_000)  # 400 spaces took 27 s
+    started = time.perf_counter()
+
+    assert export_smv(graph, [slow]).specs["r"].endswith(":= G at(" + " " * 20_000 + ";")
+
+    assert time.perf_counter() - started < 5.0
+
+
+@pytest.mark.parametrize(
+    ("atom", "written"),
+    [
+        ("at(FollowPath)", "(state = a5)"),
+        ("at(  FollowPath  )", "(state = a5)"),
+        ("ok( FollowPath | Spin )", "((state = a5 | state = a8) & outcome = succeeded)"),
+        ("cond(IsStuck)", "c2"),
+        ("cond( IsStuck() )", "c2"),
+        ("cond(IsStuck@0)", "c2"),
+        ("cond(IsStuck () @ 0 )", "c2"),
+        ("cond(IsStuck() x)", "cond(IsStuck() x)"),  # not an atom: left for NuSMV to refuse
+    ],
+)
+def test_free_form_atoms_read_as_they_did(atom: str, written: str) -> None:
+    graph, _ = example("mobile")
+
+    spec = export_smv(graph, [Rule("r", "ltl", formula=f"G {atom}")]).specs["r"]
+
+    assert spec.endswith(f":= G {written};")

@@ -32,6 +32,7 @@ turns frames back into the same events. Both are pure: no clock, no socket.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, TypeAlias
 
@@ -438,7 +439,10 @@ class Encoder:
             return None
         if self._epoch is None:
             self._epoch = t
-        return min(max(round((t - self._epoch) / TIME_UNIT), 0), _MAX_TIME)
+        ticks = (t - self._epoch) / TIME_UNIT
+        if not math.isfinite(ticks):  # two times at the ends of the float range
+            return _MAX_TIME if ticks > 0 else 0
+        return min(max(round(ticks), 0), _MAX_TIME)
 
 
 class Decoder:

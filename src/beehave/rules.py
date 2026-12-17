@@ -130,7 +130,9 @@ SAFETY_FALL_THROUGH = Rule(
     "A failed safety action is followed by the nominal path, or by SUCCESS.",
     "For an action tagged under 'safety' in beehave.yaml, a failure must lead to "
     "another attempt, to a recovery or to FAILURE. Here it leads to an action of the "
-    "nominal path, or the tree ends with SUCCESS as if the safety action had worked.",
+    "nominal path, or the tree ends with SUCCESS as if the safety action had worked. "
+    "A parallel region that goes on with its other branches after the safety action "
+    "failed, because it needs more than one failed branch to fail, is reported too.",
 )
 UNHANDLED_SAFETY_FAILURE = Rule(
     "BH206",
@@ -139,7 +141,8 @@ UNHANDLED_SAFETY_FAILURE = Rule(
     "The failure of a safety action ends the tree with nothing else tried.",
     "For an action tagged under 'safety' in beehave.yaml, every failure edge goes "
     "straight to the FAILURE end: when the safety action does not work, the tree has "
-    "no second line of defence.",
+    "no second line of defence. Trying the same action again (a retry) is not one: "
+    "the rule looks at what happens when the last attempt fails.",
 )
 
 RULES: Mapping[str, Rule] = {

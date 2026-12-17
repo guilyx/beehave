@@ -75,10 +75,12 @@ until the next action finishes, rather than file them under a guess.
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
+from beehave.diagnostics import INEXACT, approximations
 from beehave.graph import FAILURE, SKIPPED, START, SUCCESS, ActionGraph, Outcome, VertexKind
 from beehave.ids import node_refs
 from beehave.model import NodeKind, Semantics
@@ -383,10 +385,6 @@ def next_actions(graph: ActionGraph, vertex_id: str) -> tuple[NextAction, ...]:
     return tuple(hints)
 
 
-# Diagnostics that say an edge may be missing or wrong around a node.
-_APPROXIMATING = frozenset(
-    {"approximated", "unknown-control", "unknown-decorator", "runtime-error", "too-many-paths"}
-)
 _INTERRUPTING = frozenset(
     {
         Semantics.REACTIVE_SEQUENCE,
@@ -409,6 +407,14 @@ _LOOPING = frozenset(
         Semantics.LOOP_UNTIL_FLAG,
     }
 )
+MAX_UNKNOWN = 1_000
+"""How many distinct ids that are not in the tree a tracker lists in
+:attr:`Tracker.unknown`. The transitions on any further one are counted in
+:attr:`Tracker.unknown_more`."""
+MAX_DEVIATIONS = 10_000
+"""How many deviations a tracker keeps by default: the most recent ones.
+:attr:`Tracker.deviation_count` counts them all."""
+
 _INTERRUPTIONS = (Reason.HALTED, Reason.CONCURRENT, Reason.STILL_RUNNING)
 _BRANCH_ENDS = (VertexKind.BRANCH_SUCCESS, VertexKind.BRANCH_FAILURE)
 _TERMINALS = {Status.SUCCESS: SUCCESS, Status.FAILURE: FAILURE, Status.SKIPPED: SKIPPED}
@@ -509,6 +515,10 @@ class Tracker:
         different_tree: The run is known to come from another tree than the
             graph (its hash differs): every deviation is classified
             :attr:`DeviationClass.DIFFERENT_TREE`.
+        max_deviations: How many deviations to keep, the most recent ones:
+            :data:`MAX_DEVIATIONS` by default, so that a tracker fed from a
+            link for days does not grow. ``None`` keeps them all, as a replay
+            of a recorded trace does.
 
     Example:
         >>> import beehave
@@ -519,13 +529,14 @@ class Tracker:
         [{'action': 'a2', 'status': 'running', 'seq': 0, 'path': 'mission/Arm'}]
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0915
         self,
         graph: ActionGraph,
         tree: FlatTree | None = None,
         *,
         scheme: Scheme | str = Scheme.BTCPP_V4,
         different_tree: bool = False,
+        max_deviations: int | None = MAX_DEVIATIONS,
     ) -> None:
         self.graph = graph
         self.scheme = Scheme(scheme)
@@ -533,7 +544,12 @@ class Tracker:
         self.ignored = 0
         """How many transitions were on nodes that carry no action-level meaning."""
         self.unknown: list[int | str] = []
-        """Ids that name no node of the tree (only known when the tree is given)."""
+        """Ids that name no node of the tree (only known when the tree is given):
+        the first :data:`MAX_UNKNOWN` distinct ones, in the order they came."""
+        self.unknown_more = 0
+        """How many transitions named an id that is not in the tree and that
+        :attr:`unknown` had no room for."""
+        self._unknown: set[int | str] = set()
         self.ambiguous: dict[str, tuple[str, ...]] = {}
         """Names that several nodes share, with the stable paths of those nodes.
         Transitions that use such a name are not applied."""
@@ -559,9 +575,14 @@ class Tracker:
         with that other action: they are expected to go idle."""
         self._active: dict[str, set[int]] = {}
         """The parallel regions the run is in, with the branches that started."""
+        self._thresholds = {region.id: region for region in graph.regions}
+        self._over: set[str] = set()
+        """The regions a result has ended for certain, and the run has not left yet."""
         self._last: tuple[str, Outcome] | None = None
         self._observed: dict[tuple[str, int], bool] = {}
         """What the run showed last since an action ended, by condition key and epoch."""
+        self._answered: dict[str, set[bool]] = {}
+        """Every answer a check gave while the run was in a region, by condition key."""
         self._writes: int | None = 0
         """How many blackboard writes were seen since an action ended: the
         epoch of the next check. ``None`` when the run does not tell."""
@@ -571,7 +592,9 @@ class Tracker:
         """A write was seen inside a parallel region: no check is read until it is left."""
         self._terminal: str | None = None
         self._ended = False
-        self._deviations: list[Deviation] = []
+        self._deviations: deque[Deviation] = deque(maxlen=max_deviations)
+        self.deviation_count = 0
+        """How many deviations were flagged since the tracker was made, kept or not."""
         self._seq = 0
 
     # --------------------------------------------------------------- state ---
@@ -607,7 +630,11 @@ class Tracker:
 
     @property
     def deviations(self) -> tuple[Deviation, ...]:
-        """Every deviation flagged so far, in order."""
+        """The deviations flagged so far, in order.
+
+        All of them, up to the ``max_deviations`` most recent ones the tracker
+        was asked to keep; :attr:`deviation_count` says how many there were.
+        """
         return tuple(self._deviations)
 
     @property
@@ -709,6 +736,7 @@ class Tracker:
             if found.check is not None and new in _RESULTS and self._writes is not None:
                 # The same answer again, on a later tick: it is the last one.
                 self._observed[found.check, self._writes] = new is Status.SUCCESS
+                self._answered.setdefault(found.check, set()).add(new is Status.SUCCESS)
             return []
         events: list[StatusEvent] = []
         if self._ended and new in _ACTIVE:
@@ -743,6 +771,7 @@ class Tracker:
             # A tree that waits, or watches a running action, checks again on
             # every tick: the last answer is the one a step was decided on.
             self._observed[node.check, self._writes] = succeeded
+            self._answered.setdefault(node.check, set()).add(succeeded)
 
     def _forget(self) -> None:
         """An action ended: what was seen before decides nothing after it."""
@@ -751,13 +780,17 @@ class Tracker:
         self._writes = 0
         if not self._active:
             self._blind = False
+            self._answered.clear()
 
     def _resolve(self, node: int | str, scheme: Scheme) -> _Tracked | None:
         candidates = self._index.by_key[scheme].get(node, [])
         if not candidates:
             if self._index.complete:
-                if node not in self.unknown:
+                if node not in self._unknown and len(self._unknown) < MAX_UNKNOWN:
+                    self._unknown.add(node)
                     self.unknown.append(node)
+                elif node not in self._unknown:
+                    self.unknown_more += 1
             else:
                 self.ignored += 1
             return None
@@ -803,18 +836,40 @@ class Tracker:
                 step = self._step(vertex)
             outcome = Outcome.SUCCESS if new is Status.SUCCESS else Outcome.FAILURE
             self._add_end(vertex, outcome)
+            self._over.update(self._ended_by(vertex, outcome))
             self._last = (vertex, outcome)
             self._forget()
             self._emit(events, t, vertex, new, step)
         elif previous is Status.RUNNING:  # halted: it stops without a result
             self._running.remove(vertex)
-            if self._doomed.pop(vertex, None) is None:
+            halted_with = self._over.intersection(self._around(vertex))
+            if self._doomed.pop(vertex, None) is None and not halted_with:
                 # What starts next follows a halted edge. The checks that
-                # halted it were made just before: they are kept.
+                # halted it were made just before: they are kept. Not so when
+                # its region has ended: the region halted it, and what starts
+                # next follows the region, not a halted edge of this action.
                 self._add_end(vertex, Outcome.HALTED)
             self._emit(events, t, vertex, Status.IDLE)
         # Otherwise the node was reset after it finished, or skipped: the
         # action keeps the status it had.
+
+    def _ended_by(self, vertex: str, outcome: Outcome) -> list[str]:
+        """The region a result of an action ends for certain, if it does.
+
+        The tracker does not count thresholds, with one exception that needs
+        no counting: every edge of the action for this outcome ends a branch
+        the same way, and one such branch is enough for the region.
+        """
+        ends = {hop.target for hop in self._out.get(vertex, ()) if hop.outcome is outcome}
+        if len(ends) != 1:
+            return []
+        (end,) = ends
+        region = self._thresholds.get(self._region_of.get(end) or "")
+        kind = self._kinds[end]
+        if region is None or region.waits_for_all or kind not in _BRANCH_ENDS:
+            return []
+        needed = region.success if kind is VertexKind.BRANCH_SUCCESS else region.failure
+        return [region.id] if needed == 1 else []
 
     def _add_end(self, vertex: str, outcome: Outcome) -> None:
         self._drop_end(vertex)
@@ -844,6 +899,7 @@ class Tracker:
         self._cursor = _End()
         self._doomed.clear()
         self._active.clear()
+        self._over.clear()
         self._last = None
         self._forget()
         self._node_status.clear()
@@ -891,6 +947,7 @@ class Tracker:
         deviation, checks = step or (None, ())
         if deviation is not None:
             self._deviations.append(deviation)
+            self.deviation_count += 1
         return deviation, checks
 
     # --------------------------------------------------------- conformance ---
@@ -1051,6 +1108,9 @@ class Tracker:
         for active in list(self._active):
             if active == region or region in self._around(active):
                 del self._active[active]
+        self._over = {
+            over for over in self._over if over != region and region not in self._around(over)
+        }
         self._ends = [end for end in self._ends if region not in self._around(end.vertex)]
 
     # ---------------------------------------------------------------- guards ---
@@ -1111,6 +1171,14 @@ class Tracker:
         the graph. Anywhere else (a halted edge, an edge of a region) only a
         check before any write can be matched, and inside a region none once
         a write was seen there.
+
+        Inside a region there is one more limit. A branch can end, and the
+        region with it, on a check alone: no status change says when. The
+        step is only worked out when the next action starts, which can be
+        ticks later, after another node asked the same question and got
+        another answer. So there, a term is ruled out only when no answer
+        seen since the run entered the region agrees with it: the last
+        answer alone does not say what held when the step was taken.
         """
         condition = literal.condition
         if self._blind and self._active:
@@ -1118,7 +1186,13 @@ class Tracker:
         if not exact and (self._writes != 0 or condition.epoch != 0):
             return None
         seen = self._observed.get((condition.key, condition.epoch))
-        return None if seen is None else seen == literal.positive
+        if seen is None:
+            return None
+        holds = seen == literal.positive
+        agreed_before = literal.positive in self._answered.get(condition.key, ())
+        if not holds and not exact and self._active and agreed_before:
+            return None
+        return holds
 
     def _deviation(
         self, reason: Reason, source: str, outcome: str | None, target: str, message: str
@@ -1232,23 +1306,20 @@ def _approximated(
     The second value is true when a diagnostic does not say where it applies:
     then any step may be affected.
     """
-    regions: dict[str, frozenset[str]] = {}
-    everything = False
+    # Which diagnostics count, and which nodes they are about, is defined once
+    # (beehave.diagnostics); what each node accounts for is the tracker's own.
+    by_path, unplaced = approximations(graph, tree, INEXACT)
     placed = {} if tree is None else {ref.path: node for ref, node in _placed(tree)}
-    for diagnostic in graph.diagnostics:
-        if diagnostic.code not in _APPROXIMATING:
-            continue
-        if diagnostic.path is not None:
-            node = placed.get(diagnostic.path)
-            kinds = _kinds(node) if node and diagnostic.code == "approximated" else {"any"}
-            regions[diagnostic.path] = regions.get(diagnostic.path, frozenset()) | kinds
-        elif diagnostic.node_type is not None and tree is not None:
-            for path, node in placed.items():
-                if node.type == diagnostic.node_type:
-                    regions[path] = regions.get(path, frozenset()) | {"any"}
-        else:
-            everything = True
-    return regions, everything
+    regions: dict[str, frozenset[str]] = {}
+    for path, diagnostics in by_path.items():
+        node = placed.get(path)
+        kinds: set[str] = set()
+        for diagnostic in diagnostics:
+            # Only the walk says what it did with a node: its diagnostics carry the path.
+            drawn_nearly = diagnostic.code == "approximated" and diagnostic.path is not None
+            kinds |= _kinds(node) if node is not None and drawn_nearly else {"any"}
+        regions[path] = frozenset(kinds)
+    return regions, bool(unplaced)
 
 
 def _kinds(node: Node) -> set[str]:
@@ -1276,6 +1347,8 @@ def _placed(tree: FlatTree) -> list[tuple[NodeRef, Node]]:
 
 
 __all__ = [
+    "MAX_DEVIATIONS",
+    "MAX_UNKNOWN",
     "Check",
     "Deviation",
     "DeviationClass",

@@ -102,7 +102,11 @@ finding. `--labels operator` shows them on the witness edges of the text and
 Markdown reports, so that they read like `beehave graph --labels operator`;
 the JSON report has both names for every action and guard term. The
 ontology's `kind` stays a free tag: `kind: safety` does not tag a safety
-action.
+action. That is a trap (the examples' own config fell into it: `LandNow` had
+the kind and no safety tag, so the flagship gap was a warning), so an action
+with such an entry that is not under `safety.actions` gets an info
+diagnostic, `ontology-safety-kind`. A diagnostic and not a rule: it is about
+the config, not about the tree.
 
 **Each rule was tuned on the examples and on 61 public trees**, and cut when
 its findings were ones a tree author would call wrong:
@@ -221,7 +225,10 @@ written for a graph without them, and were read again one by one:
   edge end the tree, and an edge back does not: a retried action is not
   listed, also when its last attempt ends the tree. That removes actions from
   the list that were on it while retries were a note. `fall-through` already
-  left out failures that go back.
+  left out failures that go back. `unhandled-safety-failure` does not take a
+  retry for a second line of defence (0.11.0 did, by sharing the test above):
+  it leaves the edges back out and asks whether every failure that leaves the
+  loop ends the tree.
 - **A tree that goes round for ever.** `unreachable-end` was silent for a
   tree with an action that never finishes. It is now also silent for a tree
   that can go round a loop with no count: such a tree is written to run
@@ -233,6 +240,14 @@ written for a graph without them, and were read again one by one:
   fails the region (`Region.failure == 1`) and the region's failure ends the
   tree. `masked-failure` counts a region and its branch ends as inside the
   decorator, and does not give the `Inverter` advice for a region.
+- **Failures are followed through regions** (added after 0.11.0, where the
+  fall-through rules stopped at a region's boundary and reported nothing
+  there). A failure edge into a region vertex enters a branch of the nominal
+  path like one into an action. A failure that ends a branch of a region with
+  `Region.failure == 1` is followed along the region's own failure edges, and
+  is judged by where those lead. With `Region.failure > 1` the region goes on:
+  the failure is tolerated, which is the tree's stated intent for an ordinary
+  action and a `safety-fall-through` for a safety action.
 - **Not done:** the rules do not hold a region's thresholds against what its
   branches can do, so an action in a branch that can never start (an earlier
   branch always ends the region first) is not reported as unreachable.

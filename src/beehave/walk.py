@@ -53,6 +53,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from beehave.diagnostics import Diagnostic, Severity
+from beehave.errors import BeehaveError
 from beehave.graph import (
     FAILURE,
     SKIPPED,
@@ -79,6 +80,7 @@ if TYPE_CHECKING:
     from beehave.ids import NodeRef
 
 DEFAULT_MAX_PATHS = 1024
+DEFAULT_MAX_STEPS = 1_000_000
 
 _Path = tuple[int, ...]
 
@@ -210,6 +212,10 @@ _UNGUARDED = (
     "it can go round without running an action; a reactive node above can halt it "
     "between two passes, and no edge shows that"
 )
+_IDLE = (
+    "it can end in the tick it starts without running an action, and a loop starts it "
+    "again: the tree waits there (or spins until a count runs out), and no edge shows that"
+)
 _YIELDING = frozenset(
     {Semantics.KEEP_RUNNING_UNTIL_FAILURE, Semantics.UNTIL_SUCCESS, Semantics.LOOP_UNTIL_FLAG}
 )
@@ -283,23 +289,45 @@ _LOOP_COUNTS: dict[Semantics, tuple[str, str]] = {
     Semantics.REPEAT: ("fewer than {n} cycles done", "{n} cycles done"),
 }
 # Pre-conditions, innermost first: the first one BT.CPP checks wraps the others.
+_BRANCH_END_OUTCOMES = {
+    VertexKind.BRANCH_SUCCESS: Outcome.SUCCESS,
+    VertexKind.BRANCH_FAILURE: Outcome.FAILURE,
+}
 _PRE_CONDITIONS = ("_while", "_skipIf", "_successIf", "_failureIf")
 
 
-def build_graph(flat: FlatTree, *, max_paths: int = DEFAULT_MAX_PATHS) -> ActionGraph:
+def build_graph(
+    flat: FlatTree,
+    *,
+    max_paths: int = DEFAULT_MAX_PATHS,
+    max_steps: int = DEFAULT_MAX_STEPS,
+) -> ActionGraph:
     """Build the action graph of a flattened tree.
 
     Args:
         flat: The tree, with subtrees already inlined.
         max_paths: The most guarded transitions to expand out of one action
             outcome. Larger trees are truncated and a diagnostic says so.
+        max_steps: The most steps the search for transitions may take over
+            the whole graph, counting the ways through the checks that lead
+            nowhere. A tree that needs more is truncated where the steps ran
+            out, with the same ``too-many-paths`` diagnostic.
 
     Returns:
         The action graph.
+
+    Raises:
+        beehave.BeehaveError: If the tree is nested too deeply for Python's stack.
     """
-    walker = _Walker(node_refs(flat), memory=flat.format != "py_trees", format=flat.format)
-    entry = walker.compile(flat.root, (), SUCCESS, FAILURE, SKIPPED, _Ctx())
-    return walker.finish(flat, entry, max_paths)
+    try:
+        walker = _Walker(node_refs(flat), memory=flat.format != "py_trees", format=flat.format)
+        walker.name_nested_counts(flat.root)
+        entry = walker.compile(flat.root, (), SUCCESS, FAILURE, SKIPPED, _Ctx())
+        return walker.finish(flat, entry, max_paths, max_steps)
+    except RecursionError:
+        # The walk goes down the tree a few calls per level.
+        msg = f"tree '{flat.id}' is nested too deeply to analyse"
+        raise BeehaveError(msg) from None
 
 
 @dataclass
@@ -363,6 +391,39 @@ class _Walker:
     diagnostics: list[Diagnostic] = field(default_factory=list)
     compiled: dict[tuple[object, ...], _Target] = field(default_factory=dict)
     skippable: dict[int, bool] = field(default_factory=dict)
+    whose: dict[_Path, str] = field(default_factory=dict)
+    """For a counted loop inside another of its kind: what its count is called."""
+
+    def name_nested_counts(self, root: Node) -> None:
+        """Give the counts of nested loops of one kind a name to be told apart by.
+
+        ``3 attempts failed and fewer than 3 attempts failed`` is two checks of
+        two loops and reads like a contradiction. When a ``Retry`` with a count
+        is inside another one (or a ``Repeat`` inside a ``Repeat``), each count
+        is written with its loop: the node's name when no other such loop of the
+        tree has it, its stable path otherwise. A loop on its own, and a
+        ``Retry`` inside a ``Repeat``, read as they always did.
+        """
+        related: dict[_Path, None] = {}  # the loops to name, in document order
+        named: dict[_Path, str | None] = {}
+
+        def visit(node: Node, path: _Path, around: tuple[tuple[Semantics, _Path], ...]) -> None:
+            bound = self._bound(node) if node.semantics in _LOOP_COUNTS else None
+            if bound is not None and bound > 1:
+                named[path] = node.name if node.name and node.name != node.type else None
+                for semantics, outer in around:
+                    if semantics is node.semantics:
+                        related[outer] = related[path] = None
+                around = (*around, (node.semantics, path))
+            for index, child in enumerate(node.children):
+                visit(child, (*path, index), around)
+
+        visit(root, (), ())
+        names = [named[path] for path in related]
+        for path in related:
+            name = named[path]
+            alone = name is not None and names.count(name) == 1
+            self.whose[path] = name if name is not None and alone else self.refs[path].path
 
     # ------------------------------------------------------------ compile ---
 
@@ -682,7 +743,8 @@ class _Walker:
 
     def _count(self, node: Node, path: _Path, bound: int) -> Condition:
         """The check a bounded loop makes before it goes round again."""
-        goes_on, is_over = (text.format(n=bound) for text in _LOOP_COUNTS[node.semantics])
+        whose = f"{self.whose[path]}: " if path in self.whose else ""
+        goes_on, is_over = (whose + text.format(n=bound) for text in _LOOP_COUNTS[node.semantics])
         return Condition(
             f"{node.type}@{self.refs[path].path}#{bound}", goes_on, is_over, node=self.refs[path]
         )
@@ -835,7 +897,11 @@ class _Walker:
                     self.compile(child, (*path, index), *ends, None, ctx)
                     for index, child in enumerate(children)
                 ]
-                self.instant[path] = any(_reaches(start, end) for start in starts for end in ends)
+                # So can one whose branch starts with a region that can: when
+                # that one ends at once, this one may end with it.
+                self.instant[path] = any(
+                    _reaches(start, end) for start in starts for end in ends
+                ) or any(self.instant.get(place) for start in starts for place in _places(start))
             return path
         known = self.regions.get(path)
         if known is not None:
@@ -1230,7 +1296,8 @@ class _Walker:
 
     # ------------------------------------------------------------- expand ---
 
-    def finish(self, flat: FlatTree, entry: _Target, max_paths: int) -> ActionGraph:
+    def finish(self, flat: FlatTree, entry: _Target, max_paths: int, max_steps: int) -> ActionGraph:
+        budget = _Budget(max_steps)
         places = sorted([*self.actions, *self.regions])
         ids = {path: f"a{n}" for n, path in enumerate(sorted(self.actions), start=1)}
         ids |= {path: f"r{n}" for n, path in enumerate(sorted(self.regions), start=1)}
@@ -1245,16 +1312,26 @@ class _Walker:
         def add(
             source: str, outcome: Outcome | None, target: _Target, branch: int | None = None
         ) -> None:
-            if target is None:
+            if target is None or budget.spent():
                 return
-            paths, truncated, stale, waits = _expand(target, max_paths)
+            paths, truncated, stale, waits = _expand(target, max_paths, budget)
             edges.extend(Edge(source, vertex_id(t), outcome, guard, branch) for guard, t in paths)
             for loop in stale:
                 self._report(loop.node, loop.path, "approximated", _STALE)
             for loop in waits:
                 if loop.unguarded:
                     self._report(loop.node, loop.path, "approximated", _UNGUARDED)
-            if truncated:
+            if budget.spent():
+                self.diagnostics.append(
+                    Diagnostic(
+                        "too-many-paths",
+                        f"the search for the transitions that leave '{source}' was stopped "
+                        f"after {max_steps} steps over the whole graph: the tree has too many "
+                        f"ways through its checks. The transitions of '{source}' and of every "
+                        "action after it may be missing",
+                    )
+                )
+            elif truncated:
                 self.diagnostics.append(
                     Diagnostic(
                         "too-many-paths",
@@ -1319,6 +1396,9 @@ class _Walker:
         ]
         if any(edge.target == SKIPPED for edge in edges):
             vertices.append(Vertex(SKIPPED, VertexKind.SKIPPED, "SKIPPED"))
+        paths = {ids[path]: path for path in self.regions}
+        for region in _idle_rounds(vertices, edges, regions):
+            self._report(self.regions[paths[region]].node, paths[region], "approximated", _IDLE)
         by_path = sorted(self.node_diagnostics.items(), key=lambda item: item[0][0])
         return ActionGraph(
             tree=flat.id,
@@ -1333,10 +1413,101 @@ class _Walker:
 
 
 _Destination = str | _Path | _End
+_Step = tuple[_Target, tuple[Literal, ...], frozenset[Literal], int] | _Ref | Condition
 
 
-def _expand(
-    target: _Target, limit: int
+def _idle_rounds(
+    vertices: Sequence[Vertex], edges: Sequence[Edge], regions: Sequence[Region]
+) -> list[str]:
+    """The regions a loop can start again without an action having run.
+
+    Inside one edge, a way round a loop that runs no action is dropped: the
+    tree waits there (see :func:`_expand`). A region is a vertex, so a way
+    round through one is several edges: into a branch that ends on a check,
+    out of the region, and back to it. Nothing in the graph says "wait" for
+    that, so such a region is reported.
+
+    A region can end at once, one way, when enough of its first branches can
+    end that way without starting an action: the branches are ticked in
+    order, and a branch that has to start an action is where that stops.
+    """
+    kinds = {vertex.id: vertex.kind for vertex in vertices}
+    inside = {vertex.id: vertex.region for vertex in vertices}
+    by_id = {region.id: region for region in regions}
+    out: dict[str, list[Edge]] = {}
+    for edge in edges:
+        if edge.outcome is not Outcome.HALTED:
+            out.setdefault(edge.source, []).append(edge)
+    at_once: dict[str, frozenset[Outcome]] = {}
+
+    def reached(start: str) -> set[str]:
+        """A vertex, and what regions that end at once lead to from it, with no action run."""
+        seen: set[str] = set()
+        todo = [start]
+        while todo:
+            vertex = todo.pop()
+            if vertex in seen:
+                continue
+            seen.add(vertex)
+            if kinds[vertex] is VertexKind.PARALLEL:
+                how = ends_at_once(vertex)
+                todo += [
+                    e.target for e in out.get(vertex, ()) if e.branch is None and e.outcome in how
+                ]
+        return seen
+
+    def ends_at_once(region: str) -> frozenset[Outcome]:
+        if region not in at_once:
+            at_once[region] = frozenset()  # a region inside itself: nothing more
+            info = by_id[region]
+            counts = {Outcome.SUCCESS: 0, Outcome.FAILURE: 0}
+            needed = {Outcome.SUCCESS: info.success, Outcome.FAILURE: info.failure}
+            found: set[Outcome] = set()
+            every = True
+            for branch in range(info.branches):
+                starts = [e.target for e in out.get(region, ()) if e.branch == branch]
+                ends = {
+                    kinds[v] for start in starts for v in reached(start) if inside[v] == region
+                } & set(_BRANCH_END_OUTCOMES)
+                if not ends:
+                    every = False
+                    break  # this branch starts an action: the later ones wait for it
+                for kind in ends:
+                    outcome = _BRANCH_END_OUTCOMES[kind]
+                    counts[outcome] += 1
+                    if counts[outcome] >= needed[outcome] and not info.waits_for_all:
+                        found.add(outcome)
+            if info.waits_for_all and every:
+                found = {outcome for outcome, count in counts.items() if count}
+            at_once[region] = frozenset(found)
+        return at_once[region]
+
+    idle = []
+    for region in by_id:
+        how = ends_at_once(region)
+        after = [e.target for e in out.get(region, ()) if e.branch is None and e.outcome in how]
+        if any(region in reached(vertex) for vertex in after):
+            idle.append(region)
+    return idle
+
+
+@dataclass
+class _Budget:
+    """The steps the search for transitions may still take, for the whole graph."""
+
+    left: int
+
+    def spend(self, steps: int) -> bool:
+        """Pay for ``steps``; ``False`` once there is nothing left to pay with."""
+        self.left -= steps
+        return self.left >= 0
+
+    def spent(self) -> bool:
+        return self.left < 0
+
+
+def _expand(  # noqa: PLR0915
+    target: _Target, limit: int, budget: _Budget
 ) -> tuple[list[tuple[Guard, _Destination]], bool, list[_Ref], list[_Ref]]:
     """Expand branch points into (guard, destination) pairs, in a stable order.
 
@@ -1353,6 +1524,11 @@ def _expand(
     with a condition already decided that another node checks again later on
     the path (the two checks may be ticks apart when the loop waits, so the
     walk reports them), and the loops some path went round.
+
+    Every step of the search is paid for out of ``budget``, also on the paths
+    that are dropped: a tree can have very many of those and few results. The
+    search stops, as it does at ``limit`` results, once the budget is spent.
+    It keeps its own stack, so a long chain of checks is not a deep recursion.
     """
     results: list[tuple[Guard, _Destination]] = []
     truncated = False
@@ -1360,53 +1536,65 @@ def _expand(
     deciders: dict[Condition, int] = {}  # which branch point first made each check
     stale: dict[int, _Ref] = {}
     waits: dict[int, _Ref] = {}
-
-    def visit(node: _Target, guard: tuple[Literal, ...], epoch: int) -> None:
-        nonlocal truncated
-        if truncated or node is None:
-            return
+    # What is left to do, last first: a node to visit with the guard that led
+    # to it (and the same literals as a set), or what to undo once everything
+    # below a loop entry or a branch point is done.
+    todo: list[_Step] = [(target, (), frozenset(), 0)]
+    while todo:
+        step = todo.pop()
+        if isinstance(step, _Ref):
+            on_path.pop()
+            continue
+        if isinstance(step, Condition):
+            del deciders[step]
+            continue
+        node, guard, held, epoch = step
+        if node is None:
+            continue
+        if not budget.spend(1 + len(on_path)):
+            truncated = True
+            break
         if isinstance(node, _Effect):
-            visit(node.then, guard, epoch + 1)
-            return
+            todo.append((node.then, guard, held, epoch + 1))
+            continue
         if isinstance(node, _Ref):
             if any(loop is node for loop, _ in on_path):
                 waits[id(node)] = node
-                return
+                continue
             decided = {
                 lit.condition: deciders[lit.condition]
                 for lit in guard
                 if lit.condition.epoch == epoch
             }
             on_path.append((node, decided))
-            visit(node.target, guard, epoch)
-            on_path.pop()
-            return
+            todo += (node, (node.target, guard, held, epoch))
+            continue
         if not isinstance(node, _Branch):
             if len(results) == limit:
                 truncated = True
-                return
+                break
             results.append((Guard.all_of(*guard), node))
-            return
+            continue
         condition = replace(node.condition, epoch=epoch) if epoch else node.condition
         for loop, decided in on_path:
             # The same branch point again is the loop's own check: the last
             # answer is the one that counts, and that path is expanded too.
             if decided.get(condition, id(node)) != id(node):
                 stale[id(loop)] = loop
-        first = condition not in deciders
-        if first:
+        if condition not in deciders:
             deciders[condition] = id(node)
+            todo.append(condition)
+        # The true side is expanded first, so it goes on the stack last.
         for literal, nxt in (
-            (Literal(condition, True), node.on_true),
             (Literal(condition, False), node.on_false),
+            (Literal(condition, True), node.on_true),
         ):
-            if literal.negate() in guard:
+            if literal.negate() in held:
                 continue
-            visit(nxt, guard if literal in guard else (*guard, literal), epoch)
-        if first:
-            del deciders[condition]
-
-    visit(target, (), 0)
+            if literal in held:
+                todo.append((nxt, guard, held, epoch))
+            else:
+                todo.append((nxt, (*guard, literal), held | {literal}, epoch))
     return results, truncated, list(stale.values()), list(waits.values())
 
 

@@ -11,7 +11,7 @@ during triage.
 | `triage` | `fbca04` | New; a maintainer has not looked at it yet. |
 | `good first issue` | `7057ff` | Small, well-defined, with pointers to the code. |
 | `help wanted` | `008672` | We would welcome a contribution here. |
-| `phase-1` | `0e8a16` | Phase 1: action graph (current). |
+| `phase-1` | `0e8a16` | Phase 1: action graph. |
 | `phase-2` | `1d76db` | Phase 2: guards and metrics. |
 | `phase-3` | `5319e7` | Phase 3: operator view. |
 | `phase-4` | `b60205` | Phase 4: LTL checks (optional). |
@@ -31,7 +31,7 @@ gh label create enhancement      --color a2eeef --description "A new capability 
 gh label create triage           --color fbca04 --description "New; a maintainer has not looked at it yet." --force
 gh label create "good first issue" --color 7057ff --description "Small, well-defined, with pointers to the code." --force
 gh label create "help wanted"    --color 008672 --description "We would welcome a contribution here." --force
-gh label create phase-1          --color 0e8a16 --description "Phase 1: action graph (current)." --force
+gh label create phase-1          --color 0e8a16 --description "Phase 1: action graph." --force
 gh label create phase-2          --color 1d76db --description "Phase 2: guards and metrics." --force
 gh label create phase-3          --color 5319e7 --description "Phase 3: operator view." --force
 gh label create phase-4          --color b60205 --description "Phase 4: LTL checks (optional)." --force

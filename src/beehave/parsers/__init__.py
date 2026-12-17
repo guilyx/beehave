@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from beehave.errors import ParseError
 from beehave.parsers import btcpp_v3, btcpp_v4
 from beehave.parsers.detect import detect_string_version, detect_version
 
@@ -20,6 +21,11 @@ if TYPE_CHECKING:
     from beehave.model import Document
 
 __all__ = ["detect_string_version", "detect_version", "parse_file", "parse_string"]
+
+# The readers go down a tree one call per level. The XML reader refuses more
+# than 256 levels, which fits Python's default stack; a caller that is already
+# deep in its own calls, or that lowered the limit, gets the same kind of error.
+_TOO_DEEP = "the tree is nested too deeply to read"
 
 
 def parse_file(*paths: str | Path, config: Config | None = None) -> Document:
@@ -35,9 +41,12 @@ def parse_file(*paths: str | Path, config: Config | None = None) -> Document:
     Raises:
         ParseError: If a file cannot be read, is not valid, or the files mix versions.
     """
-    if detect_version(*paths, config=config) == "4":
-        return btcpp_v4.parse_file(*paths, config=config)
-    return btcpp_v3.parse_file(*paths, config=config)
+    try:
+        if detect_version(*paths, config=config) == "4":
+            return btcpp_v4.parse_file(*paths, config=config)
+        return btcpp_v3.parse_file(*paths, config=config)
+    except RecursionError:
+        raise ParseError(_TOO_DEEP) from None
 
 
 def parse_string(
@@ -61,7 +70,10 @@ def parse_string(
     Raises:
         ParseError: If the XML is malformed or not a valid BT.CPP document.
     """
-    parse = btcpp_v4.parse_string
-    if detect_string_version(xml, config=config) != "4":
-        parse = btcpp_v3.parse_string
-    return parse(xml, config=config, source=source, base_dir=base_dir)
+    try:
+        parse = btcpp_v4.parse_string
+        if detect_string_version(xml, config=config) != "4":
+            parse = btcpp_v3.parse_string
+        return parse(xml, config=config, source=source, base_dir=base_dir)
+    except RecursionError:
+        raise ParseError(_TOO_DEEP) from None

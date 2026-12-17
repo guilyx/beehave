@@ -9,9 +9,11 @@ events for a viewer, and as the frames a robot would have sent.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from beehave._escape import text_lines
 from beehave.hashing import graph_hash, tree_hash
 from beehave.live.tracker import (
     Deviation,
@@ -34,6 +36,9 @@ if TYPE_CHECKING:
 
 DEFAULT_SYNC_PERIOD = 10.0
 """Seconds between two HELLO and STATE pairs in the frames of a replay."""
+MAX_PERIODIC_SYNCS = 10_000
+"""The most periodic HELLO and STATE pairs in the frames of one replay: a day
+of trace at the default period. See :meth:`Replay.frames`."""
 
 _WORDS = {"running": "running", "success": "ok", "failure": "FAILED", "idle": "halted"}
 _ARROWS = {
@@ -78,8 +83,11 @@ class Replay:
             approximated a node: their next actions may be incomplete.
         different_tree: The trace's header names another tree than the graph.
         ignored: How many transitions were on nodes with no action-level meaning.
-        unknown: Ids in the trace that name no node of the tree.
+        unknown: Ids in the trace that name no node of the tree: the first
+            1,000 distinct ones (:data:`beehave.live.tracker.MAX_UNKNOWN`).
         ambiguous: Names in the trace that several nodes share.
+        unknown_more: How many transitions named an id that is not in the
+            tree and that ``unknown`` had no room for.
     """
 
     graph: ActionGraph
@@ -90,6 +98,7 @@ class Replay:
     ignored: int = 0
     unknown: tuple[int | str, ...] = ()
     ambiguous: tuple[str, ...] = ()
+    unknown_more: int = 0
 
     @property
     def unexplained(self) -> tuple[Deviation, ...]:
@@ -104,28 +113,35 @@ class Replay:
         """
         names = display_names(self.graph, labels)
         runs: list[list[list[str]]] = [[]]  # per run: [arrow, name, word, vertex]
+        running: dict[str, list[str]] = {}  # the step of each action that is still running
         for event in self.events:
             arrow = _ARROWS[event.deviation.kind if event.deviation else None]
             steps = runs[-1]
             if event.action is None:
                 if event.terminal is None and not event.skipped:
                     runs.append([])
+                    running.clear()
                 else:
                     steps.append([arrow, event.terminal or "SKIPPED", "", ""])
                 continue
             word = _WORDS[event.status or "idle"]
-            opened = next((s for s in steps if s[3] == event.action and s[2] == "running"), None)
+            opened = running.get(event.action)
             if opened is not None:
                 opened[2] = word
             elif event.status != "idle":
-                steps.append([arrow, names[event.action], word, event.action])
+                opened = [arrow, names[event.action], word, event.action]
+                steps.append(opened)
+            if opened is not None and word == "running":
+                running[event.action] = opened
+            else:
+                running.pop(event.action, None)
         lines = []
         for steps in runs:
             shown = "".join(
                 f"{arrow}{name}{f' {word}' if word else ''}" for arrow, name, word, _ in steps
             )
             lines.append(f"START{shown}")
-        return "\n".join(lines) + "\n"
+        return text_lines(lines)
 
     def to_text(self, labels: Labels | str = Labels.NODE, *, hints: bool = True) -> str:
         """Return the timeline, then every change with the actions that can follow.
@@ -139,7 +155,7 @@ class Replay:
         names = display_names(self.graph, labels)
         timed = any(event.t is not None for event in self.events)
         pad = " " * 11 if timed else ""
-        lines = [self.timeline(labels)]
+        lines = [*self.timeline(labels).splitlines(), ""]
         running: set[str] = set()
         for event in self.events:
             stamp = ""
@@ -164,7 +180,7 @@ class Replay:
                 if hints:
                     lines += self._hints(event.action, labels, pad)
         lines += self._summary(hints=hints)
-        return "\n".join(lines) + "\n"
+        return text_lines(lines)
 
     def _hints(self, vertex: str, labels: Labels | str, pad: str) -> list[str]:
         return [f"{pad}  {hint.text(labels)}" for hint in next_actions(self.graph, vertex)]
@@ -204,6 +220,12 @@ class Replay:
         ``sync_period`` seconds of the trace went by (never, if it is 0 or
         the trace has no times). Each event that changes something is a DELTA.
 
+        A replay holds at most :data:`MAX_PERIODIC_SYNCS` of these periodic
+        pairs. A gap between two events that asks for more than what is left
+        of that number (a jump from 0 to a Unix time, say) gets one pair, at
+        the last time the timer would have fired: the pairs before it would
+        say the same.
+
         Args:
             sync_period: Seconds between two HELLO and STATE pairs.
             timestamps: Put the time of each event in its frame.
@@ -216,13 +238,27 @@ class Replay:
             SentFrame("STATE", encoder.state(start), start),
         ]
         synced = start
+        allowance = MAX_PERIODIC_SYNCS
         for event in self.events:
             if sync_period > 0 and event.t is not None and synced is not None:
-                # The sender's timer fires whether or not anything changed.
-                while event.t - synced >= sync_period:
-                    synced += sync_period
-                    frames.append(SentFrame("HELLO", encoder.hello(), synced))
-                    frames.append(SentFrame("STATE", encoder.state(synced), synced))
+                # The sender's timer fires whether or not anything changed. How
+                # often it fired in a gap is worked out, not counted, so a
+                # jump of years in the trace's clock costs one step.
+                gap = event.t - synced
+                periods = gap // sync_period if gap >= sync_period else 0.0
+                if periods <= allowance:
+                    allowance -= int(periods)
+                    times = []
+                    for _ in range(int(periods)):
+                        synced += sync_period
+                        times.append(synced)
+                else:
+                    synced += periods * sync_period
+                    synced = synced if math.isfinite(synced) else event.t
+                    times = [synced]
+                for fired in times:
+                    frames.append(SentFrame("HELLO", encoder.hello(), fired))
+                    frames.append(SentFrame("STATE", encoder.state(fired), fired))
             data = encoder.encode(event)
             if data:
                 frames.append(SentFrame("DELTA", data, event.t, event))
@@ -257,7 +293,7 @@ class Replay:
                 what = frame.event.terminal or skipped
             lines.append(f"{stamp}{frame.kind}  {frame.data.hex(' '):<{width}}  {what}".rstrip())
         lines += ["", frame_summary(frames)]
-        return "\n".join(lines) + "\n"
+        return text_lines(lines)
 
 
 def frame_summary(frames: tuple[SentFrame, ...]) -> str:
@@ -301,7 +337,11 @@ def replay(graph: ActionGraph, tree: FlatTree | None, trace: Trace) -> Replay:
         different = trace.graph_hash not in _graph_hashes(graph, tree)
     elif trace.tree_hash is not None and tree is not None:
         different = trace.tree_hash != tree_hash(tree)
-    tracker = Tracker(graph, tree, scheme=trace.scheme, different_tree=different)
+    # A replay is as long as its trace, which is in memory already: it keeps
+    # every deviation, so its summary and its exit code count them all.
+    tracker = Tracker(
+        graph, tree, scheme=trace.scheme, different_tree=different, max_deviations=None
+    )
     events: list[StatusEvent] = []
     for transition in trace.transitions:
         events += tracker.feed(transition.node, transition.status, transition.t, transition.scheme)
@@ -314,6 +354,7 @@ def replay(graph: ActionGraph, tree: FlatTree | None, trace: Trace) -> Replay:
         tracker.ignored,
         tuple(tracker.unknown),
         tuple(tracker.ambiguous),
+        tracker.unknown_more,
     )
 
 
@@ -326,4 +367,11 @@ def _graph_hashes(graph: ActionGraph, tree: FlatTree | None) -> Iterator[str]:
         yield graph_hash(build_graph(tree))
 
 
-__all__ = ["DEFAULT_SYNC_PERIOD", "Replay", "SentFrame", "frame_summary", "replay"]
+__all__ = [
+    "DEFAULT_SYNC_PERIOD",
+    "MAX_PERIODIC_SYNCS",
+    "Replay",
+    "SentFrame",
+    "frame_summary",
+    "replay",
+]

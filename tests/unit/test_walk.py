@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 
 from beehave.config import Config
+from beehave.errors import BeehaveError
 from beehave.flatten import FlatTree, flatten
 from beehave.graph import ActionGraph, Outcome, VertexKind
 from beehave.model import Node, NodeKind, Semantics
@@ -492,3 +493,78 @@ def test_loop_notes_read_py_trees_counts(
     g = model_graph(deco(semantics, act("A"), **ports))
 
     assert g.actions[0].notes == (note,)
+
+
+def _wait_loop(checks: int) -> str:
+    """A loop that waits on ``checks`` either-or checks: 2**checks ways round it, none out."""
+    pairs = "".join(f"<Fallback><P{i}/><Q{i}/></Fallback>" for i in range(checks))
+    return (
+        "<Sequence><RetryUntilSuccessful num_attempts='-1'>"
+        f"<Sequence>{pairs}<AlwaysFailure/></Sequence></RetryUntilSuccessful><A/></Sequence>"
+    )
+
+
+def _wait_loop_models(checks: int) -> str:
+    models = "".join(f'<Condition ID="P{i}"/><Condition ID="Q{i}"/>' for i in range(checks))
+    return f"<TreeNodesModel>{models}</TreeNodesModel>"
+
+
+def test_the_search_is_stopped_when_the_ways_that_lead_nowhere_use_up_its_budget() -> None:
+    # Every way round the loop is dropped (the tree waits there), so the cap
+    # on results never applies: 2**40 ways would be searched.
+    doc = parse_string(tree_xml(_wait_loop(40), extra=_wait_loop_models(40)))
+
+    g = build_graph(flatten(doc), max_steps=5_000)
+
+    assert [d.code for d in g.diagnostics] == ["too-many-paths"]
+    assert "stopped after 5000 steps" in g.diagnostics[0].message
+    assert "'start'" in g.diagnostics[0].message
+
+
+def test_the_search_budget_is_for_the_whole_graph_and_reported_once() -> None:
+    # Nested bounded retries: each action has many ways back, and there are 30 actions.
+    body = "<A/>"
+    for i in range(30):
+        body = (
+            f"<RetryUntilSuccessful num_attempts='3'><Sequence><P{i}/>{body}<B{i}/>"
+            "</Sequence></RetryUntilSuccessful>"
+        )
+    models = "".join(f'<Condition ID="P{i}"/>' for i in range(30))
+    doc = parse_string(tree_xml(body, extra=f"<TreeNodesModel>{models}</TreeNodesModel>"))
+
+    g = build_graph(flatten(doc), max_steps=2_000)
+
+    assert [d.code for d in g.diagnostics].count("too-many-paths") == 1
+    assert len(g.actions) == 31  # every action is still a vertex
+
+
+def test_a_tree_within_the_search_budget_is_not_changed_by_it() -> None:
+    doc = parse_string(tree_xml(_wait_loop(4), extra=_wait_loop_models(4)))
+
+    g = build_graph(flatten(doc))
+
+    assert edges(g) == edges(build_graph(flatten(doc), max_steps=10**9))
+    assert "too-many-paths" not in {d.code for d in g.diagnostics}
+
+
+def test_a_long_chain_of_checks_is_not_a_deep_recursion() -> None:
+    checks = "".join(f"<P{i}/>" for i in range(1500))
+    models = "".join(f'<Condition ID="P{i}"/>' for i in range(1500))
+    doc = parse_string(
+        tree_xml(
+            f"<Sequence>{checks}<A/></Sequence>", extra=f"<TreeNodesModel>{models}</TreeNodesModel>"
+        )
+    )
+
+    g = build_graph(flatten(doc), max_paths=2000)
+
+    assert len(g.edges) == 1503  # one way to A, 1500 ways to fail first, and A's two
+    assert not g.diagnostics
+
+
+def test_a_tree_nested_too_deeply_for_the_walk_is_an_error_of_ours() -> None:
+    body = "<ReactiveSequence><C/>" * 250 + "<A/>" + "</ReactiveSequence>" * 250
+    flat = flatten(parse_string(tree_xml(body), config=CONDITIONS))
+
+    with pytest.raises(BeehaveError, match="tree 'Main' is nested too deeply to analyse"):
+        build_graph(flat)

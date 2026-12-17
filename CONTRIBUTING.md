@@ -81,20 +81,33 @@ Security problems are different: report them privately as described in
 
 ## Scope and the roadmap
 
-Beehave grows in phases. Each phase has a gate we must pass before the next
-one starts (see [the roadmap](docs/design/roadmap.md)):
+Beehave grew in phases, and [the roadmap](docs/design/roadmap.md) still names
+its work after them:
 
 | Phase | What it delivers | Status |
 | --- | --- | --- |
-| 1. Action graph | Parse, flatten, walk and render BT.CPP v3 trees: actions with success and failure edges | **current** |
-| 2. Guards and metrics | Simplified guard formulas, exact rules for reactive nodes, loops and `Parallel`, a gap report, a BT.CPP v4 parser | next |
-| 3. Operator view | Operator-friendly labels, a collapsed phase view, a JSON export for ground-control UIs, live status | later |
-| 4. LTL checks | Safety properties checked with a model checker | optional |
+| 1. Action graph | Parse, flatten, walk and render BT.CPP v3, BT.CPP v4 and py_trees trees: actions with success and failure edges | released (0.1.0) |
+| 2. Guards and metrics | Simplified guard formulas, exact rules for reactive nodes, loops and `Parallel`, a gap report | released (guards in 0.5.0, `beehave lint` in 0.10.0, loops, halted actions and parallel regions in 0.11.0) |
+| 3. Operator view | Operator labels, a collapsed phase view, a JSON export with a schema and a viewer for ground-control UIs, live status | released (0.7.0 to 0.9.0) |
+| 4a. Graph safety rules | Safety rules checked on the action graph, with a witness path | not in the package; a spike lives in `experiments/ltl` |
+| 4b. Model checking | Safety properties checked with a model checker | optional |
 
-**Pull requests should stay within the current phase** unless the change was
-discussed and agreed in an issue first. A great Phase 2 idea is welcome as an
-issue (pick the phase in the feature request form); it will not be merged
-early, because it would make the Phase 1 gate harder to judge.
+The roadmap lists what is still open inside the released phases (the Phase 1
+readability gate and the study on many real trees, for example).
+
+This guide used to say that pull requests must stay within the current
+phase. That rule no longer describes the project: phases 2 and 3 are
+released while the roadmap still lists the Phase 1 gate as open, so there is
+no "current phase" to stay within. The rule now is:
+
+- **A pull request does one thing the project already agreed to**: it fixes
+  a bug, or it implements an item of [the roadmap](docs/design/roadmap.md)
+  whose *Needs* column is met, or it does something agreed in an issue first.
+- An idea that is not on the roadmap is welcome as an issue (the feature
+  request form asks where it fits). Please do not open the pull request
+  before the issue is agreed.
+- An item that an [open decision](docs/design/roadmap.md#open-decisions)
+  blocks waits for that decision's ADR.
 
 Beehave reads trees; it does not edit or generate them, and it is not a
 replacement for Groot2. Changes in that direction are out of scope.
@@ -103,13 +116,18 @@ replacement for Groot2. Changes in that direction are out of scope.
 
 ```text
 src/beehave/
-├── parsers/          # 1. Parse: XML -> Document
-│   ├── btcpp_v3.py   #    BT.CPP v3 parser and the BUILTINS node registry
-│   └── _xml.py       #    safe XML loading with source locations
+├── parsers/          # 1. Parse: a tree in its own format -> Document
+│   ├── detect.py     #    which BT.CPP version a set of files is written in
+│   ├── _btcpp.py     #    the loader the two BT.CPP parsers share: files, includes, TreeNodesModel
+│   ├── btcpp_v3.py   #    BT.CPP v3: its built-in nodes and subtree syntax
+│   ├── btcpp_v4.py   #    BT.CPP v4: its built-in nodes, scripts and subtree syntax
+│   ├── _xml.py       #    safe XML loading with source locations
+│   ├── ros.py        #    find a ROS package's directory for <include ros_pkg>
+│   └── pytrees.py    #    read a live py_trees tree (the optional py-trees extra)
 ├── model.py          # the shared tree model: Document, Tree, Node, NodeKind, Semantics
-├── flatten.py        # 2. Flatten: inline SubTree / SubTreePlus with port remapping
+├── flatten.py        # 2. Flatten: inline subtrees with port remapping
 ├── walk.py           # 3. Walk: FlatTree -> ActionGraph (continuation-passing)
-├── graph.py          # ActionGraph, Vertex, Edge, guards
+├── graph.py          # ActionGraph, Vertex, Edge, guards, regions
 ├── simplify.py       # 4. Simplify: merge edges, minimise their guards
 ├── logic.py          #    boolean minimisation (a small BDD), standard library only
 ├── ids.py            # node paths and runtime ids (BT.CPP v4 UIDs, pre-order)
@@ -125,36 +143,46 @@ src/beehave/
 ├── phases.py         # the phase view: the graph collapsed into phase visits
 ├── render/           # 5. Render: text, Mermaid, DOT, JSON, HTML
 ├── viewer/           # the HTML viewer's template, style sheet and script (package data)
-├── schema.py         # the JSON Schema of the JSON output
+├── schema.py         # the JSON Schemas of the JSON output
 ├── schemas/          # the schema files (package data; a copy is served from docs/schema/)
-├── stats.py          # Phase 1 metrics: size, reduction, longest guard, breakage
+├── stats.py          # metrics of one tree: size, reduction, longest guard, breakage
 ├── diagnostics.py    # warnings about approximations, with source locations
 ├── config.py         # beehave.yaml
 ├── ontology.py       # operator labels, phases and tags from the config
 ├── presets.py        # what a custom control or decorator behaves like
 ├── api.py            # beehave.analyze(): parse + flatten + walk + simplify in one call
 ├── errors.py         # the exception hierarchy
-└── cli.py            # the `beehave` command (graph, stats, ids, diff, replay, lint, trees, schema)
+├── _escape.py        # writing untrusted names into text, Markdown and comments safely
+├── cli.py            # the `beehave` command (graph, stats, ids, diff, replay, lint, trees, schema)
+└── __main__.py       # python -m beehave
 
 tests/
+├── conftest.py       # shared helpers, the Hypothesis profiles, --fail-on-skip
 ├── unit/             # one file per step, small trees written inline
 │   └── __snapshots__/  # syrupy snapshots of the rendered output
-├── property/         # Hypothesis tests against a reference interpreter
-├── tracing.py        # the reference interpreter as a trace recorder; writes the example traces
+├── property/         # Hypothesis tests against two reference interpreters
 ├── integration/      # Beehave on the public trees, pinned as snapshots; the viewer in a browser
-├── schema_check.py   # a small JSON Schema checker, so the tests need no extra package
+├── experiments/      # tests of the spikes under experiments/
+├── tracing.py        # the reference interpreter as a trace recorder; writes the example traces
+├── guards.py         # compare the guards of a simplified graph with the walk's
+├── schema_check.py   # a small JSON Schema checker; `jsonschema` cross-checks it
 └── fixtures/
     └── public/       # byte-identical third-party trees, under their own licenses
 
 examples/             # aerial, mobile and manipulation trees, tested in tests/unit/test_examples.py
-scripts/              # refresh the graphs shown in the docs, the README screenshots, sync brand assets
+experiments/          # spikes that are not part of the package (ltl/: temporal safety rules)
+scripts/              # the release script; refresh the graphs, the examples page, the README screenshots and the brand assets of the docs
 
 docs/
 ├── guide/            # user documentation
-├── design/           # architecture, phase specifications, roadmap
+├── design/           # architecture, node support, phase specifications, roadmap
 │   └── adr/          # architecture decision records
-└── research/         # notes on BT.CPP formats
+├── research/         # notes on BT.CPP formats, py_trees, prior art
+└── schema/           # the published copies of the JSON Schemas
 ```
+
+This tree is checked: `tests/unit/test_contributing.py` fails when a module
+of `src/beehave/` is missing from it or when it names one that is gone.
 
 Each step has one input type and one output type, so each can be tested on
 its own. The [architecture page](docs/design/architecture.md)
@@ -196,13 +224,16 @@ These are exactly what CI runs. Run them before you push:
 ```sh
 uv run ruff format --check .   # formatting (drop --check to fix)
 uv run ruff check .            # lint (add --fix for the safe fixes)
-uv run mypy                    # strict type checking of src/ and tests/
+uv run mypy                    # strict type checking of src/, tests/, experiments/ and scripts/
 uv run pytest --cov            # tests, with the 95% coverage floor
 ```
 
-CI also runs the tests on Python 3.10 to 3.14 and on Windows, and
-checks that the built wheel installs and runs. All of this is summarised by
-one required check, `ci-ok`.
+CI also runs the tests on Python 3.10 to 3.14 and on Windows, and once more
+on Python 3.10 with the oldest py_trees we support. It runs the viewer tests
+in headless Chromium, builds the docs in strict mode (a link to a page or an
+anchor that does not exist fails), and checks that the built wheel installs,
+runs and carries its data files (the schemas and the viewer). All of this is
+summarised by one required check, `ci-ok`.
 
 ## The test-first workflow
 
@@ -248,6 +279,33 @@ does", so keep it small and obviously correct.
 If Hypothesis finds a failure, it prints the smallest example it could find.
 Turn that example into a unit test before you fix the bug.
 
+The property tests run under one of three Hypothesis profiles, registered in
+`tests/conftest.py` and picked with the `HYPOTHESIS_PROFILE` environment
+variable:
+
+| Profile | Examples | Used for |
+| --- | --- | --- |
+| `ci` (the default) | the same on every run, as many as each test asks for | CI, and a plain `uv run pytest` |
+| `dev` | the same on every run, a tenth of them | a fast local run while you work |
+| `nightly` | random, five times as many | the weekly [random run](.github/workflows/property-random.yml) |
+
+```sh
+HYPOTHESIS_PROFILE=dev uv run pytest        # quick
+HYPOTHESIS_PROFILE=nightly uv run pytest    # look for new counterexamples
+```
+
+CI is deterministic on purpose: a red run there means the change broke
+something, and a release is never skipped because of an unlucky draw. New
+counterexamples are looked for by the weekly run, which opens an issue when it
+finds one. Run the `nightly` profile yourself when you change the walk, the
+tracker or the reference interpreter.
+
+Under `nightly` one example may run for two minutes at most
+(`HYPOTHESIS_EXAMPLE_TIMEOUT=30` sets another limit, in seconds, under any
+profile; not on Windows). A random tree that sends the code, or a test
+helper, into an endless loop is then reported like any other failure, with
+the smallest tree that does it.
+
 ### Snapshot tests
 
 The rendered text, Mermaid, DOT and JSON for reference trees are pinned with
@@ -272,7 +330,7 @@ Say BT.CPP has a built-in node Beehave does not know yet. The change touches
 four places, each driven by a failing test:
 
 1. **Open an issue** with the node's name, a link to its implementation in
-   BT.CPP, and a minimal tree that uses it. Agree on whether Phase 1 can model
+   BT.CPP, and a minimal tree that uses it. Agree on whether the walk can model
    it exactly or must approximate it.
 2. **Parser.** In `tests/unit/test_parser_v3.py`, write a test that the node
    parses with the right `NodeKind` and `Semantics` and that a wrong number of
@@ -283,9 +341,9 @@ four places, each driven by a failing test:
 3. **Walk.** In `tests/unit/test_walk.py`, write the edges you expect. Then add
    the rule to `_Walker.compile` in `src/beehave/walk.py`. Most rules are a
    choice of success and failure continuations; the
-   [walk rules table](docs/design/phase-1.md#the-walk)
+   [walk rules table](docs/design/walk.md#the-walk)
    shows the existing ones.
-   - If Phase 1 cannot model the node exactly, walk it with the closest
+   - If the walk cannot model the node exactly, walk it with the closest
      approximation **and** add it to `_APPROXIMATIONS` with a one-line
      explanation, so users get a diagnostic. Beehave never approximates
      silently ([ADR 0004](docs/design/adr/0004-approximate-and-report.md)).
@@ -294,7 +352,7 @@ four places, each driven by a failing test:
      to the tree strategy. An exact rule is not done until the property test
      covers it.
 4. **Docs and changelog.** Add the node to the *Node support* table (and the
-   walk rules table if it has a new rule) in `docs/design/phase-1.md`, and add
+   walk rules table if it has a new rule) in `docs/design/walk.md`, and add
    a line under `## [Unreleased]` in `CHANGELOG.md`.
 
 Custom (user-defined) nodes need no code: they are classified by
@@ -304,8 +362,9 @@ Custom (user-defined) nodes need no code: they are classified by
 
 The JSON output is a contract. `tests/unit/test_schema.py` renders every
 example and public tree and checks it against
-`src/beehave/schemas/action-graph-2.json`, with simplified and with raw
-guards, in a strict form that refuses any
+the schema of the version Beehave writes
+(`src/beehave/schemas/action-graph-3.json` today), with simplified and with
+raw guards, in a strict form that refuses any
 field the schema does not describe. So a new field needs a schema entry in
 the same change, and a copy of the schema in `docs/schema/`. Only add
 fields: removing or redefining one is a new major version
@@ -314,13 +373,18 @@ fields: removing or redefining one is a new major version
 The HTML viewer (`src/beehave/viewer/`) is plain JavaScript with no build
 step. `tests/unit/test_viewer.py` checks what Python embeds and escapes.
 `tests/integration/test_viewer_browser.py` runs the script in a headless
-browser; it is skipped unless Playwright and Chromium are installed, and CI
-does not have them, so **run it yourself when you change `viewer.js`**:
+browser. CI runs it in its own job ("Viewer in a browser"). Locally it is
+skipped unless Playwright and Chromium are installed; they are in the
+`browser` dependency group, not in `dev`, because Chromium is a large
+download. When you change `viewer.js`:
 
 ```sh
-uv run --with playwright playwright install chromium
-uv run --with playwright pytest tests/integration/test_viewer_browser.py
+uv run --group browser playwright install chromium
+uv run --group browser pytest tests/integration/test_viewer_browser.py --fail-on-skip
 ```
+
+`--fail-on-skip` (from `tests/conftest.py`) turns a skipped test into a
+failure, so a missing browser cannot pass for a green run.
 
 ## Documentation and design decisions
 
@@ -329,10 +393,19 @@ from `mkdocs.yml`. The docs tools need Python 3.11 or newer:
 
 ```sh
 uv run --python 3.13 --group docs zensical serve            # live preview
-uv run --python 3.13 --group docs zensical build --clean    # what CI runs
+uv run --python 3.13 --group docs zensical build --clean --strict   # what CI runs
 ```
 
+`--strict` fails the build on a link to a page or an anchor that does not
+exist.
+
 - User-facing behaviour changes need a docs update in the same pull request.
+- The Examples page of the site (`docs/guide/examples.md`) is written from
+  `examples/README.md`: edit the README, then run
+  `python3 scripts/sync_examples_page.py`. A test fails when the two differ.
+- What Beehave does with each node type today is in
+  `docs/design/walk.md`. `docs/design/phase-1.md` is a historical document;
+  do not update it.
 - Write short sentences and show real output. If you add an example, run it
   and paste what Beehave actually prints.
 - The screenshots at the top of the README are made by
@@ -369,7 +442,10 @@ We use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
 
 Common scopes: `parser`, `flatten`, `walk`, `render`, `stats`, `cli`, `api`,
 `config`. Mark breaking changes with `!` (`feat(cli)!: ...`) and explain them
-in a `BREAKING CHANGE:` footer. Examples from our history:
+in a `BREAKING CHANGE:` footer. Breaking means breaking for someone who uses
+the last release: reshaping something that only exists on your branch, or
+that `main` has not released yet, is not a breaking change, so leave the `!`
+out. Examples from our history:
 
 ```text
 feat(flatten): inline SubTree and SubTreePlus with port remapping
@@ -382,7 +458,8 @@ test: check the action graph against a reference interpreter
   quickly; large ones wait.
 - Link the issue it closes (`Closes #123`).
 - Fill in the pull request template checklist: tests first, all checks green,
-  docs and `CHANGELOG.md` updated, within the current phase.
+  docs and `CHANGELOG.md` updated, and the change is a roadmap item or was
+  agreed in an issue.
 - Add a line to `CHANGELOG.md` under `## [Unreleased]` for anything a user
   would notice. Tests, CI and refactors usually do not need one.
 - `ci-ok` must be green before merge. A maintainer reviews every pull request.
@@ -417,6 +494,28 @@ Conventional Commits made since the last `vX.Y.Z` tag and picks the version:
 | at least one `fix` or `perf` | patch | 1.4.2 → 1.4.3 |
 | only `docs`, `test`, `ci`, `build`, `chore`, `refactor`, `style` | none | |
 
+**Only a commit that changes what ships can release.** A `feat`, `fix`, `perf`
+or breaking commit counts only if it changes a file under `src/`, or the
+tables of `pyproject.toml` that describe the package (`[project]`,
+`[build-system]`, `[tool.uv.build-backend]`). The dependency groups and the
+settings of pytest, ruff, mypy and coverage do not count, and neither does
+anything else in the repository: docs, tests, examples, experiments,
+workflows, scripts, `uv.lock`. The rule looks at the files, not at the scope
+you typed, so `feat(experiments): ...` or a `fix:` to a guide never publishes
+a package that is the same as the last one, and a `fix(docs): ...` that
+corrects a docstring under `src/` does release. Still, pick the honest type:
+a change to the docs is `docs:`, not `fix:`.
+
+**A breaking change must be written down.** When the commits that ship
+include a breaking change, the release stops unless the `## [Unreleased]`
+section has a `### Changed` or a `### Removed` heading, which is where the
+changelog promises to describe them. Say there what breaks and what to do
+instead. CI runs the same check on every pull request:
+
+```sh
+python3 scripts/release.py check
+```
+
 The first release is the version in `pyproject.toml` without its `.devN`
 suffix. When a release is due, the workflow:
 
@@ -426,12 +525,35 @@ suffix. When a release is due, the workflow:
 3. renames `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD`,
    adds a fresh `## [Unreleased]` above it and updates the links at the
    bottom. If nobody wrote anything under Unreleased, the notes are written
-   from the `feat`, `fix`, `perf` and breaking commits;
+   from the `feat`, `fix`, `perf` and breaking commits that ship. It also
+   sets `version` and `date-released` in `CITATION.cff`;
 4. commits this as `chore(release): X.Y.Z`, tags it `vX.Y.Z` and pushes both;
-5. builds the sdist and wheel from the tag, publishes them to PyPI with
-   trusted publishing and attestations, signs them with Sigstore, and creates
-   the GitHub Release with the signed files and the changelog section as
-   release notes.
+5. builds the sdist and wheel from the tag, and installs and runs the wheel
+   in a separate job;
+6. publishes them to PyPI with trusted publishing and attestations, signs
+   them with Sigstore, and creates the GitHub Release with the signed files
+   and the changelog section as release notes.
+
+The workflow ends with a job called **Release outcome**. It fails, and says
+why in the run summary, whenever a release was due and did not happen:
+
+- CI failed or was cancelled on a commit that asked for a release. Nothing
+  was tagged. Re-run the failed jobs, or fix `main`: the next green run
+  releases everything since the last tag.
+- `main` moved on while CI was running. The run of the newer commit releases
+  instead; check that it does.
+- The tag was pushed, and building, the smoke test, PyPI or the GitHub
+  Release then failed. A plain re-run would find nothing left to release, so
+  start the workflow by hand from `main` with the tag:
+
+  ```sh
+  gh workflow run release.yml --ref main -f tag=v1.4.3
+  ```
+
+  This builds the tag again and publishes what is missing: files already on
+  PyPI are skipped, and a GitHub Release that already exists is left alone.
+
+Started by hand without a tag, the workflow does what a push to `main` does.
 
 So the commit messages that land on `main` decide the release. With merge
 commits every commit of the branch counts; with squash merges the pull request
@@ -440,6 +562,9 @@ title does. Check them before merging. To see what would be released:
 ```sh
 python3 scripts/release.py next   # prints the next version, or nothing
 ```
+
+It also says, on standard error, which `feat`, `fix` or `perf` commits it left
+out because they change nothing that ships.
 
 Versions follow [PEP 440](https://peps.python.org/pep-0440/) and
 [Semantic Versioning](https://semver.org/). While we are at 0.x, a minor

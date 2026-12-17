@@ -196,3 +196,27 @@ def test_an_ontology_and_the_lint_sections_load_from_one_file(tmp_path: Path) ->
     assert config.ontology.actions["LandNow"].label == "Emergency landing"
     assert config.safety == frozenset({"LandNow"})
     assert config.lint == {"BH204": Severity.ERROR}
+
+
+def test_a_config_nested_too_deeply_is_a_config_error(tmp_path: Path) -> None:
+    path = tmp_path / "beehave.yaml"
+    path.write_text("x: " + "[" * 600 + "]" * 600 + "\n", encoding="utf-8")
+
+    with pytest.raises(ConfigError, match="not a valid config: it is nested too deeply"):
+        load_config(path)
+
+
+def test_a_config_that_is_not_utf8_is_a_config_error(tmp_path: Path) -> None:
+    path = tmp_path / "beehave.yaml"
+    path.write_bytes(b"conditions: [\xff\xfe]\n")
+
+    with pytest.raises(ConfigError, match=r"not a valid config: 'utf-8' codec can't decode"):
+        load_config(path)
+
+
+def test_a_number_too_long_for_yaml_is_a_config_error(tmp_path: Path) -> None:
+    path = tmp_path / "beehave.yaml"
+    path.write_text("lint: {x: " + "9" * 5000 + "}\n", encoding="utf-8")
+
+    with pytest.raises(ConfigError, match=r"beehave\.yaml"):
+        load_config(path)

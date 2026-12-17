@@ -223,6 +223,11 @@ def test_example_findings_in_py_trees(folder: str, name: str) -> None:
     expected = dict(EXAMPLE_FINDINGS[name])
     if name == "navigate_to_goal":
         expected["fall-through"] = 1
+    if name == "drone_mission":
+        # The examples' config lists LandNow under safety.actions: the same
+        # gap is a safety-fall-through, an error.
+        del expected["fall-through"]
+        expected["safety-fall-through"] = 1
     assert _by_rule(report) == expected
 
 
