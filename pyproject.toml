@@ -52,6 +52,9 @@ Changelog = "https://github.com/guilyx/beehave/blob/main/CHANGELOG.md"
 [project.optional-dependencies]
 # Reading live py_trees trees. Under ROS 2, use the py_trees of the distro instead.
 py-trees = ["py_trees>=2.2"]
+# The MCP server (`beehave mcp`), for coding assistants. The SDK needs
+# Python 3.11 or newer, so this extra does too (ADR 0005, decision D8).
+mcp = ["mcp>=2,<3"]
 
 [project.scripts]
 beehave = "beehave.cli:main"
@@ -66,6 +69,8 @@ test = [
   # Cross-checks tests/schema_check.py against the reference validator. For the
   # tests only: the package itself needs nothing but PyYAML.
   "jsonschema>=4.0",
+  # The MCP server's tests; it is skipped on the Python the SDK does not support.
+  "mcp>=2,<3; python_version >= '3.11'",
 ]
 # mypy checks the tests too, so it needs what they import.
 lint = [

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import pkgutil
 import runpy
 import sys
@@ -25,8 +26,12 @@ def test_every_module_of_the_package_can_be_imported() -> None:
 
     assert "beehave.__main__" in names
     for name in names:
-        if name != "beehave.parsers.pytrees":  # needs the optional py_trees
-            importlib.import_module(name)
+        if name == "beehave.parsers.pytrees":  # needs the optional py_trees
+            continue
+        # The MCP SDK needs Python 3.11, so this module is only imported where it is.
+        if name == "beehave.mcp" and importlib.util.find_spec("mcp") is None:
+            continue
+        importlib.import_module(name)
 
 
 def test_running_the_module_runs_the_cli(

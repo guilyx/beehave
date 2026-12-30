@@ -14,6 +14,7 @@ Examples::
     beehave lint mission.xml                  # gaps: unhandled failures, dead branches...
     beehave replay mission.xml --trace run.jsonl   # a recorded run, as actions
     beehave schema                            # the JSON Schema of `graph -f json`
+    beehave mcp --root .                      # an MCP server for a coding assistant
     beehave graph --py-trees robot.trees:create_root   # a py_trees tree (runs that code)
     beehave graph behavior_trees/ -t NavigateToPose     # every tree in a folder
 """
@@ -199,7 +200,20 @@ def _parser() -> argparse.ArgumentParser:
     )
     schema.add_argument("-o", "--output", type=Path, help="write to a file instead of stdout")
     schema.set_defaults(run=_schema, parser=schema, check=lambda args: None)
+
+    _mcp_parser(commands)
     return parser
+
+
+def _mcp_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    mcp = commands.add_parser("mcp", help="serve the tools above over MCP, for a coding assistant")
+    mcp.add_argument(
+        "--root",
+        type=Path,
+        default=Path(),
+        help="the only folder the tools may read (default: the current folder)",
+    )
+    mcp.set_defaults(run=_mcp, parser=mcp, check=lambda args: None)
 
 
 def _replay_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -571,6 +585,15 @@ def _trees(args: argparse.Namespace) -> int:
 def _schema(args: argparse.Namespace) -> int:
     _write(schema_text(args.name, args.document_version), args.output)
     return 0
+
+
+def _mcp(args: argparse.Namespace) -> int:
+    try:
+        from beehave.mcp import serve  # noqa: PLC0415
+    except ImportError as exc:  # pragma: no cover - the extra is not installed
+        msg = "the MCP server needs the mcp package: pip install 'beehave-bt[mcp]'"
+        raise BeehaveError(msg) from exc
+    return serve(args.root)
 
 
 def _write(output: str, path: Path | None) -> None:
