@@ -154,7 +154,8 @@ src/beehave/
 ├── api.py            # beehave.analyze(): parse + flatten + walk + simplify in one call
 ├── errors.py         # the exception hierarchy
 ├── _escape.py        # writing untrusted names into text, Markdown and comments safely
-├── cli.py            # the `beehave` command (graph, stats, ids, diff, replay, lint, trees, schema)
+├── cli.py            # the `beehave` command (graph, stats, ids, diff, replay, lint, trees, schema, mcp)
+├── mcp.py            # `beehave mcp`: the commands above as MCP tools (needs the mcp extra)
 └── __main__.py       # python -m beehave
 
 tests/
