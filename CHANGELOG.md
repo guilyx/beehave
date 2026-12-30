@@ -10,6 +10,8 @@ listed here under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-30
+
 ### Added
 
 - Python API: `beehave` now exports the types its functions already return
@@ -785,7 +787,8 @@ BehaviorTree.CPP v3 and v4 and for py_trees.
   metrics recorded in the docs; on 39 public v4 trees, with v3/v4 pairs that
   must give the same graph; and on the py_trees demos.
 
-[Unreleased]: https://github.com/guilyx/beehave/compare/v0.11.2...HEAD
+[Unreleased]: https://github.com/guilyx/beehave/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/guilyx/beehave/compare/v0.11.2...v0.12.0
 [0.11.2]: https://github.com/guilyx/beehave/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/guilyx/beehave/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/guilyx/beehave/compare/v0.10.0...v0.11.0
