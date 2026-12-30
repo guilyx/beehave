@@ -501,7 +501,7 @@ running systems only.
 | **IN5** | A GitHub Action: check, annotations, optional SARIF upload, and a Mermaid job summary. | S | IN1 to IN3 | M1 |
 | **IN6** | `-f codeclimate` for GitLab merge requests. | S | FD6 | M2 |
 | **IN7** | A pull-request comment with the graph diff and a Mermaid snippet. | S | QM4, IN5 | M2 |
-| **IN8** | An MCP server (`beehave[mcp]`) with tools to analyse a tree, ask what runs after a failure, diff two trees and check them, so coding assistants can verify their edits. | S–M | QM4, D2, D8 | M2 |
+| **IN8** | **An MCP server** (`beehave mcp`, done). Tools to analyse a tree, ask what runs after a failure, diff two trees and check them, so coding assistants can verify their edits. | S–M | QM4, D2, D8 | M2 |
 | **IN9** | A short instructions file for coding assistants: run Beehave after editing a tree, and treat its errors as failures. | S | | M1 |
 | **IN10** | `beehave explain` (`-f prose`): plain, deterministic sentences for every failure path. | S–M | Phase 3 | M4 draft, M5 |
 | **IN11** | A `ros2 beehave` command, in a small separate ROS package. | S | D2 | M4 |

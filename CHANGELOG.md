@@ -20,6 +20,13 @@ listed here under **Changed** or **Removed**.
   formats. The functions that write a vertex, a guard or a transition the
   way the renderers do are public in `beehave.render.labels`. Vertices and
   action graphs can be hashed.
+- `beehave mcp`: an MCP server, so a coding assistant can read the tree it is
+  editing. Five read-only tools — `list_trees`, `analyze_tree`,
+  `after_failure`, `lint_tree` and `diff_trees` — answer with the same JSON the
+  matching commands write. `--root` is the only folder they open, and they
+  refuse any path that leaves it, through `..` or a symlink. Needs the new
+  `mcp` extra (`pip install 'beehave-bt[mcp]'`), and so Python 3.11 or newer;
+  Beehave itself still needs nothing but PyYAML.
 
 ## [0.11.2] - 2026-12-17
 

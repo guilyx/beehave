@@ -50,11 +50,12 @@ tree) as their reference.
 `beehave.analyze()` runs parse, flatten, walk and simplify in one call (and
 labels the graph when the config has an ontology), and
 `beehave.analyze_py_trees()` does the same from a py_trees tree. The CLI
-(`beehave graph | stats | ids | diff | replay | lint | trees | schema`) is a
-thin layer over those functions: `graph` renders, `stats`, `ids`, `diff` and
+(`beehave graph | stats | ids | diff | replay | lint | trees | schema | mcp`)
+is a thin layer over those functions: `graph` renders, `stats`, `ids`, `diff` and
 `lint` print what the rows above compute, `replay` runs a recorded trace
 through Track, `trees` lists what Parse found, and `schema` prints the JSON
-Schema of the JSON output.
+Schema of the JSON output. `mcp` serves `graph`, `lint`, `diff` and `trees` to a
+coding assistant over the Model Context Protocol, reading one folder only.
 
 ## One internal model, many parsers
 

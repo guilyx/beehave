@@ -91,6 +91,7 @@ The first command prints the action graph: 22 nodes become 10 actions and 34 tra
 | Live status | Node statuses from a runtime turned into action events; `beehave replay` for recorded runs | [Live status](https://guilyx.github.io/beehave/guide/live-status/) |
 | Wire format | A compact binary format for action status over a slow link | [Wire format](https://guilyx.github.io/beehave/guide/wire-format/) |
 | Python API | `beehave.analyze("mission.xml")` and every step behind it | [Python API](https://guilyx.github.io/beehave/guide/python-api/) |
+| MCP server | The graph, the gaps and a diff as tools a coding assistant can call | [Coding assistants (MCP)](https://guilyx.github.io/beehave/guide/mcp/) |
 | JSON Schema | A published schema for the JSON document | [The JSON Schema](https://guilyx.github.io/beehave/guide/operator-view/#the-json-schema) |
 | Configuration | `beehave.yaml`: custom conditions, presets, labels and lint rules | [Configuration](https://guilyx.github.io/beehave/guide/configuration/) |
 

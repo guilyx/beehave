@@ -27,6 +27,7 @@ nav:
       - Live status: guide/live-status.md
       - Wire format: guide/wire-format.md
       - Command line: guide/cli.md
+      - Coding assistants (MCP): guide/mcp.md
       - Configuration: guide/configuration.md
       - Output formats: guide/output-formats.md
       - Phase view, schema and viewer: guide/operator-view.md
